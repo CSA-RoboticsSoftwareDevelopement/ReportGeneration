@@ -7,7 +7,7 @@
  * Field values are patched in the DOM on every keystroke; the server story (calculated
  * values, new rows) refreshes ~200 ms after typing stops.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 const ASSET = "/api/report-assets/";
 const PX = 4 / 3; // CSS px per pt
@@ -67,7 +67,8 @@ function Tbl({ b }) {
   );
 }
 
-function Block({ b, urls, onImg }) {
+// memo: typing changes `data`, not blocks, so pages skip re-rendering their content.
+const Block = memo(function Block({ b, urls, onImg }) {
   if (b.t === "p") return <Para b={b} />;
   if (b.t === "table") return <Tbl b={b} />;
   if (b.t === "sp") return <div style={{ height: pt(b.h) }} />;
@@ -84,7 +85,7 @@ function Block({ b, urls, onImg }) {
     );
   }
   return null;
-}
+});
 
 /* Greedy block pagination into the engine's frame height; section markers stick to the content after them. */
 export function paginate(blocks, heights, limit) {
@@ -109,13 +110,15 @@ export function paginate(blocks, heights, limit) {
   return pages.filter((p, k) => k === 0 || p.length);
 }
 
-function patch(root, data, toc, editable) {
-  root.querySelectorAll("[data-f]").forEach((el) => {
-    if (editable) el.contentEditable = "plaintext-only";
+function patch(root, data, toc, editable, only = null) {
+  root.querySelectorAll(only ? `[data-f="${CSS.escape(only)}"]` : "[data-f]").forEach((el) => {
+    if (editable && el.contentEditable !== "plaintext-only") el.contentEditable = "plaintext-only";
     const key = el.dataset.f;
     if (el === document.activeElement || !(key in data)) return; // don't fight the caret; else engine used the default
     let v = String(data[key] ?? "").trim();
     if ((key === "date" || key === "rev_date") && /^\d{4}-\d{2}-\d{2}$/.test(v)) v = `${v.slice(8)}-${v.slice(5, 7)}-${v.slice(0, 4)}`;
+    if (el.dataset.v === v) return; // unchanged: leave the DOM alone
+    el.dataset.v = v;
     el.replaceChildren();
     el.dataset.empty = v ? "" : "1";
     if (!v) {
@@ -125,7 +128,10 @@ function patch(root, data, toc, editable) {
     }
     v.split("\n").forEach((line, n) => { if (n) el.append(document.createElement("br")); el.append(line); });
   });
-  root.querySelectorAll("[data-toc]").forEach((el) => { el.textContent = toc[el.dataset.toc] ?? ""; });
+  if (!only) root.querySelectorAll("[data-toc]").forEach((el) => {
+    const t = String(toc[el.dataset.toc] ?? "");
+    if (el.textContent !== t) el.textContent = t;
+  });
 }
 
 function Chrome({ n, total, cover, data, qr }) {
@@ -233,7 +239,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     return out;
   }, [pages, blocks]);
 
-  useLayoutEffect(() => { if (viewRef.current) patch(viewRef.current, data, toc, editable); });
 
   useEffect(() => {
     if (!focusSection || scrolledRef.current === focusSection || !blocks || !pages.length) return;
@@ -241,22 +246,48 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (k >= 0) { viewRef.current?.children[k]?.scrollIntoView({ block: "start" }); scrolledRef.current = focusSection; }
   }, [focusSection, pages, blocks]);
 
+  // Typing updates the other copies of the field locally and tells the (heavy) app only after a pause,
+  // so each keystroke doesn't re-render the whole report app.
+  const typedRef = useRef({}), flushTimer = useRef(0);
+  const flush = () => {
+    clearTimeout(flushTimer.current);
+    const typed = typedRef.current;
+    typedRef.current = {};
+    Object.entries(typed).forEach(([k, v]) => onFieldChange(k, v));
+  };
+  useEffect(() => () => clearTimeout(flushTimer.current), []);
+  useLayoutEffect(() => { if (viewRef.current) patch(viewRef.current, { ...data, ...typedRef.current }, toc, editable); });
+
   const editHandlers = editable ? {
-    onFocus: (e) => { const el = e.target.closest?.("[data-f]"); if (el?.dataset.empty === "1") el.textContent = ""; },
-    onInput: (e) => { const el = e.target.closest?.("[data-f]"); if (el) onFieldChange(el.dataset.f, el.innerText.replace(/ /g, " ").replace(/\n$/, "")); },
+    onFocus: (e) => {
+      const el = e.target.closest?.("[data-f]");
+      if (!el) return;
+      delete el.dataset.v; // its text diverges while typing; re-sync after blur
+      if (el.dataset.empty === "1") el.textContent = "";
+    },
+    onInput: (e) => {
+      const el = e.target.closest?.("[data-f]");
+      if (!el) return;
+      const key = el.dataset.f, value = el.innerText.replace(/ /g, " ").replace(/\n$/, "");
+      typedRef.current[key] = value;
+      patch(viewRef.current, { [key]: value }, toc, editable, key);
+      clearTimeout(flushTimer.current);
+      flushTimer.current = setTimeout(flush, 250);
+    },
     onKeyDown: (e) => { if (e.key === "Enter" && !e.shiftKey && e.target.closest?.("[data-f]")) { e.preventDefault(); e.target.blur(); } },
     onBlur: () => {
+      flush();
       requestAnimationFrame(() => {
         if (editing()) return;
         if (pendingRef.current) { setBlocks(pendingRef.current); pendingRef.current = null; }
-        else if (viewRef.current) patch(viewRef.current, data, toc, editable); // restore placeholder if left empty
+        else if (viewRef.current) patch(viewRef.current, { ...data, ...typedRef.current }, toc, editable); // restore placeholder if left empty
       });
     },
   } : {};
 
   const removed = payload?.removed_images || [];
   const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png`;
-  const onImg = () => setImgTick((t) => t + 1);
+  const onImg = useCallback(() => setImgTick((t) => t + 1), []);
   const cover = Boolean(blocks && pages[0]?.some((i) => blocks[i].t === "mark" && blocks[i].key === "cert"));
 
   return (
