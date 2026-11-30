@@ -354,8 +354,12 @@ export default function SectionPdfEditor({
   const [searchResults, setSearchResults] = useState([]);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [fieldsOpen, setFieldsOpen] = useState(() => section?.id === "summary");
-  useEffect(() => { setFieldsOpen(section?.id === "summary"); }, [section?.id]);
+  const defaultFieldsOpen = section?.id === "summary" || (
+    !section?.dynamicAnalysis &&
+    (section?.id === "cert" || /certificate/i.test(String(section?.title || "")))
+  );
+  const [fieldsOpen, setFieldsOpen] = useState(defaultFieldsOpen);
+  useEffect(() => { setFieldsOpen(defaultFieldsOpen); }, [defaultFieldsOpen]);
   const [renaming, setRenaming] = useState(false);
   const [dockW, setDockW] = useState(() => typeof window === "undefined" ? 420 : clamp(window.innerWidth * 0.3, 360, 700));
 
