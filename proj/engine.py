@@ -50,7 +50,7 @@ else:
 
 def _register_cover_title_font():
     dirs = [os.path.join(HERE, "assets", "fonts"), r"C:\Windows\Fonts",
-            "/usr/share/fonts/truetype/msttcorefonts", "/Library/Fonts"]
+            "/usr/share/fonts/truetype/msttcorefonts", "/Library/Fonts", "/System/Library/Fonts/Supplemental"]
     names = ("verdanab.ttf", "Verdana_Bold.ttf", "Verdana Bold.ttf")
     path = next((os.path.join(directory, name) for directory in dirs for name in names
                  if os.path.isfile(os.path.join(directory, name))), None)
@@ -365,6 +365,12 @@ class Ctx:
         self.labels = {f["id"]: f["label"] for f in GENERAL + [x for s in SECTIONS for x in s["fields"]]}
         self.defs = {f["id"]: f["default"] for f in GENERAL + [x for s in SECTIONS for x in s["fields"]]}
         self.toc, self.dyn_heading = {}, ""
+        self.html = False  # build_html(): tag field values so the browser can patch them per keystroke
+
+    def _tag(self, k, out):
+        if not self.html:
+            return out
+        return f"{self._dynamic_key(k)}{self.labels.get(k, k)}{out}"
 
     def _dynamic_key(self, key):
         active = str(self.active or "")
@@ -421,15 +427,18 @@ class Ctx:
         x = self.raw(k)
         if k in ("date", "rev_date") and len(x) == 10 and x[4:5] == "-" and x[7:8] == "-":
             x = f"{x[8:10]}-{x[5:7]}-{x[:4]}"
-        return escape(x) if x else self.ph(self.labels.get(k, k))
+        return self._tag(k, escape(x) if x else self.ph(self.labels.get(k, k)))
     def text(self, k):
         x = self.raw(k)
-        return escape(x).replace("\n", "<br/>") if x else self.ph(self.labels.get(k, k))
+        return self._tag(k, escape(x).replace("\n", "<br/>") if x else self.ph(self.labels.get(k, k)))
     def n(self, k):
         try: return float(self.raw(k))
         except ValueError: return None
     def num(self, x, fmt="{:,.2f}", label="calc"):
         return fmt.format(x) if x is not None else self.ph(label)
+    def nv(self, k, fmt="{:g}", label="calc"):
+        """A numeric field shown as typed (tagged so the live preview can edit it in place)."""
+        return self._tag(k, self.num(self.n(k), fmt, label))
 
     def P(self, t, st="body"):
         return Paragraph(t, self.s[st])
@@ -496,7 +505,7 @@ class Ctx:
         sty = [("GRID", (0, 0), (-1, -1), 0.6, NAVY), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                ("TOPPADDING", (0, 0), (-1, -1), pad), ("BOTTOMPADDING", (0, 0), (-1, -1), pad)]
         if head: sty.append(("BACKGROUND", (0, 0), (-1, 0), HEAD))
-        t.setStyle(TableStyle(sty)); return t
+        t.setStyle(TableStyle(sty)); t.rg_pad = pad; return t
 
 
 # ----------------------------------------------------------------- shared text helpers
@@ -532,7 +541,7 @@ def strength_block(c, n):
     lim = 0.9 * fy if fy else None
     loc = c.raw(f"a{n}_loc").lower()
     locs = escape(loc) if loc else c.ph("Location of max stress")
-    stress = c.num(st, "{:g}", "stress")
+    stress = c.nv(f"a{n}_stress", "{:g}", "stress")
     out = [c.P(f"As per the stress distribution results obtained from the finite element analysis, the maximum Von Mises stress of {stress} MPa was observed on {locs}.", "tight"),
            c.P("This value represents the design action effect SX."),
            c.P(f"The corresponding design capacity (ϕRu), determined in accordance with AS 4100:2020, considering the yield stress of {c.v('fy')} MPa for {c.v('material')} used for Structural member, with a capacity reduction factor <b>(ϕ) of 0.9.</b>"),
@@ -546,7 +555,7 @@ def strength_block(c, n):
     return out
 
 def deform_text(c, n):
-    return c.P(f"As shown above, following is the deformation of the structure under the analysis loading condition. The maximum deformation was observed is {c.num(c.n(f'a{n}_def'), '{:g}', 'deformation')} mm.")
+    return c.P(f"As shown above, following is the deformation of the structure under the analysis loading condition. The maximum deformation was observed is {c.nv(f'a{n}_def', '{:g}', 'deformation')} mm.")
 
 
 # ----------------------------------------------------------------- section builders
@@ -757,7 +766,7 @@ def sec_a4(c):
     else:
         verdict = RED("This exceeds the 82 MPa fatigue limit - engineer review required."); c.warn.append(f"Analysis {d}: harmonic stress {ns:g} MPa > 82 MPa fatigue limit")
     loc = c.raw("a4_hloc").lower()
-    out += [c.P(f"As per the analysis, the maximum normal stress observed on the {escape(loc) if loc else c.ph('Harmonic stress location')} is {c.num(ns, '{:g}', 'Harmonic normal stress')} MPa, which is significantly lower than the allowable yield strength of {c.v('fy')} MPa for {c.v('material')}. The fatigue limit for the material, as specified in AS 4100-2020, Clause 11.6, is 82 MPa for 2 million cycles. This indicates that the trailer is capable of withstanding at least 2 million cycles as required in clause 14.2.2.1. of ADR 62/02 under the specified oscillating force. {verdict}")]
+    out += [c.P(f"As per the analysis, the maximum normal stress observed on the {escape(loc) if loc else c.ph('Harmonic stress location')} is {c.nv('a4_nstress', '{:g}', 'Harmonic normal stress')} MPa, which is significantly lower than the allowable yield strength of {c.v('fy')} MPa for {c.v('material')}. The fatigue limit for the material, as specified in AS 4100-2020, Clause 11.6, is 82 MPa for 2 million cycles. This indicates that the trailer is capable of withstanding at least 2 million cycles as required in clause 14.2.2.1. of ADR 62/02 under the specified oscillating force. {verdict}")]
     if os.path.isfile(FATIGUE):
         out.append(KeepTogether([Slot(open(FATIGUE, "rb").read(), "Fatigue", 73), c.P("Fatigue Criteria as stated in AS 4100-2020", "cap")]))
     return out + [PageBreak()]
@@ -922,9 +931,8 @@ def _squash(story):
         out.pop()
     return out
 
-def _render(data, images, ids, template, layout, extras, removed, toc):
-    c = Ctx(data, images, template, layout, extras, removed); c.toc = toc
-    section_pages, toc_pages, story = {}, {}, []
+def _story(c, ids, template):
+    story = []
     analysis_ids = {s["id"] for s in SECTIONS if re.fullmatch(r"a\d+", str(s["id"]), re.I)}
     dyn = [] if template else _analysis_sections_for_report(c)
 
@@ -975,8 +983,13 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
         story += _add_tail(sec, c.extra_slots(s["id"]))
     if dyn and not inserted:
         story += analysis_story()
+    return _squash(story) or [Spacer(1, 1)]
 
-    story = _squash(story) or [Spacer(1, 1)]
+
+def _render(data, images, ids, template, layout, extras, removed, toc):
+    c = Ctx(data, images, template, layout, extras, removed); c.toc = toc
+    section_pages, toc_pages = {}, {}
+    story = _story(c, ids, template)
     cover = "cert" in ids
     buf = io.BytesIO()
     doc = BaseDocTemplate(buf, pagesize=letter, title=c.raw("project_name") or "Trailer Certification Report", author="CSA Engineering")
@@ -1008,6 +1021,68 @@ def build(data=None, images=None, selected=None, template=False, layout=None, ex
         writer = PdfWriter(clone_from=PdfReader(io.BytesIO(out)))
         cleaned = io.BytesIO(); writer.write(cleaned); out = cleaned.getvalue()
     return out, warns, section_pages
+
+
+# ----------------------------------------------------------------- live HTML preview
+class _TocTokens(dict):
+    """Index page numbers are only known after the browser paginates: emit a token per entry."""
+    def get(self, key, default=None):
+        return f"{key}"
+
+
+def _html_markup(text):
+    """ReportLab paragraph markup -> HTML; field tags -> spans the browser patches on each keystroke."""
+    t = re.sub(r'<font\s+color="([^"]+)">', r'<span style="color:\1">', str(text)).replace("</font>", "</span>")
+    t = t.replace("<super>", "<sup>").replace("</super>", "</sup>")
+    t = re.sub("([^]*)([^]*)",
+               lambda m: f'<span data-f="{escape(m[1], {chr(34): "&quot;"})}" data-l="{escape(m[2], {chr(34): "&quot;"})}">', t)
+    t = t.replace("", "</span>")
+    return re.sub("([^]*)", r'<span data-toc="\1"></span>', t)
+
+
+def _html_style(st):
+    fn = st.fontName
+    return dict(fam="h" if fn.startswith("Helvetica") else "c", size=st.fontSize, lead=st.leading,
+                color="#" + st.textColor.hexval()[2:], align={TA_CENTER: "center", TA_RIGHT: "right", TA_JUSTIFY: "justify"}.get(st.alignment, "left"),
+                li=st.leftIndent, fi=st.firstLineIndent, sb=st.spaceBefore, sa=st.spaceAfter,
+                b=fn.endswith(("Bold", "BoldItalic", "BoldOblique")), i=fn.endswith(("Italic", "Oblique")))
+
+
+def _html_block(f):
+    if isinstance(f, Paragraph):
+        out = dict(t="p", html=_html_markup(f.text), st=_html_style(f.style))
+        if f.bulletText:
+            out.update(bullet=f.bulletText, bi=f.style.bulletIndent, bmono=f.style.bulletFontName == "Courier")
+        return out
+    if isinstance(f, Table):
+        nr, nc = len(f._cellvalues), len(f._argW)
+        fills = []
+        for cmd, (sc, sr), (ec, er), color in getattr(f, "_bkgrndcmds", []):
+            if cmd == "BACKGROUND":
+                fills.append([sc % nc, sr % nr, ec % nc, er % nr, "#" + color.hexval()[2:]])
+        cell = lambda x: _html_block(x) if isinstance(x, Paragraph) else dict(t="p", html=escape(str(x or "")) if isinstance(x, str) else "", st=None)
+        return dict(t="table", rows=[[cell(x) for x in row] for row in f._cellvalues], widths=list(f._argW),
+                    pad=getattr(f, "rg_pad", 3), grid=hasattr(f, "rg_pad"), fills=fills)
+    if isinstance(f, KeepTogether):
+        return dict(t="keep", items=[b for b in map(_html_block, f._content) if b])
+    if isinstance(f, Slot):
+        return dict(t="img", id=f.sid or "fatigue", h=f.h, align=str(f.align))
+    if isinstance(f, Spacer):
+        return dict(t="sp", h=f.height)
+    if isinstance(f, PageMarker):
+        return dict(t="mark", key=f.key, toc=f.toc)
+    if isinstance(f, PageBreak):
+        return dict(t="br")
+    return None
+
+
+def build_html(data=None, selected=None, layout=None, extras=None, removed=None, image_ids=()):
+    """The report story as JSON blocks for the browser's live preview (same wording/styles as build())."""
+    ids = selected if selected is not None else [s["id"] for s in SECTIONS]
+    # Slots only need to know an image exists; the browser shows its own local copy.
+    c = Ctx(data or {}, {i: b"1" for i in image_ids}, False, layout, extras, removed)
+    c.html, c.toc = True, _TocTokens()
+    return [b for b in map(_html_block, _story(c, ids, False)) if b]
 
 
 # ----------------------------------------------------------------- preserved Word/export and dynamic-report helpers

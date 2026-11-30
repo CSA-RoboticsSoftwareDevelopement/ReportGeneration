@@ -5,9 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import ImageEditor from "./ImageEditor";
-import PdfEditor from "./PdfEditor";
 import TourGuide from "./TourGuide";
-import SectionPdfEditor from "./SectionPdfEditor";
+import LiveReportPreview from "./LiveReportPreview";
 import {   useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 
@@ -2316,7 +2315,6 @@ export default function ReportGenix() {
   const [previewSectionId, setPreviewSectionId] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewRequestRef = useRef(0);
-  const [pdfEdits, setPdfEdits] = useState({ items: {}, pages: {} }); /* PdfEditor overlay edits, kept across sections */
 
   useEffect(() => {
     navigationMedia = { files, originals, editorStates, extraImages, removedSchemaImages };
@@ -2782,50 +2780,11 @@ export default function ReportGenix() {
       setOriginals((current) => ({ ...current, [id]: current[id] || originalFile }));
       setEditorStates((current) => ({ ...current, [id]: state }));
 
-      if (editingImage.target === "pdf") {
-        const dataUrl = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
-        setPdfEdits((current) => ({
-          ...current,
-          items: {
-            ...current.items,
-            [editingImage.pdfKey]: (current.items?.[editingImage.pdfKey] || []).map((item) =>
-              item.id === editingImage.pdfItemId ? { ...item, src: dataUrl } : item
-            ),
-          },
-        }));
-      } else {
-        setFiles((current) => ({ ...current, [id]: file }));
-      }
+      setFiles((current) => ({ ...current, [id]: file }));
       stopEditing();
     },
     [editingImage, stopEditing]
   );
-
-  const openPdfImageEditor = useCallback(async ({ key, item }) => {
-    if (!item?.src) return;
-    const id = `pdf-image:${key}:${item.id}`;
-    let base = originals[id];
-    if (!base) {
-      const blob = await fetch(item.src).then((response) => response.blob());
-      base = new File([blob], `pdf-image-${item.id}.png`, { type: blob.type || "image/png" });
-      setOriginals((current) => ({ ...current, [id]: base }));
-    }
-    if (editingImage?.url) URL.revokeObjectURL(editingImage.url);
-    setEditingImage({
-      id,
-      label: "PDF image",
-      url: URL.createObjectURL(base),
-      originalFile: base,
-      target: "pdf",
-      pdfKey: key,
-      pdfItemId: item.id,
-    });
-  }, [originals, editingImage]);
 
   // Uploading a new file through the card's file input starts that slot fresh.
   const handleFileChange = useCallback(
@@ -2929,104 +2888,9 @@ export default function ReportGenix() {
   const currentSectionId = pathname.split("/").length === 2 ? decodeURIComponent(pathname.slice(1)) : "";
   const currentActiveSection = reportSections.find((section) => section.id === currentSectionId);
 
-  /*
-   * The API records where each section starts.  Its next section start is the
-   * end of this section's range, so retain every rendered page in between.
-   * This intentionally leaves the PDF/preview API and report engine untouched.
-   */
-  const previewTotalPages = preview?.page_count || preview?.pages?.length || 0;
-  const sectionPageNumbers = useMemo(() => {
-    if (!preview || !previewTotalPages || !currentActiveSection) return [];
-    const pageMap = preview.section_pages || {};
-    const startPage = pageMap[currentActiveSection.id];
-    if (!Number.isInteger(startPage) || startPage < 1 || startPage > previewTotalPages) return [];
 
-    // Follow the sidebar's actual order rather than guessing from arbitrary
-    // object values. This keeps dynamic Analysis 1..N ranges aligned with it.
-    const activeIndex = reportSections.findIndex((section) => section.id === currentActiveSection.id);
-    const nextStart = reportSections
-      .slice(activeIndex + 1)
-      .map((section) => pageMap[section.id])
-      .find((page) => Number.isInteger(page) && page > startPage);
-    const endPage = nextStart ? nextStart - 1 : previewTotalPages;
 
-    return Array.from(
-      { length: Math.max(0, endPage - startPage + 1) },
-      (_, index) => startPage + index
-    );
-  }, [preview, previewTotalPages, currentActiveSection?.id, reportSections]);
-
-  /* Stable per-page keys (sectionId:localIndex) so edits survive preview regeneration. */
-  const allPageKeys = useMemo(() => {
-    if (!preview || !previewTotalPages) return [];
-    const keys = Array.from({ length: previewTotalPages }, (_, i) => `p${i + 1}`);
-    const starts = Object.entries(preview.section_pages || {})
-      .filter(([, page]) => typeof page === "number")
-      .sort((a, b) => a[1] - b[1]);
-    starts.forEach(([id, startPage], idx) => {
-      const endPage = idx + 1 < starts.length ? starts[idx + 1][1] - 1 : previewTotalPages;
-      for (let n = startPage; n <= endPage && n <= previewTotalPages; n++) keys[n - 1] = `${id}:${n - startPage}`;
-    });
-    return keys;
-  }, [preview, previewTotalPages]);
-
-  const loadPreview = useCallback(async () => {
-    if (!schema || !currentActiveSection) return;
-    const commonSectionIds = schema.sections
-      .filter((section) => !/^a\d+$/i.test(String(section.id || "")))
-      .map((section) => section.id);
-    const payload = {
-      data: reportData,
-      standards: reportRows,
-      selected: [...new Set([...selected, ...commonSectionIds])],
-      layout,
-      extra_images: {},
-      removed_images: Object.keys(removedSchemaImages)
-        .filter((key) => removedSchemaImages[key])
-        .map((key) => key.slice(key.indexOf(":") + 1)),
-    };
-    Object.entries(extraImages).forEach(([sid, images]) => {
-      if (!schema.sections.find((section) => section.id === sid)?.images?.length) return;
-      payload.extra_images[sid] = images.filter((img) => files[img.id]).map((img) => ({
-        id: img.id,
-        label: data[`cap__${img.id}`] || img.label || "",
-        h: Number(data[`img_height__${img.id}`] || img.h || 60),
-      }));
-    });
-    const form = new FormData();
-    form.append("payload", JSON.stringify(payload));
-    Object.entries(files).forEach(([key, file]) => {
-      if (file) form.append(`img__${key}`, file);
-    });
-    const requestId = ++previewRequestRef.current;
-    const requestedSectionId = currentActiveSection.id;
-    setPreviewSectionId("");
-    setPreviewLoading(true);
-    try {
-      const response = await request("/api/preview/pages?png=0", { method: "POST", body: form });
-      const result = await response.json();
-      if (requestId === previewRequestRef.current) {
-        setPreview(result);
-        setPreviewSectionId(requestedSectionId);
-      }
-    } catch (error) {
-      if (requestId === previewRequestRef.current) {
-        console.error("Preview failed", error);
-        setPreviewSectionId("");
-      }
-    } finally {
-      if (requestId === previewRequestRef.current) setPreviewLoading(false);
-    }
-  }, [request, schema, currentActiveSection, data, reportData, reportRows, selected, layout, extraImages, removedSchemaImages, files]);
-
-  useEffect(() => {
-    if (!schema || !currentActiveSection) return;
-    const timer = window.setTimeout(loadPreview, 700);
-    return () => window.clearTimeout(timer);
-  }, [schema, currentActiveSection, loadPreview]);
-
-  const buildGenerationForm = (output) => {
-    const form = new FormData();
+  const buildGenerationPayload = (output) => {
     const extraImagesPayload = {};
     Object.entries(extraImages).forEach(([sid, images]) => {
       if (!schema?.sections?.find((section) => section.id === sid)?.images?.length) return;
@@ -3043,9 +2907,7 @@ export default function ReportGenix() {
       .filter((section) => !/^a\d+$/i.test(String(section.id || "")))
       .map((section) => section.id);
     const selectedForReport = [...new Set([...selected, ...commonSectionIds])];
-    form.append(
-      "payload",
-      JSON.stringify({
+    return {
         data: {
           ...reportData,
           materials: Array.isArray(reportData.materials)
@@ -3067,8 +2929,12 @@ export default function ReportGenix() {
         extra_images: extraImagesPayload,
         removed_images: removedImagesPayload,
         output: output === "preview" ? "pdf" : output,
-      })
-    );
+    };
+  };
+
+  const buildGenerationForm = (output) => {
+    const form = new FormData();
+    form.append("payload", JSON.stringify(buildGenerationPayload(output)));
     Object.entries(files).forEach(([key, file]) => {
       if (file) form.append(`img__${key}`, file);
     });
@@ -3152,26 +3018,6 @@ export default function ReportGenix() {
       link.download = `${data.rae_no || "Trailer"}_HTML_Master_Report.pdf`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    } catch (error) {
-      window.alert(error.message);
-    } finally {
-      setBusy("");
-    }
-  };
-
-  const openInStudio = async () => {
-    setBusy("studio");
-    try {
-      const response = await request("/api/generate", { method: "POST", body: buildGenerationForm("pdf") });
-      const blob = await response.blob();
-      const name = `${data.rae_no || "Trailer"}_Certification_Report.pdf`;
-      const form = new FormData();
-      form.append("file", blob, name);
-      form.append("name", name);
-      const opened = await request("/api/pdf/open", { method: "POST", body: form });
-      const payload = await opened.json();
-      if (!payload?.info?.doc_id) throw new Error("PDF Studio could not open the generated report.");
-      router.push(`/studio?doc=${payload.info.doc_id}`);
     } catch (error) {
       window.alert(error.message);
     } finally {
@@ -3581,6 +3427,13 @@ export default function ReportGenix() {
     : route === "section"
       ? "w-full px-0 py-0 sm:px-1 sm:py-1 lg:px-1"
       : "w-full px-4 py-6 sm:px-6 sm:py-8 lg:px-6";
+  const livePreview = schema ? <LiveReportPreview payload={buildGenerationPayload("pdf")} files={files} request={request} /> : null;
+  const withLivePreview = (content) => (
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(420px,44%)]">
+      <div className="min-w-0">{content}</div>
+      <aside className="sticky top-24 hidden h-[calc(100dvh-8rem)] xl:block">{livePreview}</aside>
+    </div>
+  );
   const pageHeaderClass = route === "section"
     ? "mb-0.5 w-full max-w-[420px] rounded-lg border border-[#2a5068] bg-[#0e3250] px-3 py-1.5"
     : "mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-[#2a5068] bg-[#0e3250] px-5 py-5 sm:flex-row sm:items-center sm:px-7";
@@ -3668,9 +3521,9 @@ export default function ReportGenix() {
         </header>
 
         <div className={workspaceClass}>
-          <div data-tour="page-header" className={`${route === "dashboard" || route === "section" ? "hidden " : ""}${pageHeaderClass}`}><div>{route !== "section" && <p className={EYEBROW}>{route === "home" ? "Project information" : route === "projects" ? "Project" : route === "help" ? "Help & documentation" : "Report issue"}</p>}<h1 className="mt-1 text-2xl font-semibold text-white">{route === "home" ? "Report details" : route === "projects" ? "Materials & compliance" : route === "help" ? "Help & documentation" : "Review and export"}</h1></div><div className="flex flex-wrap gap-2 lg:hidden"><Link href="/" className={navClass(route === "home")}>Project</Link><Link href="/studio" className={navClass(false)}>Studio</Link><Link href="/help" className={navClass(route === "help")}>Help</Link><Link href="/issue" className={navClass(route === "issue")}>Preview and Download</Link></div></div>
+          <div data-tour="page-header" className={`${route === "dashboard" || route === "section" || route === "issue" ? "hidden " : ""}${pageHeaderClass}`}><div>{route !== "section" && <p className={EYEBROW}>{route === "home" ? "Project information" : route === "projects" ? "Project" : route === "help" ? "Help & documentation" : "Report issue"}</p>}<h1 className="mt-1 text-2xl font-semibold text-white">{route === "home" ? "Report details" : route === "projects" ? "Materials & compliance" : route === "help" ? "Help & documentation" : "Review and export"}</h1></div><div className="flex flex-wrap gap-2 lg:hidden"><Link href="/" className={navClass(route === "home")}>Project</Link><Link href="/help" className={navClass(route === "help")}>Help</Link><Link href="/issue" className={navClass(route === "issue")}>Preview and Download</Link></div></div>
 
-          <nav className={`${route === "dashboard" || route === "section" ? "hidden " : ""}flex items-center gap-1 text-xs text-[#8fbcc0] mt-4 ml-2`} aria-label="Breadcrumb">
+          <nav className={`${route === "dashboard" || route === "section" || route === "issue" ? "hidden " : ""}flex items-center gap-1 text-xs text-[#8fbcc0] mt-4 ml-2`} aria-label="Breadcrumb">
             <Link href="/" className="hover:text-[#c8dfe1]">Home</Link>
             {crumbs.map((crumb, i) => (
               <span key={`${crumb.label}-${i}`} className="flex items-center gap-1">
@@ -3698,7 +3551,7 @@ export default function ReportGenix() {
               />
             </div>
           )}
-          {route === "home" && (
+          {route === "home" && withLivePreview(
             <section className={CARD}>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {raeField && (
@@ -3744,172 +3597,38 @@ export default function ReportGenix() {
             </section>
           )}
 
-          {route === "projects" && <div className="space-y-6"><MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} /><ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} /></div>}
+          {route === "projects" && withLivePreview(<div className="space-y-6"><MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} /><ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} /></div>)}
 
           {route === "section" && (
             <div className="h-[calc(100dvh-52px)] min-h-[420px]">
-              <SectionPdfEditor
-                section={activeSection}
-                sections={reportSections}
-                schema={schema}
-                data={data}
-                setData={setData}
-                csrf={csrf}
-                reportId={activeReportId}
-                buildForm={() => buildReportForm("pdf")}
-                reportSig={reportSig}
-                onUndoChange={undoChange}
-                onRedoChange={redoChange}
-                canUndoChange={changeHistory.length > 0}
-                canRedoChange={changeRedo.length > 0}
-                imageApi={{
-                  add: (file) => {
-                    if (!currentActiveSection) return;
-                    const id = `extra_${activeSection.id}_${Date.now()}`;
-                    setExtraImages((current) => ({ ...current, [activeSection.id]: [...(current[activeSection.id] || []), { id, label: "", h: 60 }] }));
-                    setData((current) => ({ ...current, [`cap__${id}`]: "" }));
-                    setFiles((current) => ({ ...current, [id]: file }));
-                    return id;
-                  },
-                  replace: (id, file) => {
-                    if ((activeSection.images || []).some((img) => img.id === id)) {
-                      setRemovedSchemaImages((current) => ({ ...current, [`${activeSection.id}:${id}`]: false }));
-                    }
-                    handleFileChange(id, file);
-                  },
-                  remove: (id) => {
-                    handleFileChange(id, null);
-                    if ((activeSection.images || []).some((img) => img.id === id)) {
-                      setRemovedSchemaImages((current) => ({ ...current, [`${activeSection.id}:${id}`]: true }));
-                    } else {
-                      setExtraImages((current) => ({ ...current, [activeSection.id]: (current[activeSection.id] || []).filter((item) => item.id !== id) }));
-                    }
-                  },
-                  edit: (id) => openImageEditor({ id, label: data[`cap__${id}`] || "Image" }),
-                  getFile: (id) => files[id] || null,
-                }}
-                onBack={() => {
-                  const i = reportSections.findIndex((s) => s.id === activeSection.id);
-                  router.push(i > 0 ? `/${encodeURIComponent(reportSections[i - 1].id)}` : "/dashboard");
-                }}
-                onOpenSection={(id) => router.push(`/${encodeURIComponent(id)}`)}
-                onNext={() => {
-                  const i = reportSections.findIndex((s) => s.id === activeSection.id);
-                  router.push(i >= 0 && i < reportSections.length - 1 ? `/${encodeURIComponent(reportSections[i + 1].id)}` : "/issue");
-                }}
-                fieldsPanel={sectionFieldsPanel}                
-              />
-              {editingImage && (
-                <div className="fixed inset-0 z-[95] bg-[#03121f]/85 p-4">
-                  <ImageEditor key={editingImage.id} imageUrl={editingImage.url} initialState={editorStates[editingImage.id]} title={editingImage.label} onSave={handleEditorSave} onClose={closeImageEditor} />
-                </div>
+              {schema && activeSection && (
+                <LiveReportPreview
+                  payload={buildGenerationPayload("pdf")}
+                  files={files}
+                  request={request}
+                  focusSection={activeSection.id}
+                  onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}
+                  actions={
+                    <button type="button" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="rounded-md bg-[#f84f63] px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">{busy === "pdf" ? "Creating PDF…" : "Download PDF"}</button>
+                  }
+                />
               )}
             </div>
           )}
 
           {route === "issue" && (
-            <section className="grid min-w-0 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-              <div className={CARD}>
-                <p className={EYEBROW}>Preview &amp; download</p>
-                <h2 className="mt-1 text-2xl font-semibold text-white">Review and export</h2>
-                <p className="mt-3 max-w-2xl text-sm leading-6 text-[#b6d3d4]">
-                  Preview uses the same report engine as the final download. Check warnings and attached evidence before issuing the certification.
-                </p>
-                <div className="mt-7 grid grid-cols-1 gap-3 sm:flex sm:flex-wrap">
-                  <ActionButton
-                    onClick={() => {
-                      setPreviewExpanded(true);
-                      generate("preview");
-                    }}
-                    disabled={Boolean(busy)}
-                    className="flex-1 sm:flex-none"
-                  >
-                    {busy === "preview" ? "Creating preview…" : "Preview PDF"}
-                  </ActionButton>
-                  <ActionButton variant="secondary" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="flex-1 sm:flex-none">
-                    {busy === "pdf" ? "Creating PDF…" : "Download PDF"}
-                  </ActionButton>
-                  <ActionButton variant="ghost" onClick={generateHtmlMaster} disabled={Boolean(busy)} className="flex-1 sm:flex-none">
-                    {busy === "html-master" ? "Creating master PDF..." : "Download HTML master PDF"}
-                  </ActionButton>
-                  <ActionButton variant="secondary" onClick={() => generate("word")} disabled={Boolean(busy)} className="flex-1 sm:flex-none">
-                    {busy === "word" ? "Creating Word…" : "Download Word"}
-                  </ActionButton>
-                  <ActionButton variant="ghost" onClick={openInStudio} disabled={Boolean(busy)} className="flex-1 sm:flex-none">
-                    {busy === "studio" ? "Opening Studio…" : "Open in PDF Studio"}
-                  </ActionButton>
-                  <ActionButton variant="ghost" onClick={() => downloadTemplate("word")} className="flex-1 sm:flex-none">Blank Word</ActionButton>
-                </div>
-                {previewUrl && !previewExpanded && (
-                  <div className="mt-7 overflow-hidden rounded-xl border border-[#2a5068] bg-[#061d31]">
-                    <div className="flex items-center justify-between gap-3 border-b border-[#2a5068] bg-[#0b2b47] px-4 py-2">
-                      <span className="text-xs font-medium text-[#c8dfe1]">PDF preview</span>
-                      <button
-                        type="button"
-                        onClick={() => setPreviewExpanded(true)}
-                        className="rounded-md border border-[#2f5b75] px-3 py-1.5 text-xs font-semibold text-[#c8dfe1] transition hover:border-[#f84f63] hover:text-white"
-                      >
-                        Expand preview
-                      </button>
-                    </div>
-                    <iframe title="Generated report preview" src={previewUrl} className="h-[55dvh] min-h-[320px] w-full sm:h-[70vh] sm:min-h-[420px] lg:h-[720px]" />
-                  </div>
-                )}
-                <AnimatePresence>
-                  {previewUrl && previewExpanded && (
-                    <motion.div
-                      className="fixed inset-0 z-[100] flex flex-col bg-[#061523]/95 p-2 backdrop-blur-sm sm:p-4"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.2 }}
-                      role="dialog"
-                      aria-modal="true"
-                      aria-label="Expanded PDF preview"
-                    >
-                      <motion.div
-                        className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#2f5b75] bg-[#0b2b47] shadow-2xl"
-                        initial={{ opacity: 0, y: 14, scale: 0.99 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 8, scale: 0.99 }}
-                        transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                      >
-                        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#2f5b75] px-3 py-2.5 sm:px-5">
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-white">PDF Preview</p>
-                            <p className="text-[11px] text-[#9bbcc0]">Expanded view</p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setPreviewExpanded(false)}
-                            className="shrink-0 rounded-md border border-[#2f5b75] px-3 py-2 text-xs font-semibold text-[#c8dfe1] transition hover:border-[#f84f63] hover:bg-[#f84f63]/10 hover:text-white"
-                            aria-label="Minimize PDF preview"
-                          >
-                            Minimize ✕
-                          </button>
-                        </div>
-                        <iframe
-                          title="Expanded generated report PDF preview"
-                          src={previewUrl}
-                          className="min-h-0 w-full flex-1 bg-[#202124]"
-                        />
-                      </motion.div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              <aside className="h-fit rounded-2xl border border-[#2a5068] bg-[#0b2b47] p-6">
-                <h3 className="font-semibold text-white">Preview checklist</h3>
-                <div className="mt-5 space-y-4 text-sm text-[#bdd6d6]">
-                  <p><b className="text-[#f84f63]">{selected.length}</b> sections included</p>
-                  <p><b className="text-[#f84f63]">{reportRows.length}</b> compliance rows</p>
-                  <p><b className="text-[#f84f63]">{Object.values(files).filter(Boolean).length}</b> evidence files attached</p>
-                </div>
-                <div className="mt-8 rounded-xl bg-[#77c2bd]/10 p-4 text-xs leading-5 text-[#cbe3df]">
-                  The certificate includes the standard verification QR and Australia watermark automatically.
-                </div>
-              </aside>
+            <section className="h-[calc(100dvh-7rem)] min-h-[480px]">
+              {schema && (
+                <LiveReportPreview
+                  payload={buildGenerationPayload("pdf")}
+                  files={files}
+                  request={request}
+                  actions={<>
+                    <button type="button" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="rounded-md bg-[#f84f63] px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">{busy === "pdf" ? "Creating PDF…" : "Download PDF"}</button>
+                    <button type="button" onClick={() => generate("word")} disabled={Boolean(busy)} className="rounded-md border border-[#2f5b75] px-3 py-1 text-xs font-semibold text-[#c8dfe1] hover:border-[#f84f63] disabled:opacity-60">{busy === "word" ? "Creating Word…" : "Download Word"}</button>
+                  </>}
+                />
+              )}
             </section>
           )}
 
