@@ -3427,13 +3427,6 @@ export default function ReportGenix() {
     : route === "section"
       ? "w-full px-0 py-0 sm:px-1 sm:py-1 lg:px-1"
       : "w-full px-4 py-6 sm:px-6 sm:py-8 lg:px-6";
-  const livePreview = schema ? <LiveReportPreview payload={buildGenerationPayload("pdf")} files={files} request={request} /> : null;
-  const withLivePreview = (content) => (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(420px,44%)]">
-      <div className="min-w-0">{content}</div>
-      <aside className="sticky top-24 hidden h-[calc(100dvh-8rem)] xl:block">{livePreview}</aside>
-    </div>
-  );
   const pageHeaderClass = route === "section"
     ? "mb-0.5 w-full max-w-[420px] rounded-lg border border-[#2a5068] bg-[#0e3250] px-3 py-1.5"
     : "mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-[#2a5068] bg-[#0e3250] px-5 py-5 sm:flex-row sm:items-center sm:px-7";
@@ -3551,7 +3544,7 @@ export default function ReportGenix() {
               />
             </div>
           )}
-          {route === "home" && withLivePreview(
+          {route === "home" && (
             <section className={CARD}>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {raeField && (
@@ -3597,7 +3590,7 @@ export default function ReportGenix() {
             </section>
           )}
 
-          {route === "projects" && withLivePreview(<div className="space-y-6"><MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} /><ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} /></div>)}
+          {route === "projects" && <div className="space-y-6"><MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} /><ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} /></div>}
 
           {route === "section" && (
             <div className="h-[calc(100dvh-52px)] min-h-[420px]">

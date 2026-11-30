@@ -262,15 +262,14 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   return (
     <div ref={boxRef} className="rg-live relative h-full overflow-y-auto overflow-x-hidden rounded-xl border border-[#2a5068] bg-[#061d31]">
       <style>{FONT_CSS}</style>
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#2a5068] bg-[#0b2b47]/95 px-4 py-2 backdrop-blur">
-        <span className="text-xs font-medium text-[#c8dfe1]">Live preview</span>
-        <div className="flex items-center gap-3">
-          <span className={`text-[11px] ${error ? "text-[#ff8e9c]" : "text-[#8fbcc0]"}`} role="status">
-            {error || (blocks ? `${pages.length} pages · updates as you type` : "Loading…")}
-          </span>
-          {actions}
+      {(actions || error) && (
+        <div className="sticky top-0 z-10 flex h-0 justify-end gap-2 overflow-visible px-3">
+          <div className="mt-3 flex items-center gap-2">
+            {error && <span className="rounded-md bg-[#0b2b47] px-2 py-1 text-[11px] text-[#ff8e9c]" role="alert">{error}</span>}
+            {actions}
+          </div>
         </div>
-      </div>
+      )}
       {blocks && (
         <div ref={measureRef} aria-hidden="true" style={{ position: "absolute", left: -20000, top: 0, width: pt(FW), visibility: "hidden" }}>
           {blocks.map((b, i) => <div key={i}><Block b={b} urls={urls} onImg={onImg} /></div>)}
