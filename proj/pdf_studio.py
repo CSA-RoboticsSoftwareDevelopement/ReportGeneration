@@ -37,6 +37,7 @@ import pymupdf
 from PIL import Image
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from report_overlays import BASE14_TEXT_TRANSLATION
 
 try:  # optional, but installed in the report environment
     from docx import Document as DocxDocument
@@ -431,6 +432,17 @@ def _page_index(doc: pymupdf.Document, number: Any) -> int:
     return index
 
 
+def _font_family_key(font_name: str) -> str:
+    name = re.sub(r"^[A-Z]{6}\+", "", str(font_name or ""), flags=re.I)
+    name = re.sub(
+        r"(bolditalic|boldoblique|semibolditalic|semibold|bold|italic|oblique|regular|roman|medium|light|black)$",
+        "",
+        name,
+        flags=re.I,
+    )
+    return re.sub(r"[^a-z0-9]+", "", name.lower())
+
+
 def _font_for(page: pymupdf.Page, font_name: str, bold: bool, italic: bool) -> tuple[str, str | None]:
     """Return a base-14 font name and, where possible, an embedded font file."""
     name = (font_name or "").lower()
@@ -442,31 +454,65 @@ def _font_for(page: pymupdf.Page, font_name: str, bold: bool, italic: bool) -> t
         base = "tibo" if bold else "tiro"
     else:
         base = "hebo" if bold else "helv"
-    return base, None     
-    # Use an embedded font when it is a usable TrueType/OpenType subset.
-    try:
-        for entry in page.get_fonts(full=True):
-            xref, ext, _kind, basefont, _resname, _encoding = entry[:6]
-            if not basefont:
-                continue
-            if font_name and font_name.lower() not in str(basefont).lower() and str(basefont).lower() not in font_name.lower():
-                continue
-            if str(ext).lower() not in ("ttf", "otf"):
-                continue
-            extracted = page.parent.extract_font(xref)
-            if not extracted or len(extracted) < 4 or not extracted[3]:
-                continue
-            target = page.parent.name and Path(page.parent.name).parent
-            # Write next to the working document so the font survives this call.
-            directory = ROOT / "_fonts"
-            directory.mkdir(exist_ok=True)
-            suffix = ".otf" if str(ext).lower() == "otf" else ".ttf"
-            font_path = directory / f"{xref}-{secrets.token_hex(4)}{suffix}"
-            font_path.write_bytes(extracted[3])
-            return base, str(font_path)
-    except Exception:
-        pass
+    requested_family = _font_family_key(font_name)
+    for entry in page.get_fonts(full=True):
+        xref, ext, _kind, basefont, _resname, _encoding = entry[:6]
+        if not basefont or str(ext).lower() not in ("ttf", "otf"):
+            continue
+        candidate_name = str(basefont)
+        if requested_family and requested_family not in _font_family_key(candidate_name):
+            continue
+        candidate_bold = bool(re.search(r"(bold|semibold|demi|black)", candidate_name, re.I))
+        candidate_italic = bool(re.search(r"(italic|oblique)", candidate_name, re.I))
+        if candidate_bold != bool(bold) or candidate_italic != bool(italic):
+            continue
+        extracted = page.parent.extract_font(xref)
+        if not extracted or len(extracted) < 4 or not extracted[3]:
+            continue
+        directory = ROOT / "_fonts"
+        directory.mkdir(exist_ok=True)
+        suffix = ".otf" if str(ext).lower() == "otf" else ".ttf"
+        font_path = directory / f"{xref}-{secrets.token_hex(4)}{suffix}"
+        font_path.write_bytes(extracted[3])
+        return base, str(font_path)
     return base, None
+
+
+def _system_font_file(font_name: str, bold: bool, italic: bool) -> str | None:
+    style_index = (1 if bold else 0) + (2 if italic else 0)
+    family = _font_family_key(font_name)
+    font_files = {
+        "calibri": ("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"),
+        "carlito": ("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf"),
+        "arial": ("arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"),
+        "dejavusans": ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf", "DejaVuSans-BoldOblique.ttf"),
+    }
+    candidates = []
+    if family in font_files:
+        candidates.append(font_files[family][style_index])
+    candidates.append(font_files["arial"][style_index])
+    candidates.append(font_files["dejavusans"][style_index])
+    directories = (
+        Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts",
+        Path("/usr/share/fonts/truetype/crosextra"),
+        Path("/usr/share/fonts/truetype/carlito"),
+        Path("/usr/share/fonts/truetype/msttcorefonts"),
+        Path("/usr/share/fonts/truetype/liberation2"),
+        Path("/usr/share/fonts/truetype/dejavu"),
+        Path("/Library/Fonts"),
+        Path("/System/Library/Fonts/Supplemental"),
+    )
+    for filename in candidates:
+        for directory in directories:
+            path = directory / filename
+            if path.is_file():
+                return str(path)
+    return None
+
+
+def _font_supports_text(font_file: str, text: str) -> bool:
+    font = pymupdf.Font(fontfile=font_file)
+    return all(char.isspace() or font.has_glyph(ord(char)) for char in text)
 
 
 def _text_span_hit(page: pymupdf.Page, x: float, y: float) -> dict | None:
@@ -591,17 +637,75 @@ def _insert_editable_text(
     italic: bool = False,
     align: int = 0,
     background: str = "#ffffff",
+    fit_to_rect: bool = False,
 ) -> None:
+    if not text:
+        page.add_redact_annot(rect, fill=_rgb(background, (1, 1, 1)))
+        page.apply_redactions(
+            images=pymupdf.PDF_REDACT_IMAGE_NONE,
+            graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+            text=pymupdf.PDF_REDACT_TEXT_REMOVE,
+        )
+        return
+    base, font_file = _font_for(page, font_name, bold, italic)
+    if any(ord(char) > 127 for char in text):
+        system_font = _system_font_file(font_name, bold, italic)
+        if system_font and _font_supports_text(system_font, text):
+            font_file = system_font
+        elif not font_file or not _font_supports_text(font_file, text):
+            text = text.translate(BASE14_TEXT_TRANSLATION)
+            font_file = None
+            base_font = pymupdf.Font(fontname=base)
+            if any(not char.isspace() and not base_font.has_glyph(ord(char)) for char in text):
+                raise HTTPException(
+                    status_code=400,
+                    detail="The selected font cannot display one or more characters. Use a supported character or font.",
+                )
+    font_resource = base
+    if font_file:
+        font_resource = "Edit_" + re.sub(r"[^A-Za-z0-9_]", "_", Path(font_file).stem)[:24]
+    size = max(5.0, min(144.0, float(font_size or 11)))
+    if fit_to_rect:
+        font = pymupdf.Font(fontfile=font_file) if font_file else pymupdf.Font(fontname=base)
+        lines = str(text).splitlines() or [str(text)]
+        widest = max((font.text_length(line, fontsize=size) for line in lines), default=0)
+        available_width = max(1.0, rect.width - 1.0)
+        if widest > available_width:
+            raise HTTPException(
+                status_code=400,
+                detail="Edited text is too long to fit at its original font size. Shorten it or add a new text box.",
+            )
+        target = pymupdf.Rect(
+            rect.x0,
+            rect.y0,
+            rect.x1,
+            rect.y0 + max(rect.height, size * 1.6 * len(lines)),
+        )
+
     page.add_redact_annot(rect, fill=_rgb(background, (1, 1, 1)))
     page.apply_redactions(
         images=pymupdf.PDF_REDACT_IMAGE_NONE,
         graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
         text=pymupdf.PDF_REDACT_TEXT_REMOVE,
     )
-    if not text:
+    if fit_to_rect:
+        rc = page.insert_textbox(
+            target,
+            text,
+            fontsize=size,
+            fontname=font_resource,
+            fontfile=font_file,
+            color=_rgb(color),
+            align=align,
+            lineheight=1.25,
+            overlay=True,
+        )
+        if rc < 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Edited text does not fit in its original area at the original font size. Shorten it or add a new text box.",
+            )
         return
-    base, font_file = _font_for(page, font_name, bold, italic)
-    size = max(5.0, min(144.0, float(font_size or 11)))
     height = rect.height
     lines = max(1, str(text).count("\n") + 1)
     target = pymupdf.Rect(rect.x0, rect.y0, rect.x1, max(rect.y1, rect.y0 + size * 1.35 * lines))
@@ -610,7 +714,7 @@ def _insert_editable_text(
             target,
             text,
             fontsize=size,
-            fontname=base,
+            fontname=font_resource,
             fontfile=font_file,
             color=_rgb(color),
             align=align,
@@ -625,7 +729,7 @@ def _insert_editable_text(
         (rect.x0 + 1, rect.y0 + size),
         str(text).splitlines()[0][:500],
         fontsize=size,
-        fontname=base,
+        fontname=font_resource,
         fontfile=font_file,
         color=_rgb(color),
         overlay=True,
@@ -951,6 +1055,7 @@ def create_router(require_user, require_csrf) -> APIRouter:
                 italic=bool(payload.get("italic")),
                 align=int(payload.get("align", 0) or 0),
                 background=_input_text(payload.get("background") or "#ffffff"),
+                fit_to_rect=True,
             )
             return {"page": page.number + 1}
 

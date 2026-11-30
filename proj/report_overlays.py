@@ -40,7 +40,7 @@ _BASE14 = {
 }
 
 # base-14 fonts only cover Latin-1, so swap the usual typographic characters
-_TYPO = str.maketrans({
+BASE14_TEXT_TRANSLATION = str.maketrans({
     "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u2018": "'", "\u2019": "'",
     "\u201c": '"', "\u201d": '"', "\u2022": "\u00b7", "\u2026": "...", "\u00a0": " ",
 })
@@ -291,7 +291,7 @@ def _apply_tables(fitz, doc, sp, data):
                 if not val.strip():
                     continue
                 if clean:
-                    val = val.translate(_TYPO)
+                    val = val.translate(BASE14_TEXT_TRANSLATION)
                 cx, ct = x + c * col_w, top + r * row_h
                 lines = [ln for ln, _ in wrap_text(font, val, size, max(1.0, col_w - 6))]
                 fit = max(1, int((row_h - 2) // lead))  # only draw the lines that fit inside the cell
@@ -459,7 +459,7 @@ def _apply_texts(fitz, doc, sp, data, layout):
         fontname = _BASE14[(family, bold, italic)]
         font = fitz.Font(fontname)
         align = t.get("align") if t.get("align") in ALIGNS else default_align
-        text = str(t["text"]).translate(_TYPO)
+        text = str(t["text"]).translate(BASE14_TEXT_TRANSLATION)
         wrapped = wrap_text(font, text, size, w)
         h = max(1, len(wrapped)) * lead
         top = _clamp(_f(t.get("top")), 0, max(0.0, ph - h))

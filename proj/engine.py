@@ -73,6 +73,7 @@ def I(id, label, h):
 GENERAL = [
     F("rae_no", "RAE No."),
     F("applicant", "Applicant", default="All Trades Trailer"),
+    F("applicant_address", "Applicant address", "textarea"),
     F("client", "Client (short name)", default="ATT"),
     F("project_name", "Project name"),
     F("cert_no", "Certification No."),
@@ -145,7 +146,7 @@ SECTIONS = [
     dict(id="a6", title="Analysis 6 - Drawbar Safety Chain Attachment Points (14.4)",
          fields=[F("sc_t", "Plate / RHS thickness", "number", unit="mm"), F("sc_d", "Hole clearance diameter", "number", unit="mm"),
                  F("sc_n", "Number of bolts carrying chain", "number"),
-                 F("sc_weld", "Include weld check?", "select", "No", ["No", "Yes"]),
+                F("sc_weld", "Include weld check?", "select", opts=["No", "Yes"]),
                  F("sc_leg", "Weld leg size", "number", unit="mm"), F("sc_wlen", "Total weld length", "number", unit="mm"),
                  F("sc_fuw", "Weld electrode tensile strength Fuw", "number", unit="MPa"),
                  F("sc_note", "Safety chain analysis note", "textarea")],
@@ -374,7 +375,14 @@ class Ctx:
 
     def raw(self, k):
         k = self._dynamic_key(k)
-        return str(self.d.get(k, "") if k in self.d else self.defs.get(k, "")).strip()
+        value = self.d.get(k, self.defs.get(k, ""))
+        if k in {"material", "fu", "fy", "young", "nu", "rho"} and (value is None or not str(value).strip()):
+            material_rows = self.materials()
+            if material_rows:
+                material_value = material_rows[0].get(k, "")
+                if material_value is not None and str(material_value).strip():
+                    value = material_value
+        return str(value if value is not None else "").strip()
 
     def standards(self):
         items = self.d.get("standards", [])
@@ -551,8 +559,12 @@ def deform_text(c, n):
 def sec_cert(c):
     s = c.s
     b = lambda t: Paragraph(t, s["p1b"])
+    applicant = c.v("applicant")
+    address = " ".join(c.raw("applicant_address").split())
+    if address:
+        applicant += f" {escape(address)}"
     out = [Paragraph(f'RAE No: {c.v("rae_no")}', s["raeno"]),
-           b(f'Name and address of Applicant: {c.v("applicant")}'), b(f'Project Name: {c.v("project_name")}'),
+           b(f'Name and address of Applicant: {applicant}'), b(f'Project Name: {c.v("project_name")}'),
            b(f'Certification No: {c.v("cert_no")}'), b("Product Classification: Trailer Certification"),
            b("Certification was carried within following scope"), b("Australian Standards:")]
     codes = [] if c.tpl else _std_codes(c)
@@ -778,7 +790,8 @@ def sec_a6(c):
     per = F_ / nb if F_ and nb else None
     br = per / (t * dd) if per and t and dd else None
     out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points", "h16"),
-           c.P("The chain will be fitted on either side of the center line of the drawbar, which satisfies ADR62/02 - 14.4.1.")]
+           c.P("The chain will be fitted on either side of the center line of the drawbar, which satisfies ADR62/02 - 14.4.1."),
+           c.P(f"Include weld check? {c.v('sc_weld')}")]
     if c.raw("sc_weld") == "Yes":
         leg, L, fuw = c.n("sc_leg"), c.n("sc_wlen"), c.n("sc_fuw")
         cap = 0.36 * fuw * 0.707 * leg if fuw and leg else None
@@ -800,6 +813,11 @@ def sec_a6(c):
 def sec_a7(c):
     d = active_analysis_number(c, 7)
     a, n, t, dd, fu = kg(c), c.n("cp_n"), c.n("cp_t"), c.n("cp_d"), c.n("fu")
+    df = c.n("cp_df")
+    if df is None:
+        bolt_diameters = re.findall(r"(?<![A-Za-z0-9])M\s*(\d+(?:\.\d+)?)(?!\d)", c.raw("cp_bolt"), re.I)
+        if len(bolt_diameters) == 1:
+            df = float(bolt_diameters[0])
     F_ = 1.5 * G * a if a else None
     per = F_ / n if F_ and n else None
     br = per / (t * dd) if per and t and dd else None
@@ -812,12 +830,11 @@ def sec_a7(c):
            c.P(f"The compressive stress induced per bolt = {c.num(per, '{:,.1f}', 'force')} N / (coupling plate thickness x hole clearance) = {c.num(per, '{:,.1f}', 'force')} / ({c.v('cp_t')} x {c.v('cp_d')}) = {c.num(br, '{:.2f}', 'stress')} MPa"),
            c.P(v or c.ph("verdict")), c.P(f"<b>Project-specific coupling analysis note: </b>{c.text('cp_note')}")]
     out += c.slot("cp_img", "Coupling mount (bolt locations)", 70) + [c.P(f"Note: Bolt grade is assumed to be {c.v('cp_grade')}."), PageBreak()]
-    df, ae = c.n("cp_df"), c.n("cp_ae")
+    ae = c.n("cp_ae")
     ok = lambda *xs: all(x is not None for x in xs)
     vb1 = 3.2 * df * t * fu if ok(df, t, fu) else None
     vb2 = ae * t * fu if ok(ae, t, fu) else None
-    cands = [x for x in (vb1, vb2) if x is not None]
-    gov = min(cands) / 1000 if cands else None
+    gov = min(vb1, vb2) / 1000 if vb1 is not None and vb2 is not None else None
     phi = 0.9 * gov if gov is not None else None
     vbs = per / 1000 if per else None
     kn = lambda x, lbl: c.num(x / 1000 if x is not None else None, "{:,.1f}", lbl)
@@ -828,11 +845,12 @@ def sec_a7(c):
         else: bv = RED("The applied bearing force exceeds the design capacity - engineer review required."); c.warn.append("Analysis 7: bearing force > design capacity")
     else: bv = c.ph("Bearing check verdict")
     tp, fup = c.v("cp_t"), c.v("fu")
+    df_text = c.num(df, "{:g}", "Bolt diameter (df)")
     out += [c.P("<b>Ply in bearing (AS 4100:2020 Clause 9.3.2.4)</b>", "tight"),
-            c.P(f"Diameter of the bolt = df = {c.v('cp_df')} mm", "tight"), c.P(f"Thickness of the ply = tp = {tp} mm", "tight"),
+            c.P(f"Diameter of the bolt = df = {df_text} mm", "tight"), c.P(f"Thickness of the ply = tp = {tp} mm", "tight"),
             c.P(f"Tensile strength of the ply = fup = {fup} MPa", "tight"), c.P(f"Edge distance in the direction of loading, ae = {c.v('cp_ae')} mm", "tight"),
             c.P("Capacity factor = φ = 0.9"),
-            E("Vb = 3.2 df tp fup"), E(f"Vb = 3.2 × {c.v('cp_df')} × {tp} × {fup}"), E(f"Vb = {N(vb1, 'V_b1')} N = {kn(vb1, 'V_b1')} kN"), Spacer(1, 8),
+            E("Vb = 3.2 df tp fup"), E(f"Vb = 3.2 × {df_text} × {tp} × {fup}"), E(f"Vb = {N(vb1, 'V_b1')} N = {kn(vb1, 'V_b1')} kN"), Spacer(1, 8),
             E("Vb = ae tp fup"), E(f"Vb = {c.v('cp_ae')} × {tp} × {fup}"), E(f"Vb = {N(vb2, 'V_b2')} N = {kn(vb2, 'V_b2')} kN"), Spacer(1, 8),
             c.P("Design bearing capacity,", "tight"),
             E(f"φVb = 0.9 × {c.num(gov, '{:,.1f}', 'governing V_b')} kN"), E(f"φVb = {c.num(phi, '{:,.1f}', 'φV_b')} kN"), Spacer(1, 8),
@@ -1020,9 +1038,6 @@ def make_qr_png(text, size_mm):
     return buf.getvalue()
 
 
-def HN(number, title):
-    """Return a safely formatted numbered heading for the fixed report template."""
-    return f"<b>{escape(str(number))}</b> {escape(str(title))}"
 
 
 def add_word_first_page_watermark(doc, section):

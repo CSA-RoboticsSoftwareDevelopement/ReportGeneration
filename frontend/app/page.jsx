@@ -13,8 +13,8 @@ import { createPortal } from "react-dom";
 
 /* ------------------------------------------------------------------ */
 /*  Design tokens (from the dark-technical login design)               */
-/*  page #0a2744 · panel #16405c · card #0e3250 · field #16415f        */
-/*  border #2f5b75 · coral #f84f63 · text #f3f8f7 · muted #9fb9c4      */
+/*  page #0a2744 · panel #16415f · card #0e3250 · field #16415f        */
+/*  border #2f5b75 Â· coral #f84f63 Â· text #f3f8f7 Â· muted #9fb9c4      */
 /* ------------------------------------------------------------------ */
 
 const MATERIAL_IDS = new Set(["material", "fu", "fy", "young", "nu", "rho"]);
@@ -445,8 +445,14 @@ function Field({ field, value, onChange, readOnly = false }) {
   const label = `${field.label}${field.unit ? ` (${field.unit})` : ""}`;
   if (field.type === "textarea") {
     return (
-      <Labeled label={label}>
-        <textarea className={`${INPUT} min-h-28 resize-y`} value={value ?? ""} onChange={(e) => onChange(e.target.value)} readOnly={readOnly} />
+      <Labeled label={label} className={field.id === "applicant_address" ? "sm:col-span-2 xl:col-span-3" : ""}>
+        <textarea
+          className={`${INPUT} min-h-28 resize-y`}
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={field.id === "applicant_address" ? "Enter the applicant's address" : undefined}
+          readOnly={readOnly}
+        />
       </Labeled>
     );
   }
@@ -480,7 +486,7 @@ function Field({ field, value, onChange, readOnly = false }) {
 /* ------------------------------------------------------------------ */
 
 const AUTH_INPUT =
-  "w-full rounded-md border border-[#2f5b75] bg-[#153a57] px-5 py-4 text-base text-white placeholder:text-[#8fa9b5] outline-none transition focus:border-[#f84f63] focus:ring-2 focus:ring-[#f84f63]/25";
+  "w-full rounded-md border border-[#2f5b75] bg-[#16415f] px-5 py-4 text-base text-white placeholder:text-[#c8dfe1] outline-none transition focus:border-[#f84f63] focus:ring-2 focus:ring-[#f84f63]/25";
 const AUTH_LABEL = "mb-2 block text-sm font-medium text-[#f84f63]";
 
 function LoginScreen({ authMode, setAuthMode, authForm, setAuthForm, submit, status, busy, onForgot }) {
@@ -1058,7 +1064,7 @@ function ClausePicker({ clauses, selectedIds, disabled, onChange }) {
         aria-multiselectable="true"
         className="min-h-0 flex-1 overflow-y-auto p-1.5 [scrollbar-color:#3a6a86_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]"
       >
-        {shown.length === 0 && <li className="px-3 py-8 text-center text-xs text-[#9bbcc0]">No clauses match “{q}”.</li>}
+        {shown.length === 0 && <li className="px-3 py-8 text-center text-xs text-[#9bbcc0]">No clauses match â€œ{q}â€�.</li>}
         {shown.map((c) => {
           const on = ids.has(String(c.id));
           return (
@@ -1924,7 +1930,7 @@ function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
           <CardMenu r={r} folders={folders} open={menuOpen} setMenuId={setMenuId} actions={actions} />
         </div>
         <h3 className="mt-3 truncate text-base font-semibold text-white" title={r.title}>{r.title}</h3>
-        <p className="mt-1 text-xs text-[#9bbcc0]">Edited {timeAgo(r.updatedAt)} by <span className="text-[#c8dfe1]">{r.editor || "—"}</span></p>
+        <p className="mt-1 text-xs text-[#c8dfe1]">Edited {timeAgo(r.updatedAt)} by <span className="text-[#c8dfe1]">{r.editor || "—"}</span></p>
         <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#9bbcc0]">
           <span className="flex items-center gap-1.5"><Icon name="doc" /> {r.sections} sections</span>
           <span className="flex items-center gap-1.5"><Icon name="image" /> {r.figures} figures</span>
@@ -1948,7 +1954,7 @@ function ReportRow({ r, isActive, menuOpen, setMenuId, folders, actions }) {
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold text-white">{r.title}{isActive && <span className="ml-2 text-[10px] font-medium text-[#f84f63]">Current</span>}</p>
-        <p className="mt-0.5 text-xs text-[#9bbcc0]">Edited {timeAgo(r.updatedAt)} by {r.editor || "—"}</p>
+        <p className="mt-0.5 text-xs text-[#9bbcc0]">Edited {timeAgo(r.updatedAt)} by {r.editor || "â€”"}</p>
       </div>
       <span className="hidden items-center gap-2 text-[11px] font-semibold uppercase tracking-[.12em] sm:flex" style={{ color: st.dot }}>
         <span className="h-2 w-2 rounded-full" style={{ background: st.dot }} />{st.label}
@@ -2033,7 +2039,7 @@ function Dashboard({ reports, folders, activeId, onOpen, onCreate, onDuplicate, 
   return (
     <div className="flex h-[calc(100vh-90px)] overflow-hidden rounded-2xl border border-[#2a5068] bg-[#0b2b47]">
       {/* Left panel */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-[#2a5068]/60 bg-[#0a2744] md:flex">
+      <aside data-tour="sidebar-steps" className="hidden w-60 shrink-0 flex-col border-r border-[#2a5068]/60 bg-[#0a2744] md:flex">
         <div className="flex-1 overflow-y-auto px-3 py-5">
           <p className={label}>Navigation</p>
           <div className="space-y-1">
@@ -2077,7 +2083,7 @@ function Dashboard({ reports, folders, activeId, onOpen, onCreate, onDuplicate, 
 
       {/* Main */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-3 border-b border-[#2a5068]/60 px-5 py-4">
+        <div data-tour="dashboard-actions" className="flex items-center gap-3 border-b border-[#2a5068]/60 px-5 py-4">
           <div className="relative flex-1">
             <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8fa9b5]"><Icon name="search" className="h-5 w-5" /></span>
             <input
@@ -2094,7 +2100,7 @@ function Dashboard({ reports, folders, activeId, onOpen, onCreate, onDuplicate, 
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div data-tour="dashboard-filters" className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="flex flex-wrap items-center gap-1">
             <select value={scope} onChange={(e) => setScope(e.target.value)} className={`${DASH_SELECT} md:hidden`} aria-label="Section">
               {NAV.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
@@ -2130,7 +2136,7 @@ function Dashboard({ reports, folders, activeId, onOpen, onCreate, onDuplicate, 
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 pb-8">
+        <div data-tour="saved-reports" className="flex-1 overflow-y-auto px-5 pb-8">
           {visible.length === 0 ? (
             <div className="mt-6 rounded-xl border border-dashed border-[#2f5b75] p-10 text-center text-sm text-[#a9c1ca]">
               {tab === "shared"
@@ -3589,84 +3595,116 @@ export default function ReportGenix() {
   "[&_input]:!py-1.5 [&_input]:!text-xs [&_select]:!py-1.5 [&_select]:!text-xs [&_textarea]:!text-xs " +
   "[&_label]:!text-[10px] [&_span]:!text-[10px] [&_h2]:!text-base [&_h3]:!text-sm [&_section]:!p-3 [&_section]:!rounded-xl";
 
-  const sectionFieldsPanel = (
-    <div className="space-y-3">
-      <details open className="rounded-xl border border-[#234b63] bg-[#0a2744]/60">
-        <summary className="cursor-pointer select-none px-3 py-2.5 text-[11px] font-bold uppercase tracking-wide text-[#c9dfe3]">Project</summary>
-        <div className={`grid gap-3 border-t border-[#234b63] p-2 ${PANEL_COMPACT}`}>
-          {raeField && (
-            <Labeled label={raeField.label + (raeField.unit ? " (" + raeField.unit + ")" : "") + " Lookup"}>
-              <div className="flex items-center gap-2">
-                <input className={INPUT} type="text" value={data.rae_no ?? ""} onChange={(e) => setData((current) => ({ ...current, rae_no: e.target.value }))} />
-                {raeLookup.status === "loading" && <span className="shrink-0 text-xs text-[#b9d2d3]">searching…</span>}
-                {raeLookup.status === "ok" && <span className="shrink-0 text-xs text-[#6fd08a]">{raeLookup.message}</span>}
-                {raeLookup.status === "error" && <span className="shrink-0 text-xs text-[#ff8e9c]">{raeLookup.message}</span>}
-              </div>
-            </Labeled>
-          )}
-          {preparedByField && (
-            <Labeled label={preparedByField.label + (preparedByField.unit ? " (" + preparedByField.unit + ")" : "")}>
-              <input className="w-full cursor-not-allowed rounded border border-[#2f5b75] bg-[#0a2744]/50 px-3 py-2 text-sm text-[#8fbcc0] focus:outline-none" type="text" value={data.prepared_by ?? user.initials ?? ""} readOnly />
-              <span className="text-xs text-[#6b7c86]">Auto-filled from your profile initials</span>
-            </Labeled>
-          )}
-          {generalFields.map((field) => (
-            <Field key={field.id} field={field} value={data[field.id]} onChange={(value) => setData((current) => ({ ...current, [field.id]: value }))} />
-          ))}
-        </div>
-      </details>
-      <details className="rounded-xl border border-[#234b63] bg-[#0a2744]/60">
-        <summary className="cursor-pointer select-none px-3 py-2.5 text-[11px] font-bold uppercase tracking-wide text-[#c9dfe3]">Libraries</summary>
-        <div className={`space-y-4 border-t border-[#234b63] p-2 ${PANEL_COMPACT}`}>
-          <MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} />
-          <ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} />
-        </div>
-      </details>
-    </div>
+   const activeTitle = String(activeSection?.title || "");
+  const activeId = String(activeSection?.id || "");
+  const isFrontPage = !activeSection?.dynamicAnalysis && (activeId === "cert" || /certificate/i.test(activeTitle));
+  const isCompliancePage = !activeSection?.dynamicAnalysis && !isFrontPage && (/compliance/i.test(activeTitle) || /compliance|summary/i.test(activeId));
+
+  const projectFieldsBlock = (
+    <details open className="rounded-xl border border-[#2a5068] bg-[#0a2744]/60">
+      <summary className="cursor-pointer select-none px-3 py-2.5 text-[11px] font-bold uppercase tracking-wide text-[#c8dfe1]">Project</summary>
+      <div className={`grid gap-3 border-t border-[#2a5068] p-2 ${PANEL_COMPACT}`}>
+        {raeField && (
+          <Labeled label={raeField.label + (raeField.unit ? " (" + raeField.unit + ")" : "") + " Lookup"}>
+            <div className="flex items-center gap-2">
+              <input className={INPUT} type="text" value={data.rae_no ?? ""} onChange={(e) => setData((current) => ({ ...current, rae_no: e.target.value }))} />
+              {raeLookup.status === "loading" && <span className="shrink-0 text-xs text-[#c8dfe1]">searching…</span>}
+              {raeLookup.status === "ok" && <span className="shrink-0 text-xs text-[#6fd08a]">{raeLookup.message}</span>}
+              {raeLookup.status === "error" && <span className="shrink-0 text-xs text-[#ff8e9c]">{raeLookup.message}</span>}
+            </div>
+          </Labeled>
+        )}
+        {preparedByField && (
+          <Labeled label={preparedByField.label + (preparedByField.unit ? " (" + preparedByField.unit + ")" : "")}>
+            <input className="w-full cursor-not-allowed rounded border border-[#2f5b75] bg-[#0a2744]/50 px-3 py-2 text-sm text-[#c8dfe1] focus:outline-none" type="text" value={data.prepared_by ?? user.initials ?? ""} readOnly />
+            <span className="text-xs text-[#6b7c86]">Auto-filled from your profile initials</span>
+          </Labeled>
+        )}
+        {generalFields.map((field) => (
+          <Field key={field.id} field={field} value={data[field.id]} onChange={(value) => setData((current) => ({ ...current, [field.id]: value }))} />
+        ))}
+      </div>
+    </details>
   );
 
+  const librariesBlock = (
+    <details className="rounded-xl border border-[#2a5068] bg-[#0a2744]/60">
+      <summary className="cursor-pointer select-none px-3 py-2.5 text-[11px] font-bold uppercase tracking-wide text-[#c8dfe1]">Libraries</summary>
+      <div className={`space-y-4 border-t border-[#2a5068] p-2 ${PANEL_COMPACT}`}>
+        <MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} />
+        <ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} />
+      </div>
+    </details>
+  );
+
+  // Front page -> Project fields. Summary of Compliance -> Libraries. Every other page -> no fields panel.
+  const sectionFieldsPanel = isFrontPage
+    ? <div className="space-y-3">{projectFieldsBlock}</div>
+    : isCompliancePage
+      ? <div className="space-y-3">{librariesBlock}</div>
+      : null;
   return (
     <Shell>
         <div>
-        <header className={`sticky top-0 z-30 w-full min-w-0 border-b border-[#2a5068]/60 bg-[#0a2744]/95 backdrop-blur ${route === "section" ? "px-2 py-1 sm:px-4 lg:px-6" : "px-2 pt-3 pb-4 sm:px-4 sm:pb-6 lg:px-6"}`}>
-          <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 sm:gap-3">
-            <Link href="/dashboard" className="flex shrink-0 items-center gap-3">
-              <img src="/csa_logo.webp" alt="CSA Engineering" className="h-9 w-auto" />
-              <span className="border-l border-[#2f5b75] pl-3 text-base font-semibold">ReportGenix</span>
-            </Link>
-            {route === "section" ? (
-              <div className="min-w-0 flex-1 px-1 sm:px-2">
-                <h1 className="truncate text-base font-semibold text-white">
-                  <SectionTitle key={activeSection.id} value={data[`heading__${activeSection.id}`]} fallback={activeSection.title} onChange={(v) => setData((current) => ({ ...current, [`heading__${activeSection.id}`]: v }))} />
-                </h1>
-              </div>
-            ) : null}
-            <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-              <div data-tour="help-tabs" className="hidden shrink-0 items-center gap-1 md:flex">
-                <Link href="/dashboard" className={navClass(route === "dashboard")}>Dashboard</Link>
-                <button onClick={() => setTourOpen(true)} className={navClass(false)}>Help</button>
-              </div>
-              <button
-                data-tour="profile"
-                onClick={openProfile}
-                className="group flex min-w-0 items-center gap-2 rounded-lg border border-[#2f5b75] bg-[#0e3250] px-2.5 py-2 text-xs text-[#c8dfe1] transition duration-200 hover:-translate-y-px hover:border-[#f84f63]/70 hover:bg-[#16415f] focus:outline-none focus:border-[#f84f63] sm:gap-3 sm:px-4 sm:text-sm"
-                aria-label="Profile"
-              >
-                {user.avatar_url ? (
-                  <img src={user.avatar_url} alt="" className="h-6 w-6 rounded-full object-cover" />
-                ) : (
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#f84f63] text-xs font-bold text-[#0a1f36]">
-                    {user.initials || initials(user.full_name || user.email)}
-                  </span>
-                )}
-                <span className="hidden max-w-[160px] truncate sm:inline">{user.full_name || user.email}</span>
-              </button>
-              <ActionButton variant="ghost" onClick={() => downloadTemplate("pdf")} className="hidden !px-4 !py-2 sm:inline-flex">Blank PDF</ActionButton>
-              <ActionButton variant="ghost" onClick={logout} className="shrink-0 !px-3 !py-2 sm:!px-4">Sign out</ActionButton>
-            </div>
-          </div>
-        </header>
+       <header className={`sticky top-0 z-30 w-full min-w-0 border-b border-white/5 bg-[#030b14]/95 backdrop-blur ${route === "section" ? "px-2 py-1 sm:px-4 lg:px-6" : "px-2 py-2.5 sm:px-4 lg:px-6"}`}>
+  <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 sm:gap-3">
+    <Link href="/dashboard" className="flex shrink-0 items-center gap-4">
+      <img src="/csa_logo.webp" alt="CSA Engineering" className="h-10 w-auto object-contain" />
+      <span className="h-10 w-px bg-[#3a4a58]" aria-hidden="true" />
+      <span className="text-lg font-semibold tracking-tight text-white">ReportGenix</span>
+    </Link>
 
+    {route === "section" ? (
+      <div className="min-w-0 flex-1 px-1 sm:px-2">
+        <h1 className="truncate text-base font-semibold text-white">
+          <SectionTitle key={activeSection.id} value={data[`heading__${activeSection.id}`]} fallback={activeSection.title} onChange={(v) => setData((current) => ({ ...current, [`heading__${activeSection.id}`]: v }))} />
+        </h1>
+      </div>
+    ) : null}
+
+    <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1 sm:gap-2">
+      <div data-tour="help-tabs" className="hidden shrink-0 items-center gap-1 md:flex">
+        <Link
+          href="/dashboard"
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition ${route === "dashboard" ? "text-white underline decoration-[#f84f63] decoration-2 underline-offset-8" : "text-[#c8dfe1] hover:text-white"}`}
+        >
+          Dashboard
+        </Link>
+        <button
+          type="button"
+          onClick={() => setTourOpen(true)}
+          className="rounded-md px-3.5 py-2 text-sm font-medium text-[#c8dfe1] transition hover:text-white"
+        >
+          Tour
+        </button>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => downloadTemplate("pdf")}
+        className="hidden rounded-md px-3.5 py-2 text-sm font-medium text-[#c8dfe1] transition hover:text-white sm:inline-flex"
+      >
+        Blank PDF
+      </button>
+
+      <button
+        data-tour="profile"
+        onClick={openProfile}
+        className="flex min-w-0 items-center gap-2.5 rounded-md px-3 py-1.5 text-sm font-medium text-[#c8dfe1] transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f84f63]"
+        aria-label="Profile"
+      >
+        <span className="hidden max-w-[160px] truncate sm:inline">{user.full_name || user.email}</span>
+        {user.avatar_url ? (
+          <img src={user.avatar_url} alt="" className="h-7 w-7 rounded-full object-cover" />
+        ) : (
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#f84f63] text-[11px] font-bold text-white">
+            {user.initials || initials(user.full_name || user.email)}
+          </span>
+        )}
+      </button>
+    </div>
+  </div>
+</header>
         <div className={workspaceClass}>
           <div data-tour="page-header" className={`${route === "dashboard" || route === "section" ? "hidden " : ""}${pageHeaderClass}`}><div>{route !== "section" && <p className={EYEBROW}>{route === "home" ? "Project information" : route === "projects" ? "Project" : route === "help" ? "Help & documentation" : "Report issue"}</p>}<h1 className="mt-1 text-2xl font-semibold text-white">{route === "home" ? "Report details" : route === "projects" ? "Materials & compliance" : route === "help" ? "Help & documentation" : "Review and export"}</h1></div><div className="flex flex-wrap gap-2 lg:hidden"><Link href="/" className={navClass(route === "home")}>Project</Link><Link href="/studio" className={navClass(false)}>Studio</Link><Link href="/help" className={navClass(route === "help")}>Help</Link><Link href="/issue" className={navClass(route === "issue")}>Preview and Download</Link></div></div>
 
@@ -3699,7 +3737,7 @@ export default function ReportGenix() {
             </div>
           )}
           {route === "home" && (
-            <section className={CARD}>
+            <section data-tour="project-details" className={CARD}>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {raeField && (
                   <div className="xl:col-span-3">
@@ -3712,7 +3750,7 @@ export default function ReportGenix() {
                           onChange={(e) => setData((current) => ({ ...current, rae_no: e.target.value }))}
                         />
                         {raeLookup.status === "loading" && (
-                          <span className="text-xs text-[#b9d2d3]">searching…</span>
+                          <span className="text-xs text-[#b9d2d3]">searchingâ€¦</span>
                         )}
                         {raeLookup.status === "ok" && (
                           <span className="text-xs text-[#6fd08a]">{raeLookup.message}</span>
@@ -3744,7 +3782,7 @@ export default function ReportGenix() {
             </section>
           )}
 
-          {route === "projects" && <div className="space-y-6"><MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} /><ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} /></div>}
+          {route === "projects" && <div data-tour="project-libraries" className="space-y-6"><MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} /><ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} /></div>}
 
           {route === "section" && (
             <div className="h-[calc(100dvh-52px)] min-h-[420px]">
@@ -3797,7 +3835,7 @@ export default function ReportGenix() {
                   const i = reportSections.findIndex((s) => s.id === activeSection.id);
                   router.push(i >= 0 && i < reportSections.length - 1 ? `/${encodeURIComponent(reportSections[i + 1].id)}` : "/issue");
                 }}
-                fieldsPanel={sectionFieldsPanel}                
+                fieldsPanel={sectionFieldsPanel}
               />
               {editingImage && (
                 <div className="fixed inset-0 z-[95] bg-[#03121f]/85 p-4">
@@ -3808,7 +3846,7 @@ export default function ReportGenix() {
           )}
 
           {route === "issue" && (
-            <section className="grid min-w-0 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <section data-tour="preview-export" className="grid min-w-0 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
               <div className={CARD}>
                 <p className={EYEBROW}>Preview &amp; download</p>
                 <h2 className="mt-1 text-2xl font-semibold text-white">Review and export</h2>
@@ -4025,7 +4063,7 @@ export default function ReportGenix() {
               <form onChange={() => setProfileStatus("")} onSubmit={(e) => { e.preventDefault(); doResetPassword(); }}>
                 <div className="space-y-2.5">
                   <div>
-                    <label className="block text-xs text-[#8fbcc0] mb-1">Forgot password — authenticate</label>
+                    <label className="block text-xs text-[#8fbcc0] mb-1">Forgot password â€” authenticate</label>
                     <p className="mb-2 text-xs text-[#8fbcc0]">Enter your current password to verify, then set a new password.</p>
                   </div>
                   <div>
@@ -4041,7 +4079,7 @@ export default function ReportGenix() {
                       <button
                         type="button"
                         onClick={() => setPasswordVisible((v) => !v)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[#2f5b75] bg-transparent px-1 py-0 text-[10px] text-[#8fbcc0] hover:text-[#c8dfe1]"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[#2f5b75] bg-transparent px-1 py-0 text-[10px] text-[#c8dfe1] hover:text-[#c8dfe1]"
                         aria-label="Toggle password visibility"
                       >
                         {passwordVisible ? "🙈" : "👁"}
@@ -4061,7 +4099,7 @@ export default function ReportGenix() {
                       <button
                         type="button"
                         onClick={() => setPasswordVisible((v) => !v)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[#2f5b75] bg-transparent px-1 py-0 text-[10px] text-[#8fbcc0] hover:text-[#c8dfe1]"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[#2f5b75] bg-transparent px-1 py-0 text-[10px] text-[#c8dfe1] hover:text-[#c8dfe1]"
                         aria-label="Toggle password visibility"
                       >
                         {passwordVisible ? "🙈" : "👁"}
@@ -4159,7 +4197,7 @@ export default function ReportGenix() {
                         <button
                           type="button"
                           onClick={() => setPasswordVisible((v) => !v)}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[#2f5b75] bg-transparent px-1 py-0 text-[10px] text-[#8fbcc0] hover:text-[#c8dfe1]"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[#2f5b75] bg-transparent px-1 py-0 text-[10px] text-[#c8dfe1] hover:text-[#c8dfe1]"
                           aria-label="Toggle password visibility"
                         >
                           {passwordVisible ? "🙈" : "👁"}
@@ -4174,6 +4212,14 @@ export default function ReportGenix() {
                     className="w-full rounded-md border border-[#2f5b75] bg-transparent px-3 py-2 text-sm font-semibold text-[#8ed0c9] hover:bg-white/5"
                   >
                     Forgot password?
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => { closeProfile(); logout(); }}
+                    className="w-full rounded-md border border-[#f84f63]/50 bg-transparent px-3 py-2 text-sm font-semibold text-[#ff8e9c] hover:bg-[#f84f63]/10"
+                  >
+                    Sign out
                   </button>
                 </div>
                 <div className="mt-4 flex gap-2.5">

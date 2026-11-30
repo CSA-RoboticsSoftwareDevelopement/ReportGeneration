@@ -1342,7 +1342,7 @@ export default function PdfEditor({ pdfBase64, pageNumbers, allPageKeys, title =
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button type="button" className={`${BTN} !px-2 !py-1.5`} disabled={activeIdx <= 0} onClick={() => goTo(activeIdx - 1)} aria-label="Previous page">‹</button>
-          <span className="whitespace-nowrap px-1 text-xs text-[#9bbcc0]">{display.length ? `${activeIdx + 1} / ${display.length}` : "–"}</span>
+          <span className="whitespace-nowrap px-1 text-xs text-[#9bbcc0]">{display.length ? `${activeIdx + 1} / ${display.length}` : "â€“"}</span>
           <button type="button" className={`${BTN} !px-2 !py-1.5`} disabled={activeIdx >= display.length - 1} onClick={() => goTo(activeIdx + 1)} aria-label="Next page">›</button>
         </div>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 xl:flex-nowrap">
@@ -1417,7 +1417,7 @@ export default function PdfEditor({ pdfBase64, pageNumbers, allPageKeys, title =
 
       {/* properties row */}
       {tab !== "pages" && (showColor || showHl || showFill || showStroke || showTextProps || showOpacity || selItem) && (
-        <div className="pdfed-horizontal-scroll flex w-full min-w-0 shrink-0 items-center gap-x-3 border-b border-[#2a5068]/60 bg-[#0b2b47]/70 px-2 py-2 text-[11px] text-[#9bbcc0] sm:px-3 sm:py-1.5">
+        <div className="pdfed-horizontal-scroll flex w-full min-w-0 shrink-0 items-center gap-x-3 border-b border-[#2a5068]/60 bg-[#0b2d4b]/70 px-2 py-2 text-[11px] text-[#c8dfe1] sm:px-3 sm:py-1.5">
           {showColor && (
             <div className="flex items-center gap-1">
               <span>Color</span>
@@ -1555,7 +1555,7 @@ export default function PdfEditor({ pdfBase64, pageNumbers, allPageKeys, title =
       {/* pages (no left sidebar — full width canvas) */}
       <div ref={scrollRef} className="h-full w-full min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain bg-[#061d31] px-2 pb-6 pt-3 sm:px-4 sm:pb-8 sm:pt-6" onPointerDown={() => rootRef.current?.focus({ preventScroll: true })}>
         {!pdfBase64 || !pdf ? (
-          <div className="flex h-full min-h-[200px] items-center justify-center text-xs text-[#9bbcc0]">{loading || pdfBase64 ? "Rendering preview…" : "No preview available yet. Fill the section to generate it."}</div>
+          <div className="flex h-full min-h-[200px] items-center justify-center text-xs text-[#9bbcc0]">{loading || pdfBase64 ? "Rendering previewâ€¦" : "No preview available yet. Fill the section to generate it."}</div>
         ) : (
           <div className="mx-auto w-max min-w-full max-w-none" style={{ width: "max-content", minWidth: "100%" }}>
             {display.map((d) => (

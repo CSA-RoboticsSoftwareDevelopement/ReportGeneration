@@ -16,6 +16,8 @@ export default function PageSurface({
   version = 0,
   children,
   className = "",
+  renderTextLayer = true,
+  maxDpr = 2,
 }) {
   const [dims, setDims] = useState({ width: 0, height: 0 });
   const canvasRef = useRef(null);
@@ -35,7 +37,7 @@ export default function PageSurface({
         setDims({ width, height });
         const canvas = canvasRef.current;
         if (!canvas) return;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
         const viewport = page.getViewport({ scale: scale * dpr });
         canvas.width = Math.max(1, Math.floor(viewport.width));
         canvas.height = Math.max(1, Math.floor(viewport.height));
@@ -62,7 +64,7 @@ export default function PageSurface({
   }, [pdf, pageNumber, scale, version]);
 
   useEffect(() => {
-    if (!pdf || !TEXT_TOOLS.has(tool) || !dims.width) return undefined;
+    if (!pdf || !renderTextLayer || !TEXT_TOOLS.has(tool) || !dims.width) return undefined;
     let cancelled = false;
     let layer = null;
     const container = textRef.current;
@@ -96,7 +98,7 @@ export default function PageSurface({
       }
       container.replaceChildren();
     };
-  }, [pdf, pageNumber, scale, tool, dims.width, version]);
+  }, [pdf, pageNumber, scale, tool, dims.width, version, renderTextLayer]);
 
   return (
     <div
@@ -104,7 +106,7 @@ export default function PageSurface({
       style={{ width: dims.width || 1, height: dims.height || 1 }}
     >
       <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full" />
-      {TEXT_TOOLS.has(tool) ? (
+      {renderTextLayer && TEXT_TOOLS.has(tool) ? (
         <div ref={textRef}
           className={tool === "select" ? "studio-text-layer studio-text-selectable" : "studio-text-layer"}
           aria-hidden="true" />

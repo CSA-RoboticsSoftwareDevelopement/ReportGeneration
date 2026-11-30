@@ -17,124 +17,112 @@ const ImagePlusIcon = (p) => <Glyph {...p}><path d="M14 4H5a1 1 0 0 0-1 1v14a1 1
 const PencilIcon = (p) => <Glyph {...p}><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></Glyph>;
 const SwapIcon = (p) => <Glyph {...p}><path d="M4 8h13l-3-3M20 16H7l3 3" /></Glyph>;
 const TrashIcon = (p) => <Glyph {...p}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></Glyph>;
-const TableIcon = (p) => <Glyph {...p}><path d="M3 3h18v18H3zM3 7h18M3 11h18M3 15h18M7 3v18M11 3v18M15 3v18" /></Glyph>;
 const MoveIcon = (p) => <Glyph {...p}><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></Glyph>;
 const SparkleIcon = (p) => <Glyph {...p}><path d="M10 4l1.8 4.9L16.7 10.7l-4.9 1.8L10 17.4l-1.8-4.9L3.3 10.7l4.9-1.8zM18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z" /></Glyph>;
+const SearchIcon = (p) => <Glyph {...p}><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /></Glyph>;
+const EyeIcon = (p) => <Glyph {...p}><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></Glyph>;
+const DownloadIcon = (p) => <Glyph {...p}><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></Glyph>;
+const ArrowLeftIcon = (p) => <Glyph {...p}><path d="M19 12H5" /><path d="M12 19l-7-7 7-7" /></Glyph>;
+const ArrowRightIcon = (p) => <Glyph {...p}><path d="M5 12h14" /><path d="M12 5l7 7-7 7" /></Glyph>;
+const CloseIcon = (p) => <Glyph {...p}><path d="M6 6l12 12M18 6L6 18" /></Glyph>;
+const FieldsIcon = (p) => <Glyph {...p}><path d="M4 5h16M4 12h16M4 19h10" /></Glyph>;
+const OcrIcon = (p) => <Glyph {...p}><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3" /><path d="M8 15l2.5-6 2.5 6M9 13h3" /></Glyph>;
 
-const GLASS_PANEL = {
-  background: "linear-gradient(90deg, rgba(160,175,188,.92) 0%, rgba(58,82,104,.82) 22%, rgba(14,34,54,.9) 52%, rgba(8,24,40,.94) 100%)",
-  backdropFilter: "blur(18px) saturate(140%)",
-  WebkitBackdropFilter: "blur(18px) saturate(140%)",
-  border: "1px solid rgba(255,255,255,.22)",
-  boxShadow: "0 24px 70px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.18)",
-};
-const GLASS_CARD = {
-  background: "linear-gradient(90deg, rgba(96,112,126,.62) 0%, rgba(30,52,72,.6) 45%, rgba(14,34,54,.55) 100%)",
-  backdropFilter: "blur(10px)",
-  WebkitBackdropFilter: "blur(10px)",
-  border: "1px solid rgba(255,255,255,.12)",
-  borderTopColor: "rgba(255,255,255,.28)",
-  boxShadow: "0 8px 22px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.12)",
-};
+/* Toolbar glyphs recreated to match the supplied reference screenshot. */
+const ToolbarSelectIcon = (p) => <Glyph {...p}>
+  <path d="M5 3.5 18.8 14l-6.2 1.1-2.2 5.3L5 3.5Z" />
+  <path d="m14.4 4.1 1.2-2M19.1 7.2l2.2-.3M18.7 10.2l1.8 1.1" />
+</Glyph>;
+const ToolbarPencilIcon = (p) => <Glyph {...p}>
+  <path d="m4 16.8 11.9-11.9a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8L8 20.8 3 22l1-5.2Z" />
+  <path d="m14.5 6.3 3.2 3.2M4 17l3 3" />
+</Glyph>;
+const ToolbarImagePlusIcon = (p) => <Glyph {...p}>
+  <rect x="3" y="4" width="16" height="16" rx="2.2" />
+  <path d="m4.5 16 4.2-4.2 3.1 3.1 2.1-2.1 3.1 3.1M17.5 3v6M14.5 6h6" />
+</Glyph>;
+const ToolbarTableIcon = (p) => <Glyph {...p}>
+  <rect x="3" y="4" width="18" height="16" rx="1.8" />
+  <path d="M3 9.5h18M9 4v16M15 4v16" />
+</Glyph>;
+const ToolbarTextPlusIcon = (p) => <Glyph {...p}>
+  <path d="M3.5 6h13M10 6v13M6.5 19h7" />
+  <path d="M18 14v7M14.5 17.5h7" />
+</Glyph>;
 
-const PANEL_W = 500;
-const PANEL_H = 610;
-
-function AiSuggestions({ anchor, result, status, error, onRegenerate, onDiscard, onApprove, onClose }) {
-  const [vp, setVp] = useState(() => ({ w: typeof window === "undefined" ? 1280 : window.innerWidth, h: typeof window === "undefined" ? 800 : window.innerHeight }));
+/* AI suggestions shown inside the right-hand bar, next to the image they describe */
+function AiSidePanel({ file, result, status, error, onRegenerate, onDiscard, onApprove, onClose }) {
+  const [url, setUrl] = useState("");
   const [caption, setCaption] = useState("");
   const [description, setDescription] = useState("");
   const [observations, setObservations] = useState("");
+
   useEffect(() => {
-    const update = () => setVp({ w: window.innerWidth, h: window.innerHeight });
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
-  useEffect(() => {
-    const closeOnEscape = (event) => { if (event.key === "Escape") onClose(); };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose]);
+    if (!file) { setUrl(""); return undefined; }
+    const next = URL.createObjectURL(file);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [file]);
+
   useEffect(() => {
     setCaption(result?.suggestions?.caption || "");
     setDescription(result?.suggestions?.description || "");
     setObservations((result?.suggestions?.observations || []).join("\n"));
   }, [result]);
 
-  if (typeof document === "undefined") return null;
+  useEffect(() => {
+    const closeOnEscape = (event) => { if (event.key === "Escape" && !/INPUT|TEXTAREA/.test(event.target?.tagName || "")) onClose(); };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
 
-  const mobile = vp.w < 640;
-  const scale = Math.min(1, (vp.w - 24) / PANEL_W, (vp.h - 24) / PANEL_H);
-  const w = PANEL_W * scale, h = PANEL_H * scale, gap = 16;
-  let left = (vp.w - w) / 2;
-  if (anchor) {
-    if (vp.w - anchor.right - gap - 12 >= w) left = anchor.right + gap;
-    else if (anchor.left - gap - 12 >= w) left = anchor.left - gap - w;
-  }
-  /* like the design: the sparkle button sits near the bottom of the panel */
-  let top = anchor ? anchor.bottom + 100 * scale - h : (vp.h - h) / 2;
-  top = Math.max(12, Math.min(top, vp.h - h - 12));
-
-  const header = (
-    <div className="relative mb-3 flex h-9 shrink-0 items-center justify-center gap-2 text-[#d3e0ea]">
-      <h4 className={`font-semibold tracking-tight ${mobile ? "text-xl" : "text-[24px]"}`}>AI Suggestions</h4>
-      <SparkleIcon className="h-5 w-5" />
-      <button type="button" onClick={onClose} aria-label="Close AI suggestions"
-        className="absolute right-0 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-white/5 text-lg leading-none text-white/80 hover:bg-white/15">×</button>
-    </div>
-  );
-  const cards = AI_SUGGESTIONS.slice(0, 3).map((text, i) => (
-    <div key={i} style={{ animationDelay: `${150 + i * 90}ms` }} className={`rg-rise flex flex-col ${mobile ? "" : "min-h-0 flex-1"}`}>
-      <p className={`mb-2 ml-1 shrink-0 font-semibold text-white/95 ${mobile ? "text-[12px]" : "text-[13px]"}`}>Suggestion {i + 1}</p>
-      <button type="button" title={text} onClick={(e) => { e.stopPropagation(); onPick(text); }} style={GLASS_CARD}
-        className={`flex w-full items-center justify-center text-center text-[#f3f8f7] transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f84f63] ${mobile ? "min-h-[110px] rounded-[22px] px-5 py-4 text-sm leading-5" : "min-h-0 flex-1 rounded-[22px] px-6 text-[14px] leading-[1.35]"}`}>
-        <span style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: mobile ? 8 : 4, overflow: "hidden" }}>{text}</span>
-      </button>
-    </div>
-  ));
   const extracted = Object.entries(result?.extracted_values || {});
-  const review = result ? (
-    <div className="studio-scroll min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 text-left text-xs">
-      {result.analysis_type ? <p className="rounded-xl border border-cyan-200/15 bg-cyan-200/10 px-3 py-2 text-[#d7e9ec]"><b>Detected:</b> {result.analysis_type}</p> : null}
-      <label className="block"><span className="mb-1 block font-semibold text-white/90">Suggested caption</span><input value={caption} onChange={(e) => setCaption(e.target.value)} className="w-full rounded-lg border border-white/20 bg-[#061d31]/70 px-3 py-2 text-white outline-none focus:border-[#8ec5ff]" /></label>
-      <label className="block"><span className="mb-1 block font-semibold text-white/90">Engineering description</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={4} className="w-full resize-y rounded-lg border border-white/20 bg-[#061d31]/70 px-3 py-2 text-white outline-none focus:border-[#8ec5ff]" /></label>
-      <label className="block"><span className="mb-1 block font-semibold text-white/90">Observations (one per line)</span><textarea value={observations} onChange={(e) => setObservations(e.target.value)} rows={3} className="w-full resize-y rounded-lg border border-white/20 bg-[#061d31]/70 px-3 py-2 text-white outline-none focus:border-[#8ec5ff]" /></label>
-      {extracted.length ? <div style={GLASS_CARD} className="rounded-xl p-3"><p className="mb-2 font-semibold text-white/90">Extracted values <span className="font-normal text-amber-200">(unverified)</span></p>{extracted.map(([name, value]) => <p key={name} className="mb-1 text-[#e5f2f3]"><b>{name}:</b> {value?.value ?? "Unreadable"}{value?.unit ? ` ${value.unit}` : ""}</p>)}</div> : null}
-      {(result.warnings || []).map((warning, i) => <p key={i} className="rounded-lg border border-amber-200/20 bg-amber-200/10 px-3 py-2 text-amber-100">{warning}</p>)}
-    </div>
-  ) : (
-    <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-[#d7e9ec]">{status === "loading" ? "Analysing the image locally with Ollama…" : error || "No suggestions are available yet."}</div>
-  );
+  const field = "w-full rounded-lg border border-[#2d5871] bg-[#061d31]/70 px-3 py-2 text-xs text-white outline-none focus:border-[#8ec5ff]";
+  const lbl = "mb-1 block text-[11px] font-semibold text-[#c8dfe1]";
 
-  /* grow from the side the sparkle button is on */
-  const originX = anchor && left < anchor.left ? "100%" : "0%";
-
-  const panel = mobile ? (
-    <div data-img-ui role="dialog" aria-modal="true" aria-label="AI Suggestions"
-      onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
-      className="rg-sheet pointer-events-auto fixed inset-x-3 bottom-3 z-[130] max-h-[80dvh] overflow-y-auto rounded-[28px] px-4 pb-5 pt-4 text-white"
-      style={GLASS_PANEL}>
-      {header}{review}
-      <div className="mt-3 flex flex-wrap justify-end gap-2"><button type="button" onClick={onDiscard} className="rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold hover:bg-white/10">Discard</button><button type="button" onClick={onRegenerate} disabled={status === "loading"} className="rounded-lg border border-[#8ec5ff]/60 px-3 py-2 text-xs font-semibold text-[#d7e9ec] disabled:opacity-50">{status === "loading" ? "Analysing…" : "Regenerate"}</button>{result ? <button type="button" onClick={() => onApprove({ caption, description, observations: observations.split("\n").map((item) => item.trim()).filter(Boolean) })} className="rounded-lg bg-[#f84f63] px-3 py-2 text-xs font-bold text-white hover:bg-[#ff6377]">Approve and insert</button> : null}</div>
-    </div>
-  ) : (
-    /* outer box: position and size only. middle box: the spring animation. inner box: your existing scaled glass panel. */
-    <div data-img-ui className="pointer-events-none fixed z-[130]" style={{ left, top, width: w, height: h }}>
-      <div className="rg-pop pointer-events-auto h-full w-full" style={{ "--rg-origin": `${originX} 100%` }}>
-        <div data-img-ui role="dialog" aria-label="AI Suggestions"
-          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
-          className="flex flex-col rounded-[30px] px-6 pb-5 pt-5 text-white"
-          style={{ ...GLASS_PANEL, width: PANEL_W, height: PANEL_H, transform: `scale(${scale})`, transformOrigin: "0 0" }}>
-          {header}
-          <div className="flex min-h-0 flex-1 flex-col gap-3">{cards}</div>
-        </div>
+  return (
+    <>
+      <div className="flex shrink-0 items-center justify-between px-5 py-3">
+        <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-white">
+          AI Suggestions <SparkleIcon className="h-4 w-4" />
+        </span>
+        <button type="button" onClick={onClose} aria-label="Close AI suggestions" title="Close AI suggestions"
+          className="grid h-7 w-7 place-items-center rounded-full bg-[#f84f63] text-[#081f35] transition hover:bg-[#ff6377]"><CloseIcon className="h-4 w-4" /></button>
       </div>
-    </div>
-  );
 
-  return createPortal(
-    mobile ? <div data-img-ui className="rg-fade fixed inset-0 z-[125] bg-[#03121f]/60" onPointerDown={onClose}>{panel}</div> : panel,
-    document.body
+      <div className="studio-scroll min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-4 pb-3">
+        {url ? <img src={url} alt="Selected figure" className="max-h-56 w-full rounded-lg border border-[#2d5871] bg-[#061d31] object-contain" /> : null}
+
+        {result ? (
+          <>
+            {result.analysis_type ? <p className="rounded-lg border border-cyan-200/15 bg-cyan-200/10 px-3 py-2 text-xs text-[#c8dfe1]"><b>Detected:</b> {result.analysis_type}</p> : null}
+            <label className="block"><span className={lbl}>Suggested caption</span>
+              <input value={caption} onChange={(e) => setCaption(e.target.value)} className={field} /></label>
+            <label className="block"><span className={lbl}>Engineering description</span>
+              <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={5} className={`${field} resize-y`} /></label>
+            <label className="block"><span className={lbl}>Observations (one per line)</span>
+              <textarea value={observations} onChange={(e) => setObservations(e.target.value)} rows={4} className={`${field} resize-y`} /></label>
+            {extracted.length ? (
+              <div className="rounded-lg border border-[#2d5871] bg-[#103a55] p-3 text-xs text-[#e5f2f3]">
+                <p className="mb-2 font-semibold text-white">Extracted values <span className="font-normal text-amber-200">(unverified)</span></p>
+                {extracted.map(([name, value]) => <p key={name} className="mb-1"><b>{name}:</b> {value?.value ?? "Unreadable"}{value?.unit ? ` ${value.unit}` : ""}</p>)}
+              </div>
+            ) : null}
+            {(result.warnings || []).map((warning, i) => <p key={i} className="rounded-lg border border-amber-200/20 bg-amber-200/10 px-3 py-2 text-xs text-amber-100">{warning}</p>)}
+          </>
+        ) : (
+          <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-[#2d5871] px-4 py-8 text-center text-xs text-[#c8dfe1]">
+            {status === "loading" ? <><span className="h-2 w-2 animate-pulse rounded-full bg-[#8ec5ff]" />Analysing the image locally…</> : error || "No suggestions are available yet."}
+          </div>
+        )}
+      </div>
+
+      <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-[#16324c] px-4 py-3">
+        <button type="button" onClick={onDiscard} className="rounded-lg border border-[#2d5871] px-3 py-2 text-xs font-semibold text-[#c8dfe1] hover:bg-white/10">Discard</button>
+        <button type="button" onClick={onRegenerate} disabled={status === "loading"} className="rounded-lg border border-[#8ec5ff]/60 px-3 py-2 text-xs font-semibold text-[#c8dfe1] disabled:opacity-50">{status === "loading" ? "Analysing…" : "Regenerate"}</button>
+        {result ? <button type="button" onClick={() => onApprove({ caption, description, observations: observations.split("\n").map((item) => item.trim()).filter(Boolean) })} className="rounded-lg bg-[#f84f63] px-3 py-2 text-xs font-bold text-[#081f35] hover:bg-[#ff6377]">Approve and insert</button> : null}
+      </div>
+    </>
   );
 }
 
@@ -151,10 +139,10 @@ function LazyThumb({ pdf, number, scale, height, version, active, onClick }) {
   }, [seen]);
   return (
     <button ref={ref} type="button" data-thumb={number} onClick={onClick} aria-label={`Go to page ${number}`} aria-current={active ? "page" : undefined}
-      className={`relative block w-full overflow-hidden rounded-sm border-2 bg-white transition ${active ? "border-[#f84f63] shadow-[0_0_0_2px_rgba(248,79,99,.25)]" : "border-transparent hover:border-[#7fd3c9]/70"}`}
+      className={`relative block w-full overflow-hidden rounded-md border-2 bg-white transition ${active ? "border-[#f84f63] shadow-[0_0_0_3px_rgba(248,79,99,.25)]" : "border-transparent hover:border-[#7fd3c9]/70"}`}
       style={{ minHeight: seen ? undefined : height }}>
-      {seen ? <PageSurface pdf={pdf} pageNumber={number} scale={scale} tool="thumb" version={version} /> : null}
-      <span className={`absolute bottom-1 left-1 rounded px-1 text-[9px] font-bold ${active ? "bg-[#f84f63] text-[#081f35]" : "bg-[#081f35]/85 text-[#d7e9ec]"}`}>{number}</span>
+      {seen ? <PageSurface pdf={pdf} pageNumber={number} scale={scale} tool="thumb" version={version} maxDpr={1} /> : null}
+      <span className={`absolute bottom-1 left-1 rounded px-1.5 text-[10px] font-bold ${active ? "bg-[#f84f63] text-[#081f35]" : "bg-[#081f35]/85 text-[#c8dfe1]"}`}>{number}</span>
     </button>
   );
 }
@@ -169,10 +157,10 @@ const readSubsections = (v) => { try { const o = JSON.parse(String(v || "[]")); 
 const r1 = (v) => Math.round(v * 10) / 10;
 
 const TOOLS = [
-  { id: "select", label: "Select (V)", icon: "cursor", hint: "Click a grey [ placeholder ] to enter its value. Click an image, text or table to select it; drag to move and use arrow keys to nudge." },
+  { id: "select", label: "Select (V)", icon: "cursor", hint: "" },
   { id: "edit-text", label: "Edit text (T)", icon: "textCursor", hint: "Click a line of text to rewrite it. Values update their linked field." },
   { id: "textbox", label: "Add text (A)", icon: "text", hint: "Click where the text should go, then type. It uses the report's own font, size and margins." },
-  { id: "table", label: "Add table", icon: "table", hint: "Drag on the page to size a table. Click any cell to type; Tab moves to the next cell and adds a row at the end." },
+  { id: "table", label: "Add table (G)", icon: "table", hint: "Drag on the page to size a table. Click any cell to type; Tab moves to the next cell and adds a row at the end." },
 ];
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -181,11 +169,9 @@ const PH = /\[ ([^\]]+?) \]/g;
 
 /* ---- tables ----
    Stored in the report data as JSON under `tbl__<id>`:
-   { sec, rel, page, top, x, w, h, rows, cols, headerRow, cellText[][], title, style }
-   `style` is saved with the table so the report engine can draw it the same way the editor shows it:
-   a light-blue bold header row, thin dark-blue borders and white body cells. */
+   { sec, rel, page, top, x, w, h, rows, cols, headerRow, cellText[][], title, style } */
 
-  const TABLE_STYLE = {
+const TABLE_STYLE = {
   headerFill: "#ffffff",
   bodyFill: "#ffffff",
   border: "#000000",
@@ -207,7 +193,7 @@ const normTbl = (t) => {
 
 /* The table as it appears in the PDF, drawn live on top of the page so it can be edited like a Word table. */
 function TableOverlay({ t, pxPerPt, rowPx, active, onDraft, onBlurCell, onKeyCell }) {
-  const st = { ...(t.style || {}), ...TABLE_STYLE }; /* the current look always wins, so older tables follow it too */
+  const st = { ...(t.style || {}), ...TABLE_STYLE };
   const fs = Math.max(6, st.fontSize * pxPerPt);
   const lh = fs * 1.25;
   const bw = Math.max(1, st.borderW * pxPerPt);
@@ -261,15 +247,10 @@ function fieldForPlaceholder(text, section) {
   const fields = Array.isArray(section?.fields) ? section.fields : [];
   const raw = String(text || "");
   const labels = [...raw.matchAll(PH)].map((match) => normaliseFieldName(match[1]));
-  // Some PDF readers return an individual grey text span without its square
-  // brackets. Treat that span itself as a field label.
   if (!labels.length && raw.trim()) labels.push(normaliseFieldName(raw));
   for (const label of labels) {
     const exact = fields.find((field) => normaliseFieldName(field.label) === label);
     if (exact) return exact;
-    // PDF text extraction occasionally joins a unit or surrounding wording to
-    // a grey value.  Retain exact matching first, then accept a unique label
-    // contained in that extracted line (for example "Overall length ... mm").
     const contained = fields.filter((field) => {
       const name = normaliseFieldName(field.label);
       return name && (label.includes(name) || name.includes(label));
@@ -349,7 +330,7 @@ function mapEdit(oldT, newT, secId, schema, data) {
 
 export default function SectionPdfEditor({
   section, sections, schema, data, setData, csrf, buildForm, reportSig,
-  onBack, onNext, onOpenSection, imagesPanel, imageApi, onUndoChange, onRedoChange, canUndoChange, canRedoChange,
+  onBack, onNext, onOpenSection, onPreview, imagesPanel, imageApi, onUndoChange, onRedoChange, canUndoChange, canRedoChange,
   fieldsPanel, reportId,
 }) {
   const [docId, setDocId] = useState("");
@@ -359,7 +340,7 @@ export default function SectionPdfEditor({
   const [sectionPages, setSectionPages] = useState({});
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1.35);
-  const [autoFit, setAutoFit] = useState(true); /* page follows the available width (e.g. when the sidebar collapses) until the user zooms manually */
+  const [autoFit, setAutoFit] = useState(true);
   const [tool, setTool] = useState("select");
   const [ocr, setOcr] = useState(null); /* null = closed, else { languages, available, lang, force, text, loading } */
   const [busy, setBusy] = useState("");
@@ -372,6 +353,10 @@ export default function SectionPdfEditor({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [searchBusy, setSearchBusy] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [fieldsOpen, setFieldsOpen] = useState(() => section?.id === "summary");
+  useEffect(() => { setFieldsOpen(section?.id === "summary"); }, [section?.id]);
+  const [renaming, setRenaming] = useState(false);
   const [dockW, setDockW] = useState(() => typeof window === "undefined" ? 420 : clamp(window.innerWidth * 0.3, 360, 700));
 
   useEffect(() => {
@@ -392,7 +377,7 @@ export default function SectionPdfEditor({
   const scrollRef = useRef(null);
   const thumbsRef = useRef(null);
   const blobRef = useRef(null); /* the latest built report PDF, kept so click-to-edit can open it as an editable document */
-  const fitAuto = useRef(false); /* the page opens at 210%; the fit button turns auto-fit on */
+  const fitAuto = useRef(false);
   const fitRef = useRef(null);
   const csrfRef = useRef(csrf);
   csrfRef.current = csrf;
@@ -405,15 +390,14 @@ export default function SectionPdfEditor({
   const [live, setLive] = useState(null); /* { key, x, top, w, h } while dragging / resizing (PDF points, top-left origin) */
   const [pending, setPending] = useState({}); /* key -> rect already saved but not yet in the rebuilt PDF */
   const layerRef = useRef(null);
-  const [aiFor, setAiFor] = useState(null); /* image id whose AI suggestion list is open */
-  const [aiAnchor, setAiAnchor] = useState(null); /* DOMRect of the sparkle button, used to position the glass panel */
+  const [aiFor, setAiFor] = useState(null); /* image id whose AI suggestion panel is open */
   const [aiSuggestions, setAiSuggestions] = useState({}); /* image id -> local, unapproved AI review */
   const gesture = useRef(null);
-  const commitSeq = useRef(0); /* numbers every saved move so a finished rebuild only clears what it already contains */
-  const [ghosts, setGhosts] = useState({}); /* `${version}:${imageId}` -> snapshot of the image, shown instantly while the PDF rebuilds */
+  const commitSeq = useRef(0);
+  const [ghosts, setGhosts] = useState({});
   const [cell, setCell] = useState(null); /* { id, r, c } - the table cell being typed in */
-  const cellDraft = useRef(null); /* { id, r, c, value } - text typed in the active cell, saved on blur / Tab / Enter */
-  const [removed, setRemoved] = useState({}); /* deleted tables: white cover over the old PDF until the rebuild finishes */
+  const cellDraft = useRef(null);
+  const [removed, setRemoved] = useState({});
   const [rebuildTick, setRebuildTick] = useState(0);
 
   const notify = useCallback((text, kind = "info") => setToast({ text, kind }), []);
@@ -429,8 +413,6 @@ export default function SectionPdfEditor({
     const form = body instanceof FormData;
     return api(resolve(p), { csrf: csrfRef.current, method: "POST", body: form ? undefined : body, form: form ? body : undefined });
   };
-  /* Reads the text under a click. If the preview document isn't editable on the server, open the same PDF as an editable
-     document once and retry, so click-to-enter-value keeps working. */
   const textHit = async (payload) => {
     try {
       return await post("/text/hit", payload);
@@ -444,8 +426,6 @@ export default function SectionPdfEditor({
     }
   };
 
-  /* Opening a PDF and showing it are separate steps so a rebuild that has been superseded can be thrown away
-     before it touches the screen (otherwise a slow, older build could overwrite a newer one). */
   const openPdf = useCallback(async (id) => {
     const r = await fetch(`/api/pdf/${id}/file?t=${Date.now()}`, { credentials: "include", cache: "no-store" });
     if (!r.ok) throw new Error("The PDF could not be loaded.");
@@ -487,7 +467,7 @@ export default function SectionPdfEditor({
         if (id) form.append("doc_id", id);
         return form;
       };
-     const oldDocId = docRef.current;
+      const oldDocId = docRef.current;
       const d = await api("/api/pdf/preview", { csrf: csrfRef.current, method: "POST", form: previewForm() });
       docRef.current = d.info.doc_id;
       if (oldDocId && oldDocId !== d.info.doc_id) {
@@ -511,7 +491,7 @@ export default function SectionPdfEditor({
       setInfo(d.info);
       if (seq !== seqRef.current) return;
       const loaded = await openPdf(d.info.doc_id);
-      if (seq !== seqRef.current) { /* a newer rebuild started while this PDF was loading: drop this one */
+      if (seq !== seqRef.current) {
         Promise.resolve(loaded.task.destroy?.()).catch(() => { /* ignore */ });
         return;
       }
@@ -529,16 +509,17 @@ export default function SectionPdfEditor({
     }
   }, [buildForm, openPdf, showPdf, notify]);
 
+  const rebuildRef = useRef(rebuild);
+  rebuildRef.current = rebuild;
+
   const first = useRef(true);
   useEffect(() => {
     const t = setTimeout(() => rebuildRef.current(), first.current ? 0 : 500);
     first.current = false;
     return () => clearTimeout(t);
-  }, [reportSig]); // eslint-disable-line react-hooks/exhaustive-deps // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reportSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Table edits ask for a rebuild directly, so the PDF is refreshed even when `reportSig` does not track `tbl__` keys. */
-  const rebuildRef = useRef(rebuild);
-  rebuildRef.current = rebuild;
   const requestRebuild = () => setRebuildTick((n) => n + 1);
   useEffect(() => {
     if (!rebuildTick) return undefined;
@@ -579,8 +560,6 @@ export default function SectionPdfEditor({
   })();
   const sectionStartPage = startOf || 1;
   const sectionEndPage = endOf || Math.max(1, pageCount);
-  const sectionPageCount = Math.max(1, sectionEndPage - sectionStartPage + 1);
-  const sectionPageNumber = Math.min(sectionPageCount, Math.max(1, page - sectionStartPage + 1));
   const hasPreviousPage = page > sectionStartPage;
   const hasNextPage = page < sectionEndPage;
   const pendingPage = useRef(null); /* page to open once the section switched by a thumbnail click has loaded */
@@ -589,7 +568,7 @@ export default function SectionPdfEditor({
     else if (startOf) setPage(startOf);
   }, [section?.id, startOf]);
 
-  const imageBoxes = sectionPages.__images || {}; /* { [imageId]: { page, x, y, w, h, filled } } in PDF points */
+  const imageBoxes = sectionPages.__images || {};
   useEffect(() => {
     const id = focusImage.current;
     const box = id ? sectionPages.__images?.[id] : null;
@@ -625,7 +604,7 @@ export default function SectionPdfEditor({
     return () => { dead = true; };
   }, [pdf, sel, version, sectionPages]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (tool !== "select") setSel(null); }, [tool]);
-  useEffect(() => { if (aiFor && !(sel?.kind === "img" && sel.id === aiFor)) setAiFor(null); }, [sel, aiFor]);
+
   /* leaving a table (clicking elsewhere) saves the cell being typed in and closes the editor */
   useEffect(() => {
     if (cell && !(sel?.kind === "tbl" && sel.id === cell.id)) { flushCell(); setCell(null); }
@@ -636,8 +615,7 @@ export default function SectionPdfEditor({
     return entries[0]?.[0] || section?.id;
   };
 
-    /* Clicking a thumbnail opens that page AND the section it belongs to, so the Fields panel, image tools and every other
-     edit apply to the page you are looking at (the same as using the Previous / Next buttons). */
+  /* Clicking a thumbnail opens that page AND the section it belongs to. */
   const goToPage = (n) => {
     const sid = sectionOfPage(n);
     if (sid && sid !== section?.id && onOpenSection && sections.some((x) => x.id === sid)) {
@@ -920,7 +898,7 @@ export default function SectionPdfEditor({
     } catch (e) { notify(e.message, "error"); } finally { setSearchBusy(false); }
   };
 
-    /* ---- images: add from the toolbar, replace / edit / remove from the floating controls ---- */
+  /* ---- images: add from the toolbar, replace / edit / remove from the floating controls ---- */
   const onAddFile = (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -943,10 +921,9 @@ export default function SectionPdfEditor({
     setImgDlg(null);
   };
   const pageImages = Object.entries(imageBoxes).filter(([, b]) => b && b.page === page);
-  const textRects = sectionPages.__texts || {}; /* { [id]: { page, x, top, w, h, align } } in PDF points, top-left origin */
+  const textRects = sectionPages.__texts || {};
   const pageTexts = Object.entries(textRects).filter(([, t]) => t && t.page === page);
-  const tableRects = sectionPages.__tables || {}; /* { [id]: { page, x, top, w, h, rows, cols, headerRow, cellText } } as drawn in the PDF, top-left origin */
-  /* A table exists while its `tbl__<id>` data exists, so deleting the data removes it straight away. */
+  const tableRects = sectionPages.__tables || {};
   const storedTables = Object.keys(data || {})
     .filter((k) => k.startsWith("tbl__"))
     .map((k) => [k.slice(5), readTb(data[k])])
@@ -955,7 +932,7 @@ export default function SectionPdfEditor({
   const pw = info?.pages?.[page - 1]?.width || PAGE_W;
   const ph = info?.pages?.[page - 1]?.height || PAGE_H;
 
-  /* one rect shape for both kinds: { page, x, top, w, h, filled } */
+  /* one rect shape for all kinds: { page, x, top, w, h, filled } */
   const baseRect = (kind, id) => {
     if (kind === "img") {
       const b = imageBoxes[id];
@@ -970,7 +947,6 @@ export default function SectionPdfEditor({
     const t = textRects[id];
     return t ? { page: t.page, x: t.x, top: t.top, w: t.w, h: t.h, filled: true } : null;
   };
-  /* where the item currently sits in the PDF image itself (used to white-out the old position while a rebuild runs) */
   const drawnRect = (kind, id) => {
     if (kind === "tbl") {
       const t = tableRects[id];
@@ -988,7 +964,6 @@ export default function SectionPdfEditor({
   };
   const clampRect = (r) => ({ ...r, x: clamp(r.x, 0, Math.max(0, pw - r.w)), top: clamp(r.top, 0, Math.max(0, ph - r.h)) });
 
-  /* save a move / resize. Images: offsets + scale from the flowed position. Text: absolute position. The PDF is then rebuilt. */
   function commitRect(kind, id, from, to) {
     const dx = to.x - from.x, dy = to.top - from.top;
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(to.w - from.w) < 0.5 && Math.abs(to.h - from.h) < 0.5) return;
@@ -1031,7 +1006,6 @@ export default function SectionPdfEditor({
     setSel(null);
     requestRebuild();
   }
-  /* change a table's stored data (fn gets the normalised table and returns the new one, or null for no change) */
   const updateTable = (id, fn) => {
     setData((c) => {
       const raw = readTb(c[`tbl__${id}`]);
@@ -1042,12 +1016,10 @@ export default function SectionPdfEditor({
     });
     requestRebuild();
   };
-  /* mark a table as changed so its old PDF position is covered until the rebuilt PDF arrives */
   const touchTable = (id) => {
     const n = ++commitSeq.current;
     setPending((p) => ({ ...p, [`tbl:${id}`]: { ...(p[`tbl:${id}`] || {}), n } }));
   };
-  /* save the text typed in the active cell */
   const flushCell = () => {
     const d = cellDraft.current;
     cellDraft.current = null;
@@ -1067,7 +1039,6 @@ export default function SectionPdfEditor({
     flushCell();
     setCell({ id, r, c });
   };
-  /* Tab / Shift+Tab: next / previous cell; Tab in the last cell adds a row, like Word */
   const navCell = (id, r, c, dir) => {
     flushCell();
     const cur = readTb(data[`tbl__${id}`]);
@@ -1090,7 +1061,6 @@ export default function SectionPdfEditor({
     else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); flushCell(); setCell(null); }
     else if (e.key === "Escape") { e.preventDefault(); cellDraft.current = null; setCell(null); }
   };
-  /* click on a table: select it and put the cursor in the clicked cell */
   const tblPointerDown = (e, id) => {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -1101,7 +1071,6 @@ export default function SectionPdfEditor({
     const r = clamp(Math.floor(((e.clientY - bb.top) / bb.height) * t.rows), 0, t.rows - 1);
     activateCell(id, r, c);
   };
-  /* row / column commands from the table toolbar, applied at the active cell (or the last row / column) */
   const tblOp = (id, op) => {
     const cur = readTb(data[`tbl__${id}`]);
     if (!cur) return;
@@ -1139,7 +1108,6 @@ export default function SectionPdfEditor({
     const t = readTb(data[`txt__${id}`]);
     if (t) setDlg({ mode: "tb", id, page: textRects[id]?.page || t.page, text: t.text || "", size: t.size || "", bold: !!t.bold, italic: !!t.italic });
   };
-  /* table settings: heading, rows, columns, header row (existing cell text is kept) */
   const editTable = (id) => {
     const stored = readTb(data[`tbl__${id}`]);
     if (!stored) { notify("Could not find this table's data.", "error"); return; }
@@ -1190,6 +1158,7 @@ export default function SectionPdfEditor({
   const removeImage = (id) => {
     setSel(null);
     clearAiSuggestion(id);
+    if (aiFor === id) setAiFor(null);
     setData((c) => { const n = { ...c }; delete n[`img_dx__${id}`]; delete n[`img_dy__${id}`]; delete n[`img_scale__${id}`]; return n; });
     imageApi.remove(id);
   };
@@ -1204,7 +1173,6 @@ export default function SectionPdfEditor({
     const h = w * ratio;
     return { ...f, w, h, x: sx > 0 ? f.x : f.x + f.w - w, top: sy > 0 ? f.top : f.top + f.h - h };
   };
-  /* tables resize freely (width and height separately) */
   const resizeFree = (f, corner, rx, ry) => {
     const sx = corner.includes("e") ? 1 : -1, sy = corner.includes("s") ? 1 : -1;
     const availW = sx > 0 ? pw - f.x : f.x + f.w;
@@ -1228,7 +1196,7 @@ export default function SectionPdfEditor({
     const g = gesture.current;
     if (!g) return;
     const rx = (e.clientX - g.x0) * g.k, ry = (e.clientY - g.y0) * g.k;
-    if (!g.moved && Math.hypot(rx, ry) / g.k < 4) return; /* a plain click only selects */
+    if (!g.moved && Math.hypot(rx, ry) / g.k < 4) return;
     g.moved = true;
     g.last = g.mode === "move"
       ? clampRect({ ...g.from, x: g.from.x + rx, top: g.from.top + ry })
@@ -1285,35 +1253,14 @@ export default function SectionPdfEditor({
     notify(`Added subsection 5.${analysisNumber}.${readSubsections(data[subsectionKey]).length + 1}.`, "success");
   };
   const removeSubsection = (i) => setData((c) => ({
-  ...c,
-  [subsectionKey]: JSON.stringify(readSubsections(c[subsectionKey]).filter((_, k) => k !== i)),
-}));
-  /* Scrolling past the top / bottom edge of a page moves to the previous / next page of this section.
-     Scrolling up from a section's first page goes to the previous section.
-     The NEXT section is never opened by scrolling - only by the "Next section" button. */
+    ...c,
+    [subsectionKey]: JSON.stringify(readSubsections(c[subsectionKey]).filter((_, k) => k !== i)),
+  }));
+
+  /* Scrolling past the top / bottom edge of a page moves to the previous / next page of this section. */
   const wheelAcc = useRef(0);
   const wheelLock = useRef(0);
   const scrollAfterNav = useRef(null);
-  const onCanvasWheel = (e) => {
-    if (e.ctrlKey || e.metaKey || busy || dlg || subDlg || imgDlg || aiFor) return;
-    const el = scrollRef.current;
-    if (!el || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
-    const now = Date.now();
-    if (now < wheelLock.current) return;
-    const up = e.deltaY < 0;
-    const atTop = el.scrollTop <= 1;
-    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-    if (!((up && atTop) || (!up && atBottom))) { wheelAcc.current = 0; return; }
-    wheelAcc.current += e.deltaY;
-    if (Math.abs(wheelAcc.current) < 80) return; /* needs a deliberate scroll, not a trackpad flick */
-    wheelAcc.current = 0;
-    if (up) {
-      if (hasPreviousPage) { scrollAfterNav.current = "bottom"; wheelLock.current = now + 700; setPage((p) => p - 1); }
-      else if (idx > 0) { wheelLock.current = now + 900; onBack(); }
-    } else if (hasNextPage) {
-      scrollAfterNav.current = "top"; wheelLock.current = now + 700; setPage((p) => p + 1);
-    }
-  };
   useEffect(() => {
     const where = scrollAfterNav.current;
     if (!where) return undefined;
@@ -1344,8 +1291,6 @@ export default function SectionPdfEditor({
     setZoom((z) => (Math.abs(z - next) < 0.005 ? z : next));
   };
   fitRef.current = fit;
-  const zoomBy = (fn) => { fitAuto.current = false; setZoom(fn); };
-  const fitNow = () => { fitAuto.current = true; fit(); };
 
   useEffect(() => { if (fitAuto.current) fitRef.current?.(); }, [info, page, pdf]);
   useEffect(() => {
@@ -1362,95 +1307,42 @@ export default function SectionPdfEditor({
   useEffect(() => {
     thumbsRef.current?.querySelector(`[data-thumb="${page}"]`)?.scrollIntoView({ block: "nearest" });
   }, [page, info]);
-  const ob = "grid h-8 w-8 place-items-center rounded-md text-[#c9dfe3] hover:bg-white/10 disabled:opacity-30";
-  const navBtn = "pointer-events-auto grid h-14 w-14 place-items-center rounded-full border border-[#0b2a41] bg-[#16415f] text-[#bccbd9] shadow-lg shadow-black/30 transition hover:bg-[#1c4f72] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f84f63]";
+
+  /* ---- layout helpers ---- */
+  const dockOpen = !!aiFor || fieldsOpen;
   const isTableDlg = !!dlg && (dlg.mode === "tbl" || dlg.mode === "tbset");
+  const card = "rounded-2xl border border-[#16324c] bg-[#0b2038]";
+  const cb = "grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[#c8dfe1] transition hover:bg-white/10 disabled:opacity-30";
+  const arrowBtn = "grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#0f2a47] text-[#c8dfe1] transition hover:bg-[#16395e] hover:text-white disabled:opacity-30";
+  const bar = `${card} flex h-14 shrink-0 items-center`;
+  const barBtn = `${card} flex h-14 shrink-0 items-center gap-2 px-6 text-sm font-semibold text-[#c8dfe1] transition hover:bg-[#10294a]`;
+  const toolBtn = (on) => `grid h-[50px] w-[50px] shrink-0 place-items-center rounded-full transition-all duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8ec5ff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b1d33] disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-[#f84f63] text-[#061b2c] shadow-[0_4px_14px_rgba(248,79,99,0.24)]" : "bg-[#001629] text-[#b9d5e4] hover:bg-[#09243a] hover:text-white active:scale-95"}`;
+
+  const headingKey = `heading__${section?.id || ""}`;
+  const sectionHeading = data[headingKey] || section?.title || "";
+
+  /* completion rate: how many of the project fields and this section's fields have a value */
+  const trackedFields = [
+    ...(Array.isArray(schema?.general) ? schema.general : []),
+    ...(Array.isArray(section?.fields) ? section.fields : []),
+  ];
+  const filledCount = trackedFields.filter((f) => String(data?.[f.id] ?? "").trim() !== "").length;
+  const completion = trackedFields.length ? Math.round((filledCount / trackedFields.length) * 100) : 0;
+
+  const goPreview = () => {
+    if (onPreview) onPreview();
+    else if (typeof window !== "undefined") window.location.assign("/issue");
+  };
 
   return (
-    <div className="studio-root flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[#234b63] bg-[#071f35]">
-      {/* options bar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#234b63] bg-[#081f35] px-3 py-2">
-        <div className="min-w-0 flex-1 px-1">
-          <p className="truncate text-sm font-semibold text-white">{section?.title}</p>
-        </div>
-        {pageSection?.dynamicAnalysis ? <button type="button" onClick={() => setSubDlg({ title: "", body: "" })} className="rounded-md border border-[#2f5b75] px-2.5 py-1.5 text-[11px] font-semibold text-[#c9dfe3] hover:border-[#f84f63] hover:bg-white/5">+ Add subsection {`5.${analysisNumber}.${readSubsections(data[subsectionKey]).length + 1}`}</button> : null}
-        <span className="whitespace-nowrap px-1 text-[11px] font-semibold text-[#d7e9ec] tabular-nums">
-          Page {sectionPageNumber} of {sectionPageCount}
-        </span>
-        <span className="h-5 w-px bg-[#234b63]" />
-        <button type="button" className={ob} onClick={() => { fitAuto.current = false; setZoom((z) => clamp(z - 0.15, 0.3, 3.5)); }} aria-label="Zoom out"><Icon name="zoomOut" /></button>
-        <button type="button" className="min-w-[44px] text-[11px] font-semibold text-[#d7e9ec]" onClick={() => { fitAuto.current = false; setZoom(1); }} title="Reset to 100%">{Math.round(zoom * 100)}%</button>
-        <button type="button" className={ob} onClick={() => { fitAuto.current = false; setZoom((z) => clamp(z + 0.15, 0.3, 3.5)); }} aria-label="Zoom in"><Icon name="zoomIn" /></button>
-        <button type="button" className={ob} onClick={() => { fitAuto.current = true; fit(); }} aria-label="Fit page to screen" title="Fit page to screen"><Icon name="fit" /></button>
-        <span className="h-5 w-px bg-[#234b63]" />
-        <button type="button" className={ob} onClick={undo} disabled={(!canUndoChange && !info?.can_undo) || !!busy} aria-label="Undo last change" title="Undo last change"><Icon name="undo" /></button>
-        <button type="button" className={ob} onClick={redo} disabled={(!canRedoChange && !info?.can_redo) || !!busy} aria-label="Redo last change" title="Redo last change"><Icon name="redo" /></button>
-        <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()}
-          placeholder="Find in PDF" className="h-8 w-36 rounded-md border border-[#2d5871] bg-[#103a55] px-2 text-xs text-white outline-none focus:border-[#f84f63]" />
-        {docId ? <a href={downloadUrl(docId)} download className="rounded-md border border-[#f84f63] bg-[#f84f63] px-3 py-1.5 text-xs font-bold text-[#081f35] hover:bg-[#ff6377]">Download</a> : null}
-        <span className="h-5 w-px bg-[#234b63]" />
-        <div className="relative">
-          <button type="button" onClick={openOcr} disabled={!info || !!busy} aria-expanded={!!ocr} title="Recognise text in scanned pages (OCR)"
-            className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[11px] font-semibold disabled:opacity-30 ${ocr ? "bg-white/10 text-white" : "text-[#c9dfe3] hover:bg-white/10"}`}>
-            <Icon name="text" className="h-4 w-4" /> OCR
-          </button>
-          {ocr ? (
-            <div className="absolute right-0 top-full z-[80] mt-2 w-[340px] rounded-xl border border-[#2f5b75] bg-[#0e3250] p-3 text-white shadow-2xl">
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-[#8faebb]">OCR</p>
-                <button type="button" onClick={() => setOcr(null)} aria-label="Close OCR" className="grid h-6 w-6 place-items-center rounded-full text-base text-[#c9dfe3] hover:bg-white/10">×</button>
-              </div>
-              {!ocr.available ? <p className="mb-2 rounded-lg border border-[#f84f63]/50 bg-[#3a1620] p-2 text-[11px] text-[#ffd5da]">OCR is not installed on the server.</p> : null}
-              <label className="block"><span className={LABEL}>Language</span>
-                <select className={INPUT} value={ocr.lang} onChange={(e) => setOcr({ ...ocr, lang: e.target.value })}>
-                  {ocr.languages.length ? ocr.languages.map((l) => <option key={langCode(l)} value={langCode(l)}>{langName(l)}</option>) : <option value="eng">English</option>}
-                </select>
-              </label>
-              <label className="mt-2 flex items-center gap-2 text-[11px] text-[#c9dfe3]">
-                <input type="checkbox" className="accent-[#f84f63]" checked={ocr.force} onChange={(e) => setOcr({ ...ocr, force: e.target.checked })} />
-                Re-run on pages that already have text
-              </label>
-              <Btn size="sm" variant="primary" className="mt-3 w-full" onClick={runOcr} disabled={!ocr.available || ocr.loading || !!busy}>{ocr.loading ? "Recognising…" : "Run OCR on all pages"}</Btn>
-              {ocr.text ? (
-                <>
-                  <textarea readOnly className={`${INPUT} mt-3 h-40 resize-y text-[11px]`} value={ocr.text} />
-                  <button type="button" onClick={() => navigator.clipboard?.writeText(ocr.text)} className="mt-1.5 text-[10px] font-bold uppercase text-[#f84f63] hover:underline">Copy text</button>
-                </>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="flex min-h-0 flex-1">
-        {/* left toolbar */}
-        <div className="flex w-12 shrink-0 flex-col items-center gap-1.5 border-r border-[#234b63] bg-[#081f35] py-2">
-          {TOOLS.map((t) => (
-            <button key={t.id} type="button" title={t.label} aria-label={t.label} aria-pressed={tool === t.id} onClick={() => setTool(t.id)}
-              className={`grid h-9 w-9 place-items-center rounded-lg border transition ${tool === t.id ? "border-[#f84f63] bg-[#f84f63] text-[#081f35]" : "border-transparent text-[#c9dfe3] hover:bg-white/10"}`}>
-              <Icon name={t.icon} className="h-[18px] w-[18px]" />
-            </button>
-          ))}
-          {imageApi ? (
-            <>
-              <span className="my-1 h-px w-6 bg-[#234b63]" />
-              <button type="button" title="Add image" aria-label="Add image" onClick={() => addRef.current?.click()}
-                className="grid h-9 w-9 place-items-center rounded-lg border border-transparent text-[#c9dfe3] transition hover:bg-white/10">
-                <ImagePlusIcon />
-              </button>
-              <input ref={addRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} onChange={onAddFile} />
-              <input ref={replaceRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} onChange={onReplaceFile} />
-            </>
-          ) : null}
-        </div>
-
-        {/* page thumbnails */}
+    <div className="studio-root flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[#12304a] bg-[#071526]">
+      <div className="flex min-h-0 flex-1 gap-4 p-4">
+        {/* ---------- left: page thumbnails ---------- */}
         {pdf && info ? (
-          <aside style={{ flex: "0 0 130px", width: 130, minWidth: 130, maxWidth: 130 }}
-            className="hidden flex-col border-r border-[#234b63] bg-[#071f35] lg:flex">
-            <div ref={thumbsRef} className="studio-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5">
+          <aside data-tour="page-thumbnails" style={{ flex: "0 0 230px", width: 230 }} className="hidden min-h-0 flex-col lg:flex">
+            <div ref={thumbsRef} className="studio-scroll min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
               {info.pages.map((p) => {
-                const sc = 90 / Math.max(1, p.width);
+                const sc = 200 / Math.max(1, p.width);
                 return (
                   <LazyThumb key={p.number} pdf={pdf} number={p.number} scale={sc} height={p.height * sc} version={version}
                     active={p.number === page} onClick={() => goToPage(p.number)} />
@@ -1458,283 +1350,431 @@ export default function SectionPdfEditor({
               })}
             </div>
           </aside>
-        ) : null}       
+        ) : null}
 
-        {/* canvas */}
-        <div ref={scrollRef} onPointerDown={(e) => { if (!e.target.closest?.("[data-img-ui]")) setSel(null); }} className="studio-scroll relative min-w-0 flex-1 overflow-auto bg-[#061a2c] p-6">
-          {/* section navigation, floating at the top corners of the page area */}
-          <div className="sticky top-0 z-[60] h-0">
-            <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between">
-              <button type="button" onClick={onBack} className={navBtn} aria-label="Previous section" title="Previous section">
-                <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5" /><path d="M12 19l-7-7 7-7" /></svg>
-              </button>
-              <button type="button" onClick={onNext} className={navBtn} aria-label="Next section" title="Next section">
-                <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5l7 7-7 7" /></svg>
-              </button>
+        {/* ---------- centre ---------- */}
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+          {/* top row */}
+          {/* top row: left-aligned while the right panel is open, centred when it is closed */}
+<div className={dockOpen
+  ? "flex flex-wrap items-center gap-3 pl-[78px] xl:flex-nowrap"
+  : "grid grid-cols-[1fr_auto_1fr] items-center gap-3 pl-[78px]"}>
+  {!dockOpen ? <div /> : null}
+
+  {/* middle group: completion · zoom/history/search/fit · section arrows */}
+  <div className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
+    {/* completion */}
+    <div data-tour="progress" className={`${bar} w-[210px] flex-col items-stretch justify-center gap-2 px-4`}>
+      <div className="flex items-baseline justify-between gap-4">
+        <span className="text-xs font-semibold text-white">Completion rate</span>
+        <span className="text-[11px] font-semibold tabular-nums text-[#32cd6a]">{completion}%</span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-[#12304a]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion} aria-label="Completion rate">
+        <div className="h-full rounded-full bg-[#27c25c] transition-all duration-500" style={{ width: `${completion}%` }} />
+      </div>
+    </div>
+
+    {/* zoom · history · search · fit */}
+    <div className={`${bar} gap-1 px-2`}>
+      <button type="button" className={cb} onClick={() => { fitAuto.current = false; setZoom((z) => clamp(z - 0.15, 0.3, 3.5)); }} aria-label="Zoom out" title="Zoom out"><Icon name="zoomOut" className="h-5 w-5" /></button>
+      <button type="button" className={cb} onClick={() => { fitAuto.current = false; setZoom((z) => clamp(z + 0.15, 0.3, 3.5)); }} aria-label="Zoom in" title="Zoom in"><Icon name="zoomIn" className="h-5 w-5" /></button>
+      <button type="button" className="h-10 w-14 shrink-0 rounded-xl text-center text-sm font-semibold tabular-nums text-[#c8dfe1] hover:bg-white/10" onClick={() => { fitAuto.current = false; setZoom(1); }} title="Reset to 100%">{Math.round(zoom * 100)}%</button>
+
+      <span className="mx-1.5 h-6 w-px shrink-0 bg-[#16324c]" />
+
+      <button type="button" className={cb} onClick={undo} disabled={(!canUndoChange && !info?.can_undo) || !!busy} aria-label="Undo last change" title="Undo last change"><Icon name="undo" className="h-5 w-5" /></button>
+      <button type="button" className={cb} onClick={redo} disabled={(!canRedoChange && !info?.can_redo) || !!busy} aria-label="Redo last change" title="Redo last change"><Icon name="redo" className="h-5 w-5" /></button>
+
+      <span className="mx-1.5 h-6 w-px shrink-0 bg-[#16324c]" />
+
+      {searchOpen ? (
+        <input autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") search(); if (e.key === "Escape") setSearchOpen(false); }}
+          placeholder={searchBusy ? "Searching…" : "Find in PDF"}
+          className="h-9 w-36 shrink-0 rounded-lg border border-[#2d5871] bg-[#103a55] px-2.5 text-xs text-white outline-none focus:border-[#f84f63]" />
+      ) : null}
+      <button type="button" className={`${cb} ${searchOpen ? "bg-white/10" : ""}`} onClick={() => setSearchOpen((v) => !v)} aria-label="Find in PDF" aria-pressed={searchOpen} title="Find in PDF"><SearchIcon className="h-5 w-5" /></button>
+      <button type="button" className={cb} onClick={() => { fitAuto.current = true; fit(); }} aria-label="Fit page to screen" title="Fit page to screen"><Icon name="fit" className="h-5 w-5" /></button>
+    </div>
+
+    {/* section navigation */}
+    <div data-tour="section-navigation" className={`${bar} gap-1.5 px-2`}>
+      <button type="button" onClick={onBack} className={arrowBtn} aria-label="Previous section" title="Previous section"><ArrowLeftIcon className="h-5 w-5" /></button>
+      <button type="button" onClick={onNext} className={arrowBtn} aria-label="Next section" title="Next section"><ArrowRightIcon className="h-5 w-5" /></button>
+    </div>
+  </div>
+
+  {/* actions, pushed to the right */}
+  <div className={`flex shrink-0 items-center gap-3 ${dockOpen ? "ml-auto" : "justify-self-end"}`}>
+    {!dockOpen ? (
+      <button
+        type="button"
+        onClick={() => setFieldsOpen(true)}
+        className={`${card} hidden h-14 w-14 shrink-0 place-items-center text-[#c8dfe1] transition hover:bg-[#10294a] lg:grid`}
+        aria-label="Open side panel"
+        title="Open side panel"
+      >
+        <FieldsIcon className="h-5 w-5" />
+      </button>
+    ) : null}
+    <button type="button" onClick={goPreview} className={barBtn}>
+      Preview <EyeIcon className="h-5 w-5" />
+    </button>
+    {docId ? (
+      <a href={downloadUrl(docId)} download className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63] px-6 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]">
+        Download <DownloadIcon className="h-5 w-5" />
+      </a>
+    ) : (
+      <span className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63]/40 px-6 text-sm font-bold text-[#081f35]">
+        Download <DownloadIcon className="h-5 w-5" />
+      </span>
+    )}
+  </div>
+</div>
+
+          {/* title line */}
+          <div className="flex flex-wrap items-center gap-3 pl-[78px]">
+            <div className="flex min-w-0 items-center gap-2 text-base font-semibold text-[#c8dfe1]">
+              <span className="whitespace-nowrap tabular-nums">Page {Math.min(page, Math.max(pageCount, 1))} of {Math.max(pageCount, 1)}</span>
+              <span className="text-[#f84f63]">•</span>
+              {renaming ? (
+                <input autoFocus aria-label="Section heading" value={sectionHeading}
+                  onChange={(e) => setData((c) => ({ ...c, [headingKey]: e.target.value }))}
+                  onBlur={() => setRenaming(false)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); }}
+                  className="w-full max-w-md rounded-md border border-[#f84f63] bg-[#16415f] px-2 py-0.5 text-base font-semibold text-white outline-none" />
+              ) : (
+                <span className="truncate">{sectionHeading}</span>
+              )}
+              {!renaming ? (
+                <button type="button" onClick={() => setRenaming(true)} title="Edit section name" aria-label="Edit section name" className="rounded-md p-1 text-[#c8dfe1] hover:bg-white/10 hover:text-white"><PencilIcon className="h-4 w-4" /></button>
+              ) : null}
             </div>
-          </div>          
-          {!pdf ? (
-            <p className="mt-24 text-center text-sm text-[#7f9dab]">{busy || "Preparing the editor…"}</p>
-          ) : (
-            <div className="mx-auto w-fit" onContextMenu={openContextMenu}>
-              <PageSurface pdf={pdf} pageNumber={clamp(page, 1, pageCount || 1)} scale={zoom} tool={tool} version={version}>
-                <div ref={overlayRef} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}
-                  className={`absolute inset-0 z-20 touch-none ${tool === "select" ? "cursor-pointer" : tool === "edit-text" ? "cursor-text" : "cursor-crosshair"}`}>
-                  {hits.map((h, i) => (
-                    <div key={i} className="pointer-events-none absolute border border-[#ffd54a] bg-[#ffd54a]/30"
-                      style={{ left: `${h.rect.x * 100}%`, top: `${h.rect.y * 100}%`, width: `${h.rect.w * 100}%`, height: `${h.rect.h * 100}%` }} />
-                  ))}
-                  {dragRect ? <div className="pointer-events-none absolute border-2 border-dashed border-[#f84f63] bg-[#f84f63]/15" style={dragRect} /> : null}
-                </div>
+            {pageSection?.dynamicAnalysis ? <button type="button" onClick={() => setSubDlg({ title: "", body: "" })} className="rounded-lg border border-[#2f5b75] px-2.5 py-1.5 text-[11px] font-semibold text-[#c8dfe1] hover:border-[#f84f63] hover:bg-white/5">+ Add subsection {`5.${analysisNumber}.${readSubsections(data[subsectionKey]).length + 1}`}</button> : null}
+            <p className="ml-auto hidden max-w-[45%] truncate text-[11px] text-[#7f9dab] 2xl:block">{TOOLS.find((t) => t.id === tool)?.hint}</p>
+          </div>
 
-                {/* selection, move / resize handles and the controls that float next to the selected item */}
+          {/* body: tools + canvas on the left, Fields / AI panel on the right */}
+          <div className="flex min-h-0 flex-1 gap-4">
+            <div className="flex min-h-0 min-w-0 flex-1 gap-3">
+              <div data-tour="editor-tools" className="relative z-30 flex w-[68px] shrink-0 flex-col items-center gap-1.5 self-start rounded-[30px] border border-[#16324c] bg-[#0b1d33] px-2 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
+                <button type="button" title="Select (V)" aria-label="Select (V)" aria-pressed={tool === "select"} onClick={() => setTool("select")} className={toolBtn(tool === "select")}><ToolbarSelectIcon className="h-6 w-6" /></button>
+                <button type="button" title="Edit text (T)" aria-label="Edit text (T)" aria-pressed={tool === "edit-text"} onClick={() => setTool("edit-text")} className={toolBtn(tool === "edit-text")}><ToolbarPencilIcon className="h-6 w-6" /></button>
                 {imageApi ? (
-                  <div ref={layerRef} className="pointer-events-none absolute inset-0 z-[50]">
-                    {/* deleted tables: hide the old PDF drawing until the rebuilt PDF arrives */}
-                    {Object.entries(removed).filter(([, b]) => b.page === page).map(([id, b]) => (
-                      <div key={`removed-${id}`} className="absolute bg-white"
-                        style={{ left: `${((b.x - 1) / pw) * 100}%`, top: `${((b.top - 1) / ph) * 100}%`, width: `${((b.w + 2) / pw) * 100}%`, height: `${((b.h + 2) / ph) * 100}%` }} />
-                    ))}
-                    {layerItems.map(([kind, id]) => {
-                      const key = `${kind}:${id}`;
-                      const b = live?.key === key || pending[key] ? drawnRect(kind, id) : null;
-                      return b ? (
-                        <div key={`cover-${key}`} className="absolute bg-white"
-                          style={{ left: `${((b.x - 1) / pw) * 100}%`, top: `${((b.top - 1) / ph) * 100}%`, width: `${((b.w + 2) / pw) * 100}%`, height: `${((b.h + 2) / ph) * 100}%` }} />
-                      ) : null;
-                    })}
-                    {layerItems.map(([kind, id]) => {
-                      const r = rectOf(kind, id);
-                      if (!r) return null;
-                      const key = `${kind}:${id}`;
-                      const selected = sel?.kind === kind && sel.id === id && tool === "select";
-                      const isLive = live?.key === key;
-                      const left = (r.x / pw) * 100, top = (r.top / ph) * 100, wPct = (r.w / pw) * 100, hPct = (r.h / ph) * 100;
-                      const isImg = kind === "img";
-                      const isTbl = kind === "tbl";
-                      const td = isTbl ? normTbl(readTb(data[`tbl__${id}`]) || {}) : null;
-                      let tbPos;
-                      if (isImg) {
-                        const roomRight = r.x + r.w <= pw - 44, roomLeft = r.x >= 44;
-                        tbPos = roomRight ? { left: `calc(${left + wPct}% + 8px)`, top: `${top}%` }
-                          : roomLeft ? { right: `calc(${100 - left}% + 8px)`, top: `${top}%` }
-                          : { left: `calc(${left + wPct}% - 40px)`, top: `calc(${top}% + 8px)` };
-                      } else {
-                        tbPos = r.top >= 76 ? { left: `${left}%`, top: `calc(${top}% - 68px)` } : { left: `${left}%`, top: `calc(${top + hPct}% + 8px)` };
-                      }
-                      const tx = !isImg && !isTbl ? textRects[id] : null;
-                      const cursor = isTbl ? "cursor-text" : r.filled ? (isLive ? "cursor-grabbing" : "cursor-move") : "cursor-pointer";
-                      return (
-                        <div key={key}>
-                          <div data-img-ui
-                            onPointerDown={(e) => (isTbl ? tblPointerDown(e, id) : startGesture(e, "move", kind, id))} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}
-                            title={isTbl ? "Click a cell to type. Drag the square at the top-left to move the table." : r.filled ? "Click to select, drag to move" : "Click to select"}
-                            className={`absolute ${isTbl ? "" : "touch-none"} ${tool === "select" ? "pointer-events-auto" : "pointer-events-none"} ${cursor} ${selected ? "" : "hover:outline hover:outline-1 hover:outline-[#2f80ff]/70"}`}
-                            style={{
-                              left: `${left}%`, top: `${top}%`, width: `${wPct}%`, height: `${hPct}%`,
-                              ...(selected ? { outline: "2px solid #2f80ff", outlineOffset: 0, background: isTbl ? undefined : "rgba(47,128,255,0.08)" } : null),
-                            }}>
-                            {isImg && (isLive || pending[key]) && ghosts[`${version}:${id}`] ? (
-                              <img src={ghosts[`${version}:${id}`]} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none" />
-                            ) : null}
-                            {tx && (isLive || pending[key]) ? (
-                              <div className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap bg-white"
-                                style={{
-                                  fontFamily: FONT_CSS[tx.family] || FONT_CSS.he, fontSize: `${tx.size * pxPerPt}px`, lineHeight: `${tx.lead * pxPerPt}px`,
-                                  fontWeight: tx.bold ? 700 : 400, fontStyle: tx.italic ? "italic" : "normal", color: tx.color,
-                                  textAlign: pending[key]?.align || tx.align,
-                                }}>
-                                {readTb(data[`txt__${id}`])?.text}
-                              </div>
-                            ) : null}
-                            {isTbl && td && (selected || isLive || pending[key]) ? (
-                              <TableOverlay t={td} pxPerPt={pxPerPt} rowPx={(r.h / td.rows) * pxPerPt}
-                                active={cell && cell.id === id ? cell : null}
-                                onDraft={(rr, cc, v) => { cellDraft.current = { id, r: rr, c: cc, value: v }; }}
-                                onBlurCell={flushCell}
-                                onKeyCell={(e, rr, cc) => onTblKey(e, id, rr, cc)} />
-                            ) : null}
-                            {selected && isTbl && r.filled ? (
-                              <span data-img-ui title="Drag to move the table" aria-label="Move table"
-                                onPointerDown={(e) => startGesture(e, "move", kind, id)} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}
-                                className="absolute grid h-5 w-5 cursor-move touch-none place-items-center rounded-[3px] border border-[#2f80ff] bg-white text-[#2f80ff] shadow"
-                                style={r.x >= 30 ? { left: -26, top: 0 } : { left: 0, top: -24 }}>
-                                <MoveIcon className="h-3.5 w-3.5" />
-                              </span>
-                            ) : null}
-                            {selected && (isImg || isTbl) && r.filled ? ["nw", "ne", "sw", "se"].map((c) => (
-                              <span key={c} data-img-ui
-                                onPointerDown={(e) => startGesture(e, "resize", kind, id, c)} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}
-                                className={`absolute h-2.5 w-2.5 touch-none rounded-[2px] border-2 border-[#2f80ff] bg-white ${c === "nw" || c === "se" ? "cursor-nwse-resize" : "cursor-nesw-resize"}`}
-                                style={{ left: c.includes("w") ? 0 : "100%", top: c.includes("n") ? 0 : "100%", transform: "translate(-50%, -50%)" }} />
-                            )) : null}
-                          </div>
-                          {selected && !isLive ? (
-                            <div data-img-ui className={`pointer-events-auto absolute flex gap-1.5 ${isImg ? "flex-col" : "flex-row items-center rounded-full border border-[#2d5871] bg-[#0c2b44]/95 p-1 shadow-lg"}`} style={tbPos}>
-                              {isImg ? (
-                                <>
-                                  {r.filled ? (
-                                    <button type="button" title="Edit image" aria-label="Edit image" onClick={() => imageApi.edit(id)}
-                                      className={`${fb} border-[#f84f63] bg-[#f84f63] text-[#081f35] hover:bg-[#ff6377]`}><PencilIcon className="h-4 w-4" /></button>
-                                  ) : null}
-                                  <button type="button" title={r.filled ? "Replace image" : "Upload image"} aria-label={r.filled ? "Replace image" : "Upload image"}
-                                    onClick={() => { pickTarget.current = id; replaceRef.current?.click(); }}
-                                    className={`${fb} border-[#2d5871] bg-[#0c2b44]/95 text-[#d7e9ec] hover:border-[#f84f63]`}>
-                                    {r.filled ? <SwapIcon className="h-4 w-4" /> : <ImagePlusIcon className="h-4 w-4" />}
-                                  </button>
-                                  {r.filled ? (
-                                    <button type="button" title="Remove image" aria-label="Remove image" onClick={() => removeImage(id)}
-                                      className={`${fb} border-[#2d5871] bg-[#0c2b44]/95 text-[#ff9da9] hover:border-[#ff8e9c] hover:bg-[#ff8e9c]/20`}><TrashIcon className="h-4 w-4" /></button>
-                                  ) : null}
-                                  {r.filled ? (
-                                    <button type="button" title="AI suggestions" aria-label="AI suggestions" aria-expanded={aiFor === id}
-                                      onClick={(e) => {
-                                        if (aiFor === id) { setAiFor(null); return; }
-                                        setAiAnchor(e.currentTarget.getBoundingClientRect());
-                                        setAiFor(id);
-                                        if (!aiSuggestions[id]?.result && aiSuggestions[id]?.status !== "loading") requestAiSuggestion(id);
-                                      }}
-                                      className={`${fb} ${aiFor === id ? "border-[#8ec5ff] bg-[#1d4a78] text-white" : "border-[#2d5871] bg-[#0c2b44]/95 text-[#d7e9ec] hover:border-[#8ec5ff]"}`}><SparkleIcon className="h-4 w-4" /></button>
-                                  ) : null}
-                                </>
-                              ) : isTbl ? (
-                                <>
-                                  {[["addRow", "+ Row", "Insert a row below the current cell"], ["addCol", "+ Col", "Insert a column to the right of the current cell"],
-                                    ["delRow", "− Row", "Delete the current row"], ["delCol", "− Col", "Delete the current column"]].map(([op, label, tip]) => (
-                                    <button key={op} type="button" title={tip} aria-label={tip}
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={(e) => { e.stopPropagation(); tblOp(id, op); }}
-                                      className={tbBtn}>{label}</button>
-                                  ))}
-                                  <span className="mx-0.5 h-4 w-px bg-[#2d5871]" />
-                                  <button type="button" title="Table settings (heading, rows, columns)" aria-label="Table settings"
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onClick={(e) => { e.stopPropagation(); editTable(id); }}
-                                    className="grid h-7 w-7 place-items-center rounded-full text-[#d7e9ec] hover:bg-white/10"><PencilIcon className="h-4 w-4" /></button>
-                                  <button type="button" title="Delete table" aria-label="Delete table"
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onClick={(e) => { e.stopPropagation(); removeTable(id); }}
-                                    className="grid h-7 w-7 place-items-center rounded-full text-[#ff9da9] hover:bg-[#ff8e9c]/20"><TrashIcon className="h-4 w-4" /></button>
-                                </>
-                              ) : (
-                                <>
-                                  {ALIGNS.map(([a, label]) => (
-                                    <button key={a} type="button" title={label} aria-label={label} aria-pressed={(pending[key]?.align || tx?.align) === a} onClick={() => setTextAlign(id, a)}
-                                      className={`grid h-7 w-7 place-items-center rounded-full transition ${(pending[key]?.align || tx?.align) === a ? "bg-[#2f80ff] text-white" : "text-[#d7e9ec] hover:bg-white/10"}`}><AlignIcon kind={a} className="h-4 w-4" /></button>
-                                  ))}
-                                  <span className="mx-0.5 h-4 w-px bg-[#2d5871]" />
-                                  <button type="button" title="Edit text" aria-label="Edit text" onClick={() => editText(id)}
-                                    className="grid h-7 w-7 place-items-center rounded-full text-[#d7e9ec] hover:bg-white/10"><PencilIcon className="h-4 w-4" /></button>
-                                  <button type="button" title="Delete text" aria-label="Delete text" onClick={() => removeText(id)}
-                                    className="grid h-7 w-7 place-items-center rounded-full text-[#ff9da9] hover:bg-[#ff8e9c]/20"><TrashIcon className="h-4 w-4" /></button>
-                                </>
-                              )}
-                            </div>
-                          ) : null}
-                          {selected && !isLive && isImg && aiFor === id ? <AiSuggestions
-                            anchor={aiAnchor}
-                            result={aiSuggestions[id]?.result}
-                            status={aiSuggestions[id]?.status}
-                            error={aiSuggestions[id]?.error}
-                            onRegenerate={() => requestAiSuggestion(id)}
-                            onDiscard={() => { clearAiSuggestion(id); setAiFor(null); }}
-                            onApprove={(approved) => approveAiSuggestion(id, approved)}
-                            onClose={() => setAiFor(null)}
-                          /> : null}
-                        </div>
-                      );
-                    })}
+                  <>
+                    <button type="button" title="Add image" aria-label="Add image" onClick={() => addRef.current?.click()} className={toolBtn(false)}><ToolbarImagePlusIcon className="h-6 w-6" /></button>
+                    <input ref={addRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} onChange={onAddFile} />
+                    <input ref={replaceRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} onChange={onReplaceFile} />
+                  </>
+                ) : null}
+                <button type="button" title="Add table (G)" aria-label="Add table (G)" aria-pressed={tool === "table"} onClick={() => setTool("table")} className={toolBtn(tool === "table")}><ToolbarTableIcon className="h-6 w-6" /></button>
+                <button type="button" title="Add text (A)" aria-label="Add text (A)" aria-pressed={tool === "textbox"} onClick={() => setTool("textbox")} className={toolBtn(tool === "textbox")}><ToolbarTextPlusIcon className="h-6 w-6" /></button>
+                <span className="my-1 h-px w-7 shrink-0 rounded-full bg-[#21445f]" />
+                <button type="button" onClick={openOcr} disabled={!info || !!busy} aria-expanded={!!ocr} title="Recognise text in scanned pages (OCR)" aria-label="OCR" className={toolBtn(!!ocr)}><OcrIcon className="h-6 w-6" /></button>
+                {ocr ? (
+                  <div className="absolute left-full top-0 z-[80] ml-3 w-[340px] rounded-xl border border-[#2f5b75] bg-[#0e3250] p-3 text-white shadow-2xl">
+                    <div className="mb-2 flex items-center justify-between">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#8faebb]">OCR</p>
+                      <button type="button" onClick={() => setOcr(null)} aria-label="Close OCR" className="grid h-6 w-6 place-items-center rounded-full text-base text-[#c8dfe1] hover:bg-white/10">×</button>
+                    </div>
+                    {!ocr.available ? <p className="mb-2 rounded-lg border border-[#f84f63]/50 bg-[#3a1620] p-2 text-[11px] text-[#ffd5da]">OCR is not installed on the server.</p> : null}
+                    <label className="block"><span className={LABEL}>Language</span>
+                      <select className={INPUT} value={ocr.lang} onChange={(e) => setOcr({ ...ocr, lang: e.target.value })}>
+                        {ocr.languages.length ? ocr.languages.map((l) => <option key={langCode(l)} value={langCode(l)}>{langName(l)}</option>) : <option value="eng">English</option>}
+                      </select>
+                    </label>
+                    <label className="mt-2 flex items-center gap-2 text-[11px] text-[#c8dfe1]">
+                      <input type="checkbox" className="accent-[#f84f63]" checked={ocr.force} onChange={(e) => setOcr({ ...ocr, force: e.target.checked })} />
+                      Re-run on pages that already have text
+                    </label>
+                    <Btn size="sm" variant="primary" className="mt-3 w-full" onClick={runOcr} disabled={!ocr.available || ocr.loading || !!busy}>{ocr.loading ? "Recognising…" : "Run OCR on all pages"}</Btn>
+                    {ocr.text ? (
+                      <>
+                        <textarea readOnly className={`${INPUT} mt-3 h-40 resize-y text-[11px]`} value={ocr.text} />
+                        <button type="button" onClick={() => navigator.clipboard?.writeText(ocr.text)} className="mt-1.5 text-[10px] font-bold uppercase text-[#f84f63] hover:underline">Copy text</button>
+                      </>
+                    ) : null}
                   </div>
                 ) : null}
-              </PageSurface>
-            </div>
-          )}
-          {busy && pdf ? (
-            <div className="pointer-events-none absolute right-4 top-4 flex items-center gap-2 rounded-full border border-[#2d5871] bg-[#081f35]/95 px-3 py-1.5 text-[11px] font-semibold text-[#d7e9ec]">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-[#f84f63]" />{busy}
-            </div>
-          ) : null}
-        </div>
+              </div>
 
-        {/* right dock */}
-        {/* right panel: Fields */}
-        {/* right panel: Fields */}
-        <aside style={{ flex: `0 0 ${dockW}px`, width: dockW, minWidth: 340 }}
-          className="relative hidden flex-col border-l border-[#234b63] bg-[#081f35] lg:flex">
-          <div
-            title="Drag to resize"
-            className="absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize touch-none hover:bg-[#f84f63]/40"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              const startX = e.clientX, startW = dockW;
-              const mv = (ev) => {
-                const maxW = Math.max(360, Math.min(1000, window.innerWidth * 0.42));
-                setDockW(clamp(startW + (startX - ev.clientX), 340, maxW));
-              };
-              const upH = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", upH); };
-              window.addEventListener("pointermove", mv);
-              window.addEventListener("pointerup", upH);
-            }} />
-          <div className="flex shrink-0 items-center justify-between border-b border-[#234b63] px-4 py-2.5">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-white">Fields</span>
-            {log.length ? <span className="rounded-full bg-[#f84f63]/15 px-2 py-0.5 text-[10px] font-bold text-[#ff9da9]">{log.length} linked edit{log.length > 1 ? "s" : ""}</span> : null}
-          </div>
-          <div className="studio-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-3">
-            {/* Keep this fallback field visible until the backend schema exposes trailer_name.
-                If the schema already contains it, its normal schema-driven field is used instead. */}
-            {![
-              ...(Array.isArray(schema?.general) ? schema.general : []),
-              ...(Array.isArray(schema?.sections) ? schema.sections.flatMap((item) => item?.fields || []) : []),
-            ].some((field) => field?.id === "trailer_name") ? (
-              <label className="block">
-                <span className={LABEL}>Trailer name</span>
-                <textarea
-                  className={`${INPUT} mt-1 min-h-[88px] resize-y`}
-                  rows={3}
-                  value={data?.trailer_name ?? ""}
-                  placeholder="Enter the trailer name"
-                  aria-label="Trailer name"
-                  onChange={(event) => setData((current) => ({
-                    ...current,
-                    trailer_name: event.target.value,
-                  }))}
-                />
-              </label>
-            ) : null}
-            {fieldsPanel}
-            <div>
-              {pageSection?.dynamicAnalysis && readSubsections(data[subsectionKey]).length ? (
-                  <div>
-                  <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-[#8faebb]">Subsections</p>
-                  <ul className="space-y-1.5">
-                    {readSubsections(data[subsectionKey]).map((s, i) => (
-                      <li key={i} className="flex items-center justify-between gap-2 rounded-lg border border-[#2d5871] bg-[#103a55] px-2.5 py-1.5 text-[11px] text-[#c9dfe3]">
-                        <span className="truncate">5.{analysisNumber}.{i + 1} {s.title}</span>
-                        <button type="button" onClick={() => removeSubsection(i)} aria-label="Delete subsection" className="text-[#ff9da9] hover:text-white">×</button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-              <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-[#8faebb]">Linked edits from the PDF</p>
-              {log.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-[#2d5871] p-3 text-center text-xs leading-5 text-[#8faebb]">
-                  Click a grey [ placeholder ] directly in the PDF, enter its value, then press Enter. It is saved to the linked variable and reused everywhere.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {log.map((c, i) => (
-                    <li key={i} className="rounded-lg border border-[#2d5871] bg-[#103a55] p-2.5 text-[11px] text-[#c9dfe3]">
-                      <p className="font-semibold text-white">{c.label}</p>
-                      <p className="mt-0.5 text-[#8faebb]">{String(c.from) || "(empty)"} → <b className="text-[#8ed0c9]">{c.to}</b></p>
-                      <button type="button" onClick={() => revert(c)} className="mt-1.5 text-[10px] font-bold uppercase text-[#f84f63] hover:underline">Revert</button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {/* canvas */}
+              <div data-tour="report-canvas" ref={scrollRef} onPointerDown={(e) => { if (!e.target.closest?.("[data-img-ui]")) setSel(null); }}
+                className="studio-scroll relative min-w-0 flex-1 overflow-auto rounded-2xl border border-[#16324c] bg-[#050f1c] p-6">
+                {!pdf ? (
+                  <p className="mt-24 text-center text-sm text-[#7f9dab]">{busy || "Preparing the editor…"}</p>
+                ) : (
+                  <div className="mx-auto w-fit" onContextMenu={openContextMenu}>
+                    <PageSurface pdf={pdf} pageNumber={clamp(page, 1, pageCount || 1)} scale={zoom} tool={tool} version={version} renderTextLayer={false} maxDpr={1.5}>
+                      <div ref={overlayRef} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}
+                        className={`absolute inset-0 z-20 touch-none ${tool === "select" ? "cursor-pointer" : tool === "edit-text" ? "cursor-text" : "cursor-crosshair"}`}>
+                        {hits.map((h, i) => (
+                          <div key={i} className="pointer-events-none absolute border border-[#ffd54a] bg-[#ffd54a]/30"
+                            style={{ left: `${h.rect.x * 100}%`, top: `${h.rect.y * 100}%`, width: `${h.rect.w * 100}%`, height: `${h.rect.h * 100}%` }} />
+                        ))}
+                        {dragRect ? <div className="pointer-events-none absolute border-2 border-dashed border-[#f84f63] bg-[#f84f63]/15" style={dragRect} /> : null}
+                      </div>
+
+                      {/* selection, move / resize handles and the controls that float next to the selected item */}
+                      {imageApi ? (
+                        <div ref={layerRef} className="pointer-events-none absolute inset-0 z-[50]">
+                          {Object.entries(removed).filter(([, b]) => b.page === page).map(([id, b]) => (
+                            <div key={`removed-${id}`} className="absolute bg-white"
+                              style={{ left: `${((b.x - 1) / pw) * 100}%`, top: `${((b.top - 1) / ph) * 100}%`, width: `${((b.w + 2) / pw) * 100}%`, height: `${((b.h + 2) / ph) * 100}%` }} />
+                          ))}
+                          {layerItems.map(([kind, id]) => {
+                            const key = `${kind}:${id}`;
+                            const b = live?.key === key || pending[key] ? drawnRect(kind, id) : null;
+                            return b ? (
+                              <div key={`cover-${key}`} className="absolute bg-white"
+                                style={{ left: `${((b.x - 1) / pw) * 100}%`, top: `${((b.top - 1) / ph) * 100}%`, width: `${((b.w + 2) / pw) * 100}%`, height: `${((b.h + 2) / ph) * 100}%` }} />
+                            ) : null;
+                          })}
+                          {layerItems.map(([kind, id]) => {
+                            const r = rectOf(kind, id);
+                            if (!r) return null;
+                            const key = `${kind}:${id}`;
+                            const selected = sel?.kind === kind && sel.id === id && tool === "select";
+                            const isLive = live?.key === key;
+                            const left = (r.x / pw) * 100, top = (r.top / ph) * 100, wPct = (r.w / pw) * 100, hPct = (r.h / ph) * 100;
+                            const isImg = kind === "img";
+                            const isTbl = kind === "tbl";
+                            const td = isTbl ? normTbl(readTb(data[`tbl__${id}`]) || {}) : null;
+                            let tbPos;
+                            if (isImg) {
+                              const roomRight = r.x + r.w <= pw - 44, roomLeft = r.x >= 44;
+                              tbPos = roomRight ? { left: `calc(${left + wPct}% + 8px)`, top: `${top}%` }
+                                : roomLeft ? { right: `calc(${100 - left}% + 8px)`, top: `${top}%` }
+                                : { left: `calc(${left + wPct}% - 40px)`, top: `calc(${top}% + 8px)` };
+                            } else {
+                              tbPos = r.top >= 76 ? { left: `${left}%`, top: `calc(${top}% - 68px)` } : { left: `${left}%`, top: `calc(${top + hPct}% + 8px)` };
+                            }
+                            const tx = !isImg && !isTbl ? textRects[id] : null;
+                            const cursor = isTbl ? "cursor-text" : r.filled ? (isLive ? "cursor-grabbing" : "cursor-move") : "cursor-pointer";
+                            return (
+                              <div key={key}>
+                                <div data-img-ui
+                                  onPointerDown={(e) => (isTbl ? tblPointerDown(e, id) : startGesture(e, "move", kind, id))} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}
+                                  title={isTbl ? "Click a cell to type. Drag the square at the top-left to move the table." : r.filled ? "Click to select, drag to move" : "Click to select"}
+                                  className={`absolute ${isTbl ? "" : "touch-none"} ${tool === "select" ? "pointer-events-auto" : "pointer-events-none"} ${cursor} ${selected ? "" : "hover:outline hover:outline-1 hover:outline-[#2f80ff]/70"}`}
+                                  style={{
+                                    left: `${left}%`, top: `${top}%`, width: `${wPct}%`, height: `${hPct}%`,
+                                    ...(selected ? { outline: "2px solid #2f80ff", outlineOffset: 0, background: isTbl ? undefined : "rgba(47,128,255,0.08)" } : null),
+                                  }}>
+                                  {isImg && (isLive || pending[key]) && ghosts[`${version}:${id}`] ? (
+                                    <img src={ghosts[`${version}:${id}`]} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none" />
+                                  ) : null}
+                                  {tx && (isLive || pending[key]) ? (
+                                    <div className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap bg-white"
+                                      style={{
+                                        fontFamily: FONT_CSS[tx.family] || FONT_CSS.he, fontSize: `${tx.size * pxPerPt}px`, lineHeight: `${tx.lead * pxPerPt}px`,
+                                        fontWeight: tx.bold ? 700 : 400, fontStyle: tx.italic ? "italic" : "normal", color: tx.color,
+                                        textAlign: pending[key]?.align || tx.align,
+                                      }}>
+                                      {readTb(data[`txt__${id}`])?.text}
+                                    </div>
+                                  ) : null}
+                                  {isTbl && td && (selected || isLive || pending[key]) ? (
+                                    <TableOverlay t={td} pxPerPt={pxPerPt} rowPx={(r.h / td.rows) * pxPerPt}
+                                      active={cell && cell.id === id ? cell : null}
+                                      onDraft={(rr, cc, v) => { cellDraft.current = { id, r: rr, c: cc, value: v }; }}
+                                      onBlurCell={flushCell}
+                                      onKeyCell={(e, rr, cc) => onTblKey(e, id, rr, cc)} />
+                                  ) : null}
+                                  {selected && isTbl && r.filled ? (
+                                    <span data-img-ui title="Drag to move the table" aria-label="Move table"
+                                      onPointerDown={(e) => startGesture(e, "move", kind, id)} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}
+                                      className="absolute grid h-5 w-5 cursor-move touch-none place-items-center rounded-[3px] border border-[#2f80ff] bg-white text-[#2f80ff] shadow"
+                                      style={r.x >= 30 ? { left: -26, top: 0 } : { left: 0, top: -24 }}>
+                                      <MoveIcon className="h-3.5 w-3.5" />
+                                    </span>
+                                  ) : null}
+                                  {selected && (isImg || isTbl) && r.filled ? ["nw", "ne", "sw", "se"].map((c) => (
+                                    <span key={c} data-img-ui
+                                      onPointerDown={(e) => startGesture(e, "resize", kind, id, c)} onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture}
+                                      className={`absolute h-2.5 w-2.5 touch-none rounded-[2px] border-2 border-[#2f80ff] bg-white ${c === "nw" || c === "se" ? "cursor-nwse-resize" : "cursor-nesw-resize"}`}
+                                      style={{ left: c.includes("w") ? 0 : "100%", top: c.includes("n") ? 0 : "100%", transform: "translate(-50%, -50%)" }} />
+                                  )) : null}
+                                </div>
+                                {selected && !isLive ? (
+                                  <div data-img-ui className={`pointer-events-auto absolute flex gap-1.5 ${isImg ? "flex-col" : "flex-row items-center rounded-full border border-[#2d5871] bg-[#0c2b44]/95 p-1 shadow-lg"}`} style={tbPos}>
+                                    {isImg ? (
+                                      <>
+                                        {r.filled ? (
+                                          <button type="button" title="Edit image" aria-label="Edit image" onClick={() => imageApi.edit(id)}
+                                            className={`${fb} border-[#f84f63] bg-[#f84f63] text-[#081f35] hover:bg-[#ff6377]`}><PencilIcon className="h-4 w-4" /></button>
+                                        ) : null}
+                                        <button type="button" title={r.filled ? "Replace image" : "Upload image"} aria-label={r.filled ? "Replace image" : "Upload image"}
+                                          onClick={() => { pickTarget.current = id; replaceRef.current?.click(); }}
+                                          className={`${fb} border-[#2d5871] bg-[#0c2b44]/95 text-[#c8dfe1] hover:border-[#f84f63]`}>
+                                          {r.filled ? <SwapIcon className="h-4 w-4" /> : <ImagePlusIcon className="h-4 w-4" />}
+                                        </button>
+                                        {r.filled ? (
+                                          <button type="button" title="Remove image" aria-label="Remove image" onClick={() => removeImage(id)}
+                                            className={`${fb} border-[#2d5871] bg-[#0c2b44]/95 text-[#ff9da9] hover:border-[#ff8e9c] hover:bg-[#ff8e9c]/20`}><TrashIcon className="h-4 w-4" /></button>
+                                        ) : null}
+                                        {r.filled ? (
+                                          <button type="button" title="AI suggestions" aria-label="AI suggestions" aria-expanded={aiFor === id}
+                                            onClick={() => {
+                                              if (aiFor === id) { setAiFor(null); return; }
+                                              setAiFor(id);
+                                              if (!aiSuggestions[id]?.result && aiSuggestions[id]?.status !== "loading") requestAiSuggestion(id);
+                                            }}
+                                            className={`${fb} ${aiFor === id ? "border-[#8ec5ff] bg-[#1d4a78] text-white" : "border-[#2d5871] bg-[#0c2b44]/95 text-[#c8dfe1] hover:border-[#8ec5ff]"}`}><SparkleIcon className="h-4 w-4" /></button>
+                                        ) : null}
+                                      </>
+                                    ) : isTbl ? (
+                                      <>
+                                        {[["addRow", "+ Row", "Insert a row below the current cell"], ["addCol", "+ Col", "Insert a column to the right of the current cell"],
+                                          ["delRow", "− Row", "Delete the current row"], ["delCol", "− Col", "Delete the current column"]].map(([op, label, tip]) => (
+                                          <button key={op} type="button" title={tip} aria-label={tip}
+                                            onPointerDown={(e) => e.stopPropagation()}
+                                            onClick={(e) => { e.stopPropagation(); tblOp(id, op); }}
+                                            className={tbBtn}>{label}</button>
+                                        ))}
+                                        <span className="mx-0.5 h-4 w-px bg-[#2d5871]" />
+                                        <button type="button" title="Table settings (heading, rows, columns)" aria-label="Table settings"
+                                          onPointerDown={(e) => e.stopPropagation()}
+                                          onClick={(e) => { e.stopPropagation(); editTable(id); }}
+                                          className="grid h-7 w-7 place-items-center rounded-full text-[#c8dfe1] hover:bg-white/10"><PencilIcon className="h-4 w-4" /></button>
+                                        <button type="button" title="Delete table" aria-label="Delete table"
+                                          onPointerDown={(e) => e.stopPropagation()}
+                                          onClick={(e) => { e.stopPropagation(); removeTable(id); }}
+                                          className="grid h-7 w-7 place-items-center rounded-full text-[#ff9da9] hover:bg-[#ff8e9c]/20"><TrashIcon className="h-4 w-4" /></button>
+                                      </>
+                                    ) : (
+                                      <>
+                                        {ALIGNS.map(([a, label]) => (
+                                          <button key={a} type="button" title={label} aria-label={label} aria-pressed={(pending[key]?.align || tx?.align) === a} onClick={() => setTextAlign(id, a)}
+                                            className={`grid h-7 w-7 place-items-center rounded-full transition ${(pending[key]?.align || tx?.align) === a ? "bg-[#2f80ff] text-white" : "text-[#c8dfe1] hover:bg-white/10"}`}><AlignIcon kind={a} className="h-4 w-4" /></button>
+                                        ))}
+                                        <span className="mx-0.5 h-4 w-px bg-[#2d5871]" />
+                                        <button type="button" title="Edit text" aria-label="Edit text" onClick={() => editText(id)}
+                                          className="grid h-7 w-7 place-items-center rounded-full text-[#c8dfe1] hover:bg-white/10"><PencilIcon className="h-4 w-4" /></button>
+                                        <button type="button" title="Delete text" aria-label="Delete text" onClick={() => removeText(id)}
+                                          className="grid h-7 w-7 place-items-center rounded-full text-[#ff9da9] hover:bg-[#ff8e9c]/20"><TrashIcon className="h-4 w-4" /></button>
+                                      </>
+                                    )}
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </PageSurface>
+                  </div>
+                )}
+                {busy && pdf ? (
+                  <div className="pointer-events-none sticky bottom-2 left-full ml-auto flex w-fit items-center gap-2 rounded-full border border-[#2d5871] bg-[#081f35]/95 px-3 py-1.5 text-[11px] font-semibold text-[#c8dfe1]">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-[#f84f63]" />{busy}
+                  </div>
+                ) : null}
+              </div>
+              {/* end canvas */}
             </div>
+            {/* end rail + canvas */}
+
+            {/* ---------- right: fields (hidden while the AI panel is open) ---------- */}
+            {fieldsOpen && !aiFor ? (
+              <aside style={{ flex: `0 0 ${dockW}px`, width: dockW, minWidth: 340 }}
+                className="relative hidden min-h-0 flex-col rounded-2xl border border-[#16324c] bg-[#0a1f36] lg:flex">
+                <div
+                  title="Drag to resize"
+                  className="absolute inset-y-0 -left-2 z-20 w-2 cursor-col-resize touch-none rounded hover:bg-[#f84f63]/40"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    const startX = e.clientX, startW = dockW;
+                    const mv = (ev) => {
+                      const maxW = Math.max(360, Math.min(1000, window.innerWidth * 0.42));
+                      setDockW(clamp(startW + (startX - ev.clientX), 340, maxW));
+                    };
+                    const upH = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", upH); };
+                    window.addEventListener("pointermove", mv);
+                    window.addEventListener("pointerup", upH);
+                  }} />
+                <div className="flex shrink-0 items-center justify-between px-5 py-3">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-white">Fields</span>
+                  <div className="flex items-center gap-2">
+                    {log.length ? <span className="rounded-full bg-[#f84f63]/15 px-2 py-0.5 text-[10px] font-bold text-[#ff9da9]">{log.length} linked edit{log.length > 1 ? "s" : ""}</span> : null}
+                    <button type="button" onClick={() => setFieldsOpen(false)} aria-label="Close fields panel" title="Close fields panel"
+                      className="grid h-7 w-7 place-items-center rounded-full bg-[#f84f63] text-[#081f35] transition hover:bg-[#ff6377]"><CloseIcon className="h-4 w-4" /></button>
+                  </div>
+                </div>
+                <div className="studio-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 pb-4">
+                  {![
+                    ...(Array.isArray(schema?.general) ? schema.general : []),
+                    ...(Array.isArray(schema?.sections) ? schema.sections.flatMap((item) => item?.fields || []) : []),
+                  ].some((field) => field?.id === "trailer_name") ? (
+                    <label className="block">
+                      <span className={LABEL}>Trailer name</span>
+                      <textarea
+                        className={`${INPUT} mt-1 min-h-[88px] resize-y`}
+                        rows={3}
+                        value={data?.trailer_name ?? ""}
+                        placeholder="Enter the trailer name"
+                        aria-label="Trailer name"
+                        onChange={(event) => setData((current) => ({ ...current, trailer_name: event.target.value }))}
+                      />
+                    </label>
+                  ) : null}
+                  {fieldsPanel}
+                  <div>
+                    {pageSection?.dynamicAnalysis && readSubsections(data[subsectionKey]).length ? (
+                      <div>
+                        <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-[#8faebb]">Subsections</p>
+                        <ul className="space-y-1.5">
+                          {readSubsections(data[subsectionKey]).map((s, i) => (
+                            <li key={i} className="flex items-center justify-between gap-2 rounded-lg border border-[#2d5871] bg-[#103a55] px-2.5 py-1.5 text-[11px] text-[#c8dfe1]">
+                              <span className="truncate">5.{analysisNumber}.{i + 1} {s.title}</span>
+                              <button type="button" onClick={() => removeSubsection(i)} aria-label="Delete subsection" className="text-[#ff9da9] hover:text-white">×</button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    <p data-tour="linked-edits" className="mb-2 text-[10px] font-bold uppercase tracking-wide text-[#8faebb]">Linked edits from the PDF</p>
+                    {log.length === 0 ? (
+                      <p className="rounded-lg border border-dashed border-[#2d5871] p-3 text-center text-xs leading-5 text-[#8faebb]">
+                        Click a grey [ placeholder ] directly in the PDF to add or edit a value. It is saved to the linked variable, and calculations and the preview update automatically.
+                      </p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {log.map((c, i) => (
+                          <li key={i} className="rounded-lg border border-[#2d5871] bg-[#103a55] p-2.5 text-[11px] text-[#c8dfe1]">
+                            <p className="font-semibold text-white">{c.label}</p>
+                            <p className="mt-0.5 text-[#8faebb]">{String(c.from) || "(empty)"} → <b className="text-[#8ed0c9]">{c.to}</b></p>
+                            <button type="button" onClick={() => revert(c)} className="mt-1.5 text-[10px] font-bold uppercase text-[#f84f63] hover:underline">Revert</button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </aside>
+            ) : null}
+
+            {/* ---------- right: AI suggestions (takes the same slot as Fields) ---------- */}
+            {aiFor ? (
+              <aside
+                style={{ flex: `0 0 ${dockW}px`, width: dockW, minWidth: 340 }}
+                className="relative hidden min-h-0 flex-col rounded-2xl border border-[#16324c] bg-[#0a1f36] lg:flex"
+              >
+                <AiSidePanel
+                  file={imageApi?.getFile?.(aiFor) || null}
+                  result={aiSuggestions[aiFor]?.result || null}
+                  status={aiSuggestions[aiFor]?.status || "idle"}
+                  error={aiSuggestions[aiFor]?.error || ""}
+                  onRegenerate={() => requestAiSuggestion(aiFor)}
+                  onDiscard={() => { clearAiSuggestion(aiFor); setAiFor(null); }}
+                  onApprove={(approved) => approveAiSuggestion(aiFor, approved)}
+                  onClose={() => setAiFor(null)}
+                />
+              </aside>
+            ) : null}
           </div>
-        </aside>
+          {/* end body */}
+        </section>
       </div>
 
       {/* image title prompt */}
@@ -1803,6 +1843,7 @@ export default function SectionPdfEditor({
             ) : dlg.mode === "field" ? (
               dlg.field.type === "select" ? (
                 <select autoFocus className={`${INPUT} mt-3`} value={dlg.value} onChange={(e) => setDlg({ ...dlg, value: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyDialog(); } }}>
+                  {!dlg.value ? <option value="" disabled>Select a value…</option> : null}
                   {dlg.field.opts.map((option) => <option key={option} value={option}>{option}</option>)}
                 </select>
               ) : dlg.field.type === "textarea" ? (
@@ -1816,8 +1857,8 @@ export default function SectionPdfEditor({
               <label className="block"><span className={LABEL}>Size</span>
                 <input type="number" className={INPUT} placeholder={dlg.mode === "tb" ? "Auto" : undefined} value={dlg.size} onChange={(e) => setDlg({ ...dlg, size: e.target.value })} /></label>
               {dlg.mode === "tb" ? <span /> : (
-              <label className="block"><span className={LABEL}>Colour</span>
-                <input type="color" className="h-9 w-full cursor-pointer rounded-lg border border-[#2d5871] bg-[#103a55] p-1" value={dlg.color || "#111111"} onChange={(e) => setDlg({ ...dlg, color: e.target.value })} /></label>
+                <label className="block"><span className={LABEL}>Colour</span>
+                  <input type="color" className="h-9 w-full cursor-pointer rounded-lg border border-[#2d5871] bg-[#103a55] p-1" value={dlg.color || "#111111"} onChange={(e) => setDlg({ ...dlg, color: e.target.value })} /></label>
               )}
               <div className="flex items-end gap-3 pb-2 text-[11px] text-[#c9dfe3]">
                 <label className="flex items-center gap-1"><input type="checkbox" className="accent-[#f84f63]" checked={!!dlg.bold} onChange={(e) => setDlg({ ...dlg, bold: e.target.checked })} />Bold</label>
@@ -1831,7 +1872,7 @@ export default function SectionPdfEditor({
           </div>
         </div>
       ) : null}
-      
+
       {contextMenu ? (
         <div data-pdf-context-menu role="menu" aria-label="PDF tools"
           className="fixed z-[150] w-56 overflow-hidden rounded-xl border border-[#2f5b75] bg-[#0e3250] p-1.5 text-white shadow-2xl"

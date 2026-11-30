@@ -944,7 +944,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
         style={{ backgroundImage: "radial-gradient(#16405c 1px, transparent 1px)", backgroundSize: "20px 20px" }}
       >
         <div className="absolute inset-0 flex items-center justify-center" style={{ paddingBottom: avail.dock + 20 }}>
-          {loading && <p className="absolute text-sm text-[#9bbcc0]">Loading image…</p>}
+          {loading && <p className="absolute text-sm text-[#9bbcc0]">Loading imageâ€¦</p>}
           <canvas
             ref={canvasRef}
             width={size.w}

@@ -6,38 +6,104 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 const TOUR_STEPS = [
   {
     target: "[data-tour='sidebar-steps']",
-    title: "Report stages",
-    description: "Use this sidebar to move between project details, libraries, report sections, and Preview and Download. Completed stages are marked with a check.",
+    title: "Reports and folders",
+    description: "Use the dashboard sidebar to filter recent reports, drafts, all reports, starred reports, and project folders.",
     placement: "right",
   },
   {
-    target: "[data-tour='progress']",
-    title: "Report completeness",
-    description: "Track how much of the report has been completed. The percentage updates as you finish the required steps.",
+    target: "[data-tour='dashboard-actions']",
+    title: "Find or create a report",
+    description: "Search your reports or start a new report from the dashboard.",
     placement: "right",
+  },
+  {
+    target: "[data-tour='saved-reports']",
+    title: "Saved reports",
+    description: "Open an existing report from this list. Use the dashboard filters to narrow the results.",
+    placement: "top",
+  },
+  {
+    target: "[data-tour='dashboard-filters']",
+    title: "Filter and organize",
+    description: "Choose a report tab, filter by status, sort the list, or switch between grid and list views.",
+    placement: "bottom",
+  },
+  {
+    target: "[data-tour='project-details']",
+    title: "Project details",
+    description: "Enter the project and trailer information used throughout the report.",
+    placement: "right",
+  },
+  {
+    target: "[data-tour='project-libraries']",
+    title: "Materials and compliance",
+    description: "Choose material properties and add the standards and clauses that define the report analyses.",
+    placement: "top",
+  },
+  {
+    target: "[data-tour='progress']",
+    title: "Section completeness",
+    description: "See how many project and section fields are filled for the current PDF section.",
+    placement: "bottom",
+  },
+  {
+    target: "[data-tour='page-thumbnails']",
+    title: "Page thumbnails",
+    description: "Use the larger previews to jump directly to a page in the current report section.",
+    placement: "bottom",
+  },
+  {
+    target: "[data-tour='report-canvas']",
+    title: "Report page",
+    description: "Review the current PDF page here. Select grey linked values to edit report inputs, or use the toolbar for other edits.",
+    placement: "left",
+  },
+  {
+    target: "[data-tour='editor-tools']",
+    title: "PDF editing tools",
+    description: "Select linked values, edit text, add images or tables, and adjust the page view from this toolbar.",
+    placement: "right",
+  },
+  {
+    target: "[data-tour='linked-edits']",
+    title: "Edit linked report values",
+    description: "Click a grey value in the PDF to add or edit it. Saved values update calculations and refresh the preview automatically.",
+    placement: "left",
+  },
+  {
+    target: "[data-tour='section-navigation']",
+    title: "Move between sections",
+    description: "Use the arrows to go to the previous or next report section.",
+    placement: "bottom",
+  },
+  {
+    target: "[data-tour='preview-export']",
+    title: "Preview and export",
+    description: "Review the report, check its warnings, and download the final PDF or Word document.",
+    placement: "left",
+  },
+  {
+    target: "[data-tour='page-header']",
+    title: "Current page",
+    description: "This heading identifies the current workflow page.",
+    placement: "bottom",
+  },
+  {
+    target: "[data-tour='stage-nav']",
+    title: "Workflow navigation",
+    description: "Use Back and Next to move through the project, libraries, and report workflow.",
+    placement: "top",
+  },
+  {
+    target: "[data-tour='help-tabs']",
+    title: "Top navigation",
+    description: "Return to the dashboard or reopen this guided tour from the top bar.",
+    placement: "bottom",
   },
   {
     target: "[data-tour='profile']",
     title: "Your profile",
     description: "Open your profile to review or update your account details and initials.",
-    placement: "bottom",
-  },
-  {
-    target: "[data-tour='page-header']",
-    title: "Current page",
-    description: "This heading tells you which part of ReportGenix you are working on. On smaller screens, quick navigation links are shown here too.",
-    placement: "bottom",
-  },
-  {
-    target: "[data-tour='stage-nav']",
-    title: "Stage navigation",
-    description: "Use Back and Next to move through the report workflow in sequence.",
-    placement: "top",
-  },
-  {
-    target: "[data-tour='help-tabs']",
-    title: "Help and FAQ",
-    description: "Open the guided help or visit the FAQ page whenever you need assistance.",
     placement: "bottom",
   },
 ];
@@ -54,10 +120,22 @@ function findVisibleTarget(selector) {
 
 export default function TourGuide({ open, onClose }) {
   const [stepIndex, setStepIndex] = useState(0);
+  const [steps, setSteps] = useState(TOUR_STEPS);
   const [rect, setRect] = useState(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const reduceMotion = useReducedMotion();
-  const step = TOUR_STEPS[stepIndex];
+  const step = steps[stepIndex] || TOUR_STEPS[0];
+
+  useEffect(() => {
+    if (!open) return undefined;
+    setStepIndex(0);
+    setRect(null);
+    const frame = window.requestAnimationFrame(() => {
+      const available = TOUR_STEPS.filter((item) => findVisibleTarget(item.target));
+      setSteps(available.length ? available : [TOUR_STEPS[TOUR_STEPS.length - 1]]);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open]);
 
   const measure = useCallback(() => {
     if (!open || typeof window === "undefined") return;
@@ -98,20 +176,17 @@ export default function TourGuide({ open, onClose }) {
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName || "");
       if (event.key === "Escape") onClose?.();
-      if (event.key === "ArrowRight") setStepIndex((current) => Math.min(current + 1, TOUR_STEPS.length - 1));
-      if (event.key === "ArrowLeft") setStepIndex((current) => Math.max(current - 1, 0));
+      if (!typing && event.key === "ArrowRight") setStepIndex((current) => Math.min(current + 1, steps.length - 1));
+      if (!typing && event.key === "ArrowLeft") setStepIndex((current) => Math.max(current - 1, 0));
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
-
-  useEffect(() => {
-    if (open) setStepIndex(0);
-  }, [open]);
+  }, [open, onClose, steps.length]);
 
   const next = () => {
-    if (stepIndex === TOUR_STEPS.length - 1) onClose?.();
+    if (stepIndex === steps.length - 1) onClose?.();
     else setStepIndex((current) => current + 1);
   };
 
@@ -188,11 +263,11 @@ export default function TourGuide({ open, onClose }) {
           >
             <div className="mb-3 flex items-center justify-between gap-3">
               <span className="text-[11px] font-semibold uppercase tracking-[.16em] text-[#f84f63] sm:text-xs">ReportGenix tour</span>
-              <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-xl leading-none text-[#a9c1ca] hover:bg-white/10 hover:text-white" aria-label="Close tour">×</button>
+              <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-xl leading-none text-[#a9c1ca] hover:bg-white/10 hover:text-white" aria-label="Close tour">Ã—</button>
             </div>
 
-            <div className="mb-4 flex items-center gap-1.5" aria-label={`Step ${stepIndex + 1} of ${TOUR_STEPS.length}`}>
-              {TOUR_STEPS.map((item, index) => (
+            <div className="mb-4 flex items-center gap-1.5" aria-label={`Step ${stepIndex + 1} of ${steps.length}`}>
+              {steps.map((item, index) => (
                 <span key={item.target} className={`h-1.5 flex-1 rounded-full ${index <= stepIndex ? "bg-[#f84f63]" : "bg-[#31556c]"}`} />
               ))}
             </div>
@@ -205,10 +280,11 @@ export default function TourGuide({ open, onClose }) {
             )}
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 sm:mt-6">
-              <span className="text-xs text-[#8fa9b5]">{stepIndex + 1} of {TOUR_STEPS.length}</span>
+              <span className="text-xs text-[#c8dfe1]">{stepIndex + 1} of {steps.length}</span>
               <div className="flex w-full gap-2 sm:w-auto">
+                <button type="button" onClick={onClose} className="min-h-10 flex-1 rounded-md px-2 py-2 text-xs font-medium text-[#c8dfe1] transition hover:bg-white/5 hover:text-white sm:flex-none" aria-label="Skip tour">Skip</button>
                 <button type="button" onClick={() => setStepIndex((current) => Math.max(0, current - 1))} disabled={stepIndex === 0} className="min-h-10 flex-1 rounded-md border border-[#2f5b75] px-3 py-2 text-sm font-medium text-[#c8dfe1] transition hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-35 sm:flex-none">Back</button>
-                <button type="button" onClick={next} className="min-h-10 flex-1 rounded-md bg-[#f84f63] px-4 py-2 text-sm font-semibold text-[#0a1f36] transition hover:bg-[#ff667a] sm:flex-none">{stepIndex === TOUR_STEPS.length - 1 ? "Finish" : "Next"}</button>
+                <button type="button" onClick={next} className="min-h-10 flex-1 rounded-md bg-[#f84f63] px-4 py-2 text-sm font-semibold text-[#0a1f36] transition hover:bg-[#ff667a] sm:flex-none">{stepIndex === steps.length - 1 ? "Finish" : "Next"}</button>
               </div>
             </div>
           </motion.section>

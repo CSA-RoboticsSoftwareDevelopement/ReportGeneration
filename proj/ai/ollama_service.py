@@ -52,7 +52,7 @@ def _text_payload(content: str) -> dict:
 
 
 def analyse_image(image_base64: str, section_id: str, context: str) -> tuple[dict, str]:
-    model = os.getenv("VISION_MODEL", "qwen3-vl:2b").strip() or "qwen3-vl:2b"
+    model = os.getenv("VISION_MODEL", "qwen3.5:4b").strip() or "qwen3.5:4b"
     base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip()
     timeout = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))
     try:
