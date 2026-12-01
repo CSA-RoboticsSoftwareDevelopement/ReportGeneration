@@ -2308,7 +2308,7 @@ export default function ReportGenix() {
   }, [pathname]);
   const [tourOpen, setTourOpen] = useState(false);
   /* Image editor + section preview state */
-  const [libOpen, setLibOpen] = useState(false); /* Libraries panel (materials + compliance) beside the template */
+  const [libOpen, setLibOpen] = useState(""); /* "materials" | "compliance": library panel beside the template (opened from right-click) */
   const [editingImage, setEditingImage] = useState(null); /* { id, label, url, originalFile } */
   const [originals, setOriginals] = useState(() => navigationMedia.originals); /* { [imageId]: untouched original File } */
   const [editorStates, setEditorStates] = useState(() => navigationMedia.editorStates); /* { [imageId]: saved layers } */
@@ -3494,7 +3494,8 @@ export default function ReportGenix() {
     }) });
     if (items.length) items.push({ divider: true });
     items.push(
-      { label: "Libraries (materials & compliance)…", onClick: () => setLibOpen(true) },
+      { label: "Materials library…", onClick: () => setLibOpen("materials") },
+      { label: "Compliance library…", onClick: () => setLibOpen("compliance") },
       { divider: true },
       { label: "Undo", disabled: !changeHistory.length, onClick: undoChange },
       { label: "Redo", disabled: !changeRedo.length, onClick: redoChange },
@@ -3674,26 +3675,25 @@ export default function ReportGenix() {
                   onImageAction={templateImageAction}
                   onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}
                   actions={<>
-                    <button type="button" onClick={() => setLibOpen((open) => !open)} aria-expanded={libOpen} aria-controls="rg-libraries"
-                      className={`rounded-md border px-3 py-1 text-xs font-semibold shadow-lg ${libOpen ? "border-[#4F81BD] bg-[#4F81BD] text-white" : "border-[#2f5b75] bg-[#0b2b47]/95 text-[#c8dfe1] hover:border-[#4F81BD]"}`}>Libraries</button>
                     <button type="button" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="rounded-md bg-[#f84f63] px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">{busy === "pdf" ? "Creating PDF…" : "Download PDF"}</button>
                   </>}
                 />
               )}
               {libOpen && (
-                <aside id="rg-libraries" role="dialog" aria-label="Libraries" onKeyDown={(e) => e.key === "Escape" && setLibOpen(false)}
+                <aside id="rg-libraries" role="dialog" aria-label={libOpen === "materials" ? "Materials library" : "Compliance library"} onKeyDown={(e) => e.key === "Escape" && setLibOpen("")}
                   className="fixed bottom-0 right-0 top-[52px] z-[60] flex w-full max-w-[560px] flex-col border-l border-[#2a5068] bg-[#0a2744] shadow-2xl">
                   <div className="flex items-center justify-between border-b border-[#2a5068] px-4 py-3">
                     <div>
-                      <h2 className="text-sm font-semibold text-white">Libraries</h2>
-                      <p className="text-[11px] text-[#9bbcc0]">Materials and Summary of Compliance — changes show in the report as you make them.</p>
+                      <h2 className="text-sm font-semibold text-white">{libOpen === "materials" ? "Materials library" : "Compliance library"}</h2>
+                      <p className="text-[11px] text-[#9bbcc0]">Changes show in the report as you make them.</p>
                     </div>
-                    <button type="button" onClick={() => setLibOpen(false)} aria-label="Close libraries" autoFocus
+                    <button type="button" onClick={() => setLibOpen("")} aria-label="Close library" autoFocus
                       className="rounded-md border border-[#2f5b75] px-2.5 py-1 text-xs text-[#c8dfe1] hover:border-[#f84f63]">Close ✕</button>
                   </div>
                   <div className={`flex-1 space-y-4 overflow-y-auto p-3 ${PANEL_COMPACT}`}>
-                    <MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} />
-                    <ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} />
+                    {libOpen === "materials"
+                      ? <MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} />
+                      : <ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} />}
                   </div>
                 </aside>
               )}
