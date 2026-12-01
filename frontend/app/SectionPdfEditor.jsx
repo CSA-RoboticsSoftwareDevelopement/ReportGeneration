@@ -1324,6 +1324,9 @@ export default function SectionPdfEditor({
 
   const headingKey = `heading__${section?.id || ""}`;
   const sectionHeading = data[headingKey] || section?.title || "";
+  const displayedSectionHeading = pageSection?.dynamicAnalysis
+    ? sectionHeading.replace(/\s+For trailers\b[\s\S]*$/i, "").trim()
+    : sectionHeading;
 
   /* completion rate: how many of the project fields and this section's fields have a value */
   const trackedFields = [
@@ -1344,7 +1347,7 @@ export default function SectionPdfEditor({
         {/* ---------- left: page thumbnails ---------- */}
         {pdf && info ? (
           <aside data-tour="page-thumbnails" style={{ flex: "0 0 230px", width: 230 }} className="hidden min-h-0 flex-col lg:flex">
-            <div ref={thumbsRef} className="studio-scroll min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
+            <div ref={thumbsRef} className="studio-scroll thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
               {info.pages.map((p) => {
                 const sc = 200 / Math.max(1, p.width);
                 return (
@@ -1410,17 +1413,6 @@ export default function SectionPdfEditor({
 
   {/* actions, pushed to the right */}
   <div className={`flex shrink-0 items-center gap-3 ${dockOpen ? "ml-auto" : "justify-self-end"}`}>
-    {!dockOpen ? (
-      <button
-        type="button"
-        onClick={() => setFieldsOpen(true)}
-        className={`${card} hidden h-14 w-14 shrink-0 place-items-center text-[#c8dfe1] transition hover:bg-[#10294a] lg:grid`}
-        aria-label="Open side panel"
-        title="Open side panel"
-      >
-        <FieldsIcon className="h-5 w-5" />
-      </button>
-    ) : null}
     <button type="button" onClick={goPreview} className={barBtn}>
       Preview <EyeIcon className="h-5 w-5" />
     </button>
@@ -1448,7 +1440,7 @@ export default function SectionPdfEditor({
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); }}
                   className="w-full max-w-md rounded-md border border-[#f84f63] bg-[#16415f] px-2 py-0.5 text-base font-semibold text-white outline-none" />
               ) : (
-                <span className="truncate">{sectionHeading}</span>
+                <span className="truncate">{displayedSectionHeading}</span>
               )}
               {!renaming ? (
                 <button type="button" onClick={() => setRenaming(true)} title="Edit section name" aria-label="Edit section name" className="rounded-md p-1 text-[#c8dfe1] hover:bg-white/10 hover:text-white"><PencilIcon className="h-4 w-4" /></button>
@@ -1504,7 +1496,18 @@ export default function SectionPdfEditor({
 
               {/* canvas */}
               <div data-tour="report-canvas" ref={scrollRef} onPointerDown={(e) => { if (!e.target.closest?.("[data-img-ui]")) setSel(null); }}
-                className="studio-scroll relative min-w-0 flex-1 overflow-auto rounded-2xl border border-[#16324c] bg-[#050f1c] p-6">
+                className="studio-scroll thumbnail-scrollbar-hidden relative min-w-0 flex-1 overflow-auto rounded-2xl border border-[#16324c] bg-[#050f1c] p-6">
+                {!dockOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => setFieldsOpen(true)}
+                    className={`${card} absolute right-3 top-3 z-20 hidden h-14 w-14 place-items-center text-[#c8dfe1] shadow-lg transition hover:bg-[#10294a] lg:grid`}
+                    aria-label="Open side panel"
+                    title="Open side panel"
+                  >
+                    <FieldsIcon className="h-5 w-5" />
+                  </button>
+                ) : null}
                 {!pdf ? (
                   <p className="mt-24 text-center text-sm text-[#7f9dab]">{busy || "Preparing the editor…"}</p>
                 ) : (

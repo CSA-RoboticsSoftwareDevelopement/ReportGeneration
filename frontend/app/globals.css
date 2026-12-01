@@ -49,6 +49,22 @@
 
 * { box-sizing: border-box; }
 
+/* Keep the thumbnail pane scrollable while hiding its visual scrollbar. */
+.thumbnail-scrollbar-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.thumbnail-scrollbar-hidden::-webkit-scrollbar { display: none; }
+
+/* Hide the page-level scrollbar while the section PDF editor is active. */
+html:has(.studio-root),
+body:has(.studio-root) {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html:has(.studio-root)::-webkit-scrollbar,
+body:has(.studio-root)::-webkit-scrollbar { display: none; }
+
 html { min-width: 320px; background: #082944; }
 
 body {

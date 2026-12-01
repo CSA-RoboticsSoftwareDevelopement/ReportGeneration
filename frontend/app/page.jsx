@@ -1201,12 +1201,15 @@ const newComplianceRow = () => ({
 
 function ComplianceEditor({ rows, setRows, catalog, request }) {
   const manualTimers = useRef({});
+  const [editingRows, setEditingRows] = useState(() => new Set());
+  const [newRowIds, setNewRowIds] = useState(() => new Set());
 
-  const addRow = () =>
-    setRows((current) => [
-      ...current,
-      newComplianceRow(),
-    ]);
+  const addRow = () => {
+    const row = newComplianceRow();
+    setNewRowIds((current) => new Set([...current, row.id]));
+    setEditingRows((current) => new Set([...current, row.id]));
+    setRows((current) => [...current, row]);
+  };
 
   const update = (id, patch) => setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
 
@@ -1275,8 +1278,9 @@ function ComplianceEditor({ rows, setRows, catalog, request }) {
   };
 
   const removeRow = (id) => {
-    if (rows[0]?.id === id) return;
     window.clearTimeout(manualTimers.current[id]);
+    setEditingRows((current) => { const next = new Set(current); next.delete(id); return next; });
+    setNewRowIds((current) => { const next = new Set(current); next.delete(id); return next; });
     setRows((current) => current.filter((item) => item.id !== id));
   };
 
@@ -1289,23 +1293,42 @@ function ComplianceEditor({ rows, setRows, catalog, request }) {
         </div>
         <ActionButton onClick={addRow} className="w-full sm:w-auto">+ Add standard</ActionButton>
       </div>
-      <p className="mb-5 text-sm text-[#b3ced0]">Row 1 is always available for the first standard. Add further rows only when needed.</p>
+      <p className="mb-5 text-sm text-[#b3ced0]">Standards are shown as compact descriptions. Select Edit to change an entry.</p>
 
       <div className="space-y-4">
-        {rows.map((row, index) => (
+        {rows.map((row, index) => {
+          const rowEditing = editingRows.has(row.id) || (!row.standard && !row.picked?.length);
+          const isNewStandardRow = newRowIds.has(row.id) || (!row.standard && !row.picked?.length);
+          return (
           <div key={row.id} className={INSET}>
-            <div className="mb-4 flex items-center justify-between">
-              <span className="text-sm font-medium text-[#80bfbe]">Row {index + 1}{index === 0 ? " (fixed)" : ""}</span>
-              {index === 0 ? <span className="text-xs font-semibold text-[#80bfbe]">Required row</span> : <button onClick={() => removeRow(row.id)} className="text-sm font-semibold text-[#ff8393] hover:text-[#ffb0ba]">Remove</button>}
+            <div className="mb-3 flex items-center gap-2">
+              <button type="button" onClick={() => removeRow(row.id)} title="Remove standard" aria-label={`Remove standard row ${index + 1}`}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-[#e5334b] text-white transition hover:bg-[#ff4d63]">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M5 7l1 13h12l1-13M9 7V4h6v3" /></svg>
+              </button>
+              <span className="text-sm font-medium text-[#80bfbe]">{row.source === "manual" ? "Manual standard" : "Standard"}</span>
+              <button type="button" onClick={() => setEditingRows((current) => { const next = new Set(current); next.has(row.id) ? next.delete(row.id) : next.add(row.id); return next; })}
+                className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-[#b3ced0] hover:bg-white/10 hover:text-white" aria-label={`${rowEditing ? "Done editing" : "Edit standard"}`}>
+                {rowEditing ? "Done" : <><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4 4 16.5Z" /><path d="m14.5 6 3.5 3.5" /></svg> Edit</>}
+              </button>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[150px_minmax(0,1fr)_minmax(0,1fr)_190px]">
-              <Labeled label="Select from Standard">
+            {!rowEditing ? (
+              <div className="rounded-lg border border-[#77c2bd]/20 bg-[#77c2bd]/5 p-3 text-sm">
+                {row.picked?.length ? row.picked.map((picked) => (
+                  <div key={picked.id} className="whitespace-pre-line text-[#d4e7e7]">{picked.requirement || picked.standard}</div>
+                )) : <p className="whitespace-pre-line text-[#d4e7e7]">{row.requirement || row.standard || "Choose a standard and clause."}</p>}
+              </div>
+            ) : (
+            <>
+            <div className={isNewStandardRow
+              ? "grid items-end gap-4 sm:grid-cols-3"
+              : "grid gap-4 sm:grid-cols-2 xl:grid-cols-[150px_minmax(0,1fr)_minmax(0,1fr)_190px]"}>
+              {!isNewStandardRow ? <Labeled label="Select from Standard">
                 <select className={INPUT} value={row.source} onChange={(e) => update(row.id, { source: e.target.value })}>
-                  <option value="library">Library</option>
-                  <option value="manual">Manual</option>
+                  <option value="library">Library</option><option value="manual">Manual</option>
                 </select>
-              </Labeled>
+              </Labeled> : null}
 
               {row.source === "library" ? (
                 <>
@@ -1340,7 +1363,7 @@ function ComplianceEditor({ rows, setRows, catalog, request }) {
                 </>
               )}
 
-              <Labeled label="Conformity" className="sm:col-span-2 xl:col-span-1">
+              <Labeled label="Conformity" className={isNewStandardRow ? "" : "sm:col-span-2 xl:col-span-1"}>
                 <select className={INPUT} style={COMPLIANCE_COLORS[String(row.conformity || "").toLowerCase()] ? { backgroundColor: COMPLIANCE_COLORS[String(row.conformity).toLowerCase()], color: "#081f35" } : undefined} value={row.conformity} onChange={(e) => update(row.id, { conformity: e.target.value })}>
                   {!['Full Compliant', 'Partial Compliant', 'Client Scope'].includes(row.conformity) ? <option disabled>{row.conformity}</option> : null}
                   <option>Full Compliant</option>
@@ -1399,8 +1422,11 @@ function ComplianceEditor({ rows, setRows, catalog, request }) {
                 <p className="whitespace-pre-line"><b className="font-semibold text-[#99cfca]">Requirement:</b> {row.requirement}</p>
               </div>
             ) : null}
+            </>
+            )}
           </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );
@@ -2594,6 +2620,7 @@ export default function ReportGenix() {
       setUser(payload.user);
       setCsrf(payload.csrf_token || fresh);
       setAuthForm((form) => ({ ...form, password: "" }));
+      router.replace("/dashboard");
     } catch (error) {
       setAuthStatus(error.message);
     } finally {
@@ -3653,14 +3680,6 @@ export default function ReportGenix() {
       <span className="h-10 w-px bg-[#3a4a58]" aria-hidden="true" />
       <span className="text-lg font-semibold tracking-tight text-white">ReportGenix</span>
     </Link>
-
-    {route === "section" ? (
-      <div className="min-w-0 flex-1 px-1 sm:px-2">
-        <h1 className="truncate text-base font-semibold text-white">
-          <SectionTitle key={activeSection.id} value={data[`heading__${activeSection.id}`]} fallback={activeSection.title} onChange={(v) => setData((current) => ({ ...current, [`heading__${activeSection.id}`]: v }))} />
-        </h1>
-      </div>
-    ) : null}
 
     <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1 sm:gap-2">
       <div data-tour="help-tabs" className="hidden shrink-0 items-center gap-1 md:flex">
