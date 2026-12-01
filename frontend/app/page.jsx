@@ -2328,7 +2328,18 @@ export default function ReportGenix() {
       const method = (options.method || "GET").toUpperCase();
       const headers = new Headers(options.headers || {});
       if (method !== "GET" && method !== "HEAD" && csrf) headers.set("X-CSRF-Token", csrf);
-      const response = await fetch(path, { ...options, headers, cache: options.cache || "no-store", credentials: "include" });
+      const send = () => fetch(path, { ...options, headers, cache: options.cache || "no-store", credentials: "include" });
+      let response = await send();
+      // A stale CSRF token (e.g. after the server restarted): fetch a fresh one and retry once.
+      if (response.status === 403 && method !== "GET" && method !== "HEAD" && /csrf/i.test(await messageFor(response.clone()))) {
+        const token = await fetch("/api/auth/csrf", { cache: "no-store", credentials: "include" }).then((r) => r.json()).catch(() => ({}));
+        if (token.csrf_token) {
+          setCsrf(token.csrf_token);
+          headers.set("X-CSRF-Token", token.csrf_token);
+          response = await send();
+        }
+      }
+      if (response.status === 401) setUser(null); // session ended: back to the sign-in screen instead of an error
       if (!response.ok) {
         const error = new Error(await messageFor(response));
         error.status = response.status;

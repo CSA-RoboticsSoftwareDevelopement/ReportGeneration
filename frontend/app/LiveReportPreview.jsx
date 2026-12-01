@@ -288,7 +288,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]")
     || toolbarRef.current?.contains(document.activeElement);
   const [menu, setMenu] = useState(null);
-  const paraHtml = useRef("");
   const [blocks, setBlocks] = useState(null);
   const [error, setError] = useState("");
   const [pages, setPages] = useState([]);
@@ -407,7 +406,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   // Default wording: edit as plain text; values become {field} tokens so they stay live after the edit.
   const startParaEdit = (el, x, y) => {
     if (!el || el.isContentEditable) return;
-    paraHtml.current = el.innerHTML;
+    el.rgHtml = el.innerHTML; // per paragraph: clicking another one starts its edit before this one's blur ends
     el.querySelectorAll("[data-f]").forEach((f) => f.replaceWith(`{${f.dataset.f}}`));
     el.dataset.orig = el.innerText;
     el.contentEditable = "plaintext-only";
@@ -430,9 +429,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     el.removeAttribute("contenteditable");
     const text = el.innerText.trim(); // keep non-breaking spaces: they are part of the default wording (bullets)
     if (text !== (el.dataset.orig || "").trim()) onFieldChange(`para__${el.dataset.pid}`, text); // "" restores the default
-    else el.innerHTML = paraHtml.current; // unchanged: put the live value spans back
+    else el.innerHTML = el.rgHtml; // unchanged: put this paragraph's own live value spans back
     delete el.dataset.orig;
-    setParaTool(null);
+    delete el.rgHtml;
+    setParaTool((tool) => (tool?.el === el ? null : tool)); // keep the toolbar of a paragraph just selected
   };
   // Formatting applies to the selected paragraph only (stored as pstyle__<pid>, applied by the engine too).
   const stylePara = (patch) => {
