@@ -219,7 +219,7 @@ class Slot(Flowable):
         if self.snap and self.data:
             try:
                 iw, ih = ImageReader(io.BytesIO(self.data)).getSize()
-                self._ch = ih * min(aw / iw, self.h / ih)
+                self._ch = ih * min(aw / iw, self.h / ih) + max(self.offset_y, 0)  # offset_y: free space above the image
             except Exception:
                 pass
         return aw, self._ch
@@ -240,7 +240,7 @@ class Slot(Flowable):
                 s = min(self.w / iw, self.h / ih); dw, dh = iw * s, ih * s
                 factor = {"left": 0, "center": .5, "centre": .5, "right": 1}.get(str(self.align).lower(), .5)
                 x = min(max((self.w - dw) * factor + self.offset_x, 0), max(self.w - dw, 0))
-                y = min(max((self._ch - dh) / 2 + self.offset_y, 0), max(self._ch - dh, 0))
+                y = 0 if self.snap else min(max((self._ch - dh) / 2 + self.offset_y, 0), max(self._ch - dh, 0))
                 c.drawImage(ir, x, y, dw, dh, mask="auto")
                 self._record(x, y, dw, dh, True)
                 return
@@ -482,7 +482,7 @@ class Ctx:
             caption_position = self.layout.get("caption_position", "below")
         try: offset_x = float(self.raw("img_offset_x__" + sid) or 0)
         except ValueError: offset_x = 0
-        try: offset_y = float(self.raw("img_offset_y__" + sid) or 0)
+        try: offset_y = max(0, min(float(self.raw("img_offset_y__" + sid) or 0), 200))
         except ValueError: offset_y = 0
         image = Slot(self.im.get(sid), cap, h, image_align, offset_x, offset_y, sid=sid, snap=True)
         if str(self.raw("cap_style__" + sid) or "").lower() == "body":
@@ -1169,7 +1169,7 @@ def _html_block(f):
     if isinstance(f, KeepTogether):
         return dict(t="keep", items=[b for b in map(_html_block, f._content) if b])
     if isinstance(f, Slot):
-        return dict(t="img", id=f.sid or "fatigue", h=f.h, align=str(f.align), dx=f.offset_x)
+        return dict(t="img", id=f.sid or "fatigue", h=f.h, align=str(f.align), dx=f.offset_x, dy=max(f.offset_y, 0) if f.snap else 0)
     if isinstance(f, Spacer):
         return dict(t="sp", h=f.height)
     if isinstance(f, PageMarker):

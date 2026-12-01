@@ -130,12 +130,14 @@ const MM = 72 / 25.4; // pt per mm (engine image sizes/offsets are stored in mm)
 // Interaction state for the visible pages (absent in the hidden measuring copy).
 const ImgCtx = createContext(null);
 
-/* An image placed exactly like engine.Slot: fitted into (frame width x height), aligned, then shifted by dx. */
+/* An image placed exactly like engine.Slot: fitted into (frame width x height), aligned, shifted by dx,
+   with dy of free space above it (vertical position). */
+const SNAP = 5; // pt: how close a drag must come to a guide before it snaps
 function ImgBlock({ b, src, onImg }) {
   const ctx = useContext(ImgCtx);
   const [nat, setNat] = useState(null);
   const live = ctx?.drag?.id === b.id ? ctx.drag : null;
-  const H = live?.h ?? b.h, dx = live?.dx ?? b.dx ?? 0;
+  const H = live?.h ?? b.h, dx = live?.dx ?? b.dx ?? 0, dy = live?.dy ?? b.dy ?? 0;
   const factor = { left: 0, right: 1 }[b.align] ?? 0.5;
   const s = nat ? Math.min(FW / nat.w, H / nat.h) : 0;
   const dw = nat ? nat.w * s : FW, dh = nat ? nat.h * s : H;
@@ -149,23 +151,30 @@ function ImgBlock({ b, src, onImg }) {
     e.preventDefault(); e.stopPropagation();
     ctx.select(b.id);
     const x0 = e.clientX, y0 = e.clientY, scale = ctx.zoom() * PX;
-    let moved = false, last = { id: b.id, dx: left - room * factor, h: H };
+    const free = mode === "move" ? ctx.free(b.id, dy) : 0; // most space the image can move down on this page
+    let moved = false, last = { id: b.id, dx: left - room * factor, dy, h: H };
     const move = (ev) => {
       const ddx = (ev.clientX - x0) / scale, ddy = (ev.clientY - y0) / scale;
       if (Math.abs(ddx) + Math.abs(ddy) > 1) moved = true;
       if (mode === "move") {
-        const l = Math.min(Math.max(left + ddx, 0), room);
-        last = { id: b.id, dx: l - room * factor, h: H };
+        let l = Math.min(Math.max(left + ddx, 0), room), t = Math.min(Math.max(dy + ddy, 0), free), gx = null, gy = null;
+        // guides: left / centre / right of the column, and top / middle / bottom of the page's free space
+        for (const [c, g] of [[0, 0], [room / 2, FW / 2], [room, FW]]) if (Math.abs(l - c) < SNAP) { l = c; gx = g; }
+        for (const [c, g] of [[0, 0], [free / 2, free / 2 + dh / 2], [free, free + dh]]) if (Math.abs(t - c) < SNAP) { t = c; gy = g; }
+        last = { id: b.id, dx: l - room * factor, dy: t, h: H, gx, gy };
       } else {
-        last = { id: b.id, dx: left - room * factor, h: Math.min(Math.max(H + ddy, 20 * MM), 140 * MM) };
+        last = { id: b.id, dx: left - room * factor, dy, h: Math.min(Math.max(H + ddy, 20 * MM), 140 * MM) };
       }
       ctx.setDrag(last);
     };
     const up = () => {
       window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
       if (!moved) { ctx.setDrag(null); return; }
-      if (mode === "move") ctx.commit(`img_offset_x__${b.id}`, (last.dx / MM).toFixed(1));
-      else ctx.commit(`img_height__${b.id}`, (last.h / MM).toFixed(0));
+      ctx.setDrag({ ...last, gx: null, gy: null });
+      if (mode === "move") {
+        ctx.commit(`img_offset_x__${b.id}`, (last.dx / MM).toFixed(1));
+        ctx.commit(`img_offset_y__${b.id}`, (last.dy / MM).toFixed(1));
+      } else ctx.commit(`img_height__${b.id}`, (last.h / MM).toFixed(0));
     };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   };
@@ -178,14 +187,16 @@ function ImgBlock({ b, src, onImg }) {
 
   if (!src) return <div style={{ width: "100%", height: pt(b.h), border: "0.8pt dashed #9AA5B5" }} />;
   return (
-    <div className={interactive ? "rg-imgwrap" : undefined} style={{ position: "relative", height: pt(dh), zIndex: selected ? 3 : undefined }}>
+    <div className={interactive ? "rg-imgwrap" : undefined} style={{ position: "relative", height: pt(dy + dh), zIndex: selected ? 3 : undefined }}>
+      {live?.gx != null && <div style={{ position: "absolute", left: pt(live.gx - 0.4), top: pt(-FRAME_H), height: pt(3 * FRAME_H), borderLeft: "0.8pt dashed #E0007A", pointerEvents: "none", zIndex: 5 }} />}
+      {live?.gy != null && <div style={{ position: "absolute", top: pt(live.gy - 0.4), left: pt(-FX), width: pt(PAGE_W), borderTop: "0.8pt dashed #E0007A", pointerEvents: "none", zIndex: 5 }} />}
       {interactive && (
-        <span className="rg-tools" style={{ left: pt(left + dw - 18), top: "-6pt" }} onMouseDown={(e) => e.stopPropagation()}>
+        <span className="rg-tools" style={{ left: pt(left + dw - 18), top: pt(dy - 6) }} onMouseDown={(e) => e.stopPropagation()}>
           <button type="button" className="rg-ico rg-ico-del" title="Remove image" aria-label="Remove image" onClick={() => ctx.action("remove", b.id)}>✕</button>
         </span>
       )}
       {interactive && (
-        <span className="rg-tools" style={{ left: pt(left - 7), top: pt(dh - 8) }} onMouseDown={(e) => e.stopPropagation()}>
+        <span className="rg-tools" style={{ left: pt(left - 7), top: pt(dy + dh - 8) }} onMouseDown={(e) => e.stopPropagation()}>
           <button type="button" className="rg-ico rg-ico-add" title="Add another image to this section" aria-label="Add image"
             onClick={(e) => ctx.table("add", "images", -1, e.clientX, e.clientY, ctx.sectionOf(b.id))}>+</button>
         </span>
@@ -193,17 +204,20 @@ function ImgBlock({ b, src, onImg }) {
       <img data-img={b.id} src={src} alt="" draggable={false}
         onLoad={(e) => { setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }); onImg(); }}
         onMouseDown={(e) => startDrag(e, "move")}
-        style={{ position: "absolute", top: 0, left: pt(left), width: pt(dw), height: pt(dh), cursor: interactive ? (selected ? "move" : "pointer") : "default",
+        style={{ position: "absolute", top: pt(dy), left: pt(left), width: pt(dw), height: pt(dh), cursor: interactive ? (selected ? "move" : "pointer") : "default",
           outline: selected ? "1.5pt solid #4F81BD" : undefined, visibility: nat ? "visible" : "hidden" }} />
       {selected && (
         <>
           <div title="Drag to resize" onMouseDown={(e) => startDrag(e, "resize")}
-            style={{ position: "absolute", left: pt(left + dw - 4), top: pt(dh - 4), width: "8pt", height: "8pt", background: "#4F81BD", border: "1pt solid #fff", cursor: "nwse-resize" }} />
-          <div style={{ position: "absolute", left: pt(left + 3), top: "3pt", display: "flex", gap: "2pt", padding: "2pt", background: "rgba(255,255,255,.92)", borderRadius: "3pt", boxShadow: "0 1pt 4pt rgba(0,0,0,.25)" }}>
+            style={{ position: "absolute", left: pt(left + dw - 4), top: pt(dy + dh - 4), width: "8pt", height: "8pt", background: "#4F81BD", border: "1pt solid #fff", cursor: "nwse-resize" }} />
+          <div style={{ position: "absolute", left: pt(left + 3), top: pt(dy + 3), display: "flex", gap: "2pt", padding: "2pt", background: "rgba(255,255,255,.92)", borderRadius: "3pt", boxShadow: "0 1pt 4pt rgba(0,0,0,.25)" }}>
             {tool("Edit", "Edit image (crop, rotate, annotate)", () => ctx.action("edit", b.id))}
             {tool("⇤", "Align left", () => ctx.align(b.id, "left"), b.align === "left")}
             {tool("↔", "Align center", () => ctx.align(b.id, "center"), b.align !== "left" && b.align !== "right")}
             {tool("⇥", "Align right", () => ctx.align(b.id, "right"), b.align === "right")}
+            {tool("⤒", "Align top of the free space on this page", () => ctx.valign(b.id, 0, dy), dy === 0)}
+            {tool("⇕", "Align middle of the free space on this page", () => ctx.valign(b.id, 0.5, dy))}
+            {tool("⤓", "Align bottom of the free space on this page", () => ctx.valign(b.id, 1, dy))}
             {tool("Replace", "Replace image", () => ctx.action("replace", b.id))}
             {tool("Remove", "Remove image", () => ctx.action("remove", b.id))}
           </div>
@@ -211,6 +225,16 @@ function ImgBlock({ b, src, onImg }) {
       )}
     </div>
   );
+}
+
+/* Room (pt) the image could move down on its page: frame height minus content height, plus its current dy.
+   shortcut: a static offset, so it goes stale if text above the image grows; re-align to refresh. */
+function freeBelow(img, dy) {
+  let frame = img;
+  while (frame?.parentElement && !frame.parentElement.hasAttribute("data-page")) frame = frame.parentElement;
+  const last = frame?.lastElementChild;
+  if (!last) return 0;
+  return Math.max(FRAME_H - (last.offsetTop + last.offsetHeight) / PX + dy - 4, 0); // 4pt slack vs ReportLab rounding
 }
 
 // memo: typing changes `data`, not blocks, so pages skip re-rendering their content.
@@ -651,6 +675,12 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       return el ? pageSection[Number(el.dataset.page)] || "" : "";
     },
     align: (id, a) => { onFieldChange(`img_align__${id}`, a); onFieldChange(`img_offset_x__${id}`, "0"); },
+    free: (id, dy) => freeBelow(viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`), dy),
+    valign: (id, f, dy) => {
+      const free = freeBelow(viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`), dy);
+      setDrag(null);
+      onFieldChange(`img_offset_y__${id}`, ((free * f) / MM).toFixed(1));
+    },
     action: (act, id) => {
       const el = viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`)?.closest("[data-page]");
       if (act !== "edit") setSelImg(null);
