@@ -931,6 +931,42 @@ def _squash(story):
         out.pop()
     return out
 
+_FAMILIES = {  # (regular, bold, italic, bold-italic)
+    "carlito": (FONT, FONT_B, FONT_I, FONT_BI),
+    "helvetica": ("Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique"),
+    "times": ("Times-Roman", "Times-Bold", "Times-Italic", "Times-BoldItalic"),
+    "courier": ("Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique"),
+}
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def _para_style(c, pid, f):
+    """Apply data["pstyle__<pid>"] = {font, size, bold, italic, underline, color, bg} to one paragraph (validated)."""
+    st = c.d.get("pstyle__" + pid)
+    if not isinstance(st, dict) or not st:
+        return f
+    fn = f.style.fontName
+    fam = next((k for k, v in _FAMILIES.items() if fn in v), "carlito")
+    fam = st.get("font") if st.get("font") in _FAMILIES else fam
+    bold = st["bold"] if isinstance(st.get("bold"), bool) else fn.endswith(("Bold", "BoldItalic", "BoldOblique"))
+    italic = st["italic"] if isinstance(st.get("italic"), bool) else fn.endswith(("Italic", "Oblique"))
+    kw = {"fontName": _FAMILIES[fam][bold + 2 * italic]}
+    try:
+        size = float(st.get("size") or 0)
+    except (TypeError, ValueError):
+        size = 0
+    if 6 <= size <= 36:
+        kw.update(fontSize=size, leading=round(size * 1.24, 2))
+    if isinstance(st.get("color"), str) and _HEX.fullmatch(st["color"]):
+        kw["textColor"] = colors.HexColor(st["color"])
+    if isinstance(st.get("bg"), str) and _HEX.fullmatch(st["bg"]):
+        kw["backColor"] = colors.HexColor(st["bg"])
+    text = f"<u>{f.text}</u>" if st.get("underline") is True else f.text
+    g = Paragraph(text, f.style.clone(f"{f.style.name}_s_{pid}", **kw), bulletText=f.bulletText)
+    g.rg_main = getattr(f, "rg_main", False)
+    return g
+
+
 def _para_overrides(c, sid, flowables):
     """Number a section's top-level paragraphs; data["para__<sid>__<n>"] replaces that paragraph's text.
 
@@ -948,6 +984,12 @@ def _para_overrides(c, sid, flowables):
                 body = re.sub(r"\{([A-Za-z0-9_-]+)\}", lambda m: c.v(m[1]) if m[1] in c.labels or m[1] in c.d else m[0],
                               escape(text.strip()).replace("\n", "<br/>"))
                 g = Paragraph(body, f.style, bulletText=f.bulletText)
+                g.rg_main = getattr(f, "rg_main", False)
+                f = g
+            f = _para_style(c, pid, f)
+            align = str(c.d.get("para_align__" + pid) or "").lower()
+            if align in ("left", "center", "right", "justify"):
+                g = Paragraph(f.text, f.style.clone(f"{f.style.name}_{pid}", alignment=_align(align)), bulletText=f.bulletText)
                 g.rg_main = getattr(f, "rg_main", False)
                 f = g
             f.rg_pid = pid
@@ -1066,7 +1108,8 @@ def _html_markup(text):
 
 def _html_style(st):
     fn = st.fontName
-    return dict(fam="h" if fn.startswith("Helvetica") else "c", size=st.fontSize, lead=st.leading,
+    fam = "h" if fn.startswith("Helvetica") else "t" if fn.startswith("Times") else "m" if fn.startswith("Courier") else "c"
+    return dict(fam=fam, size=st.fontSize, lead=st.leading, bg="#" + st.backColor.hexval()[2:] if st.backColor else None,
                 color="#" + st.textColor.hexval()[2:], align={TA_CENTER: "center", TA_RIGHT: "right", TA_JUSTIFY: "justify"}.get(st.alignment, "left"),
                 li=st.leftIndent, fi=st.firstLineIndent, sb=st.spaceBefore, sa=st.spaceAfter,
                 b=fn.endswith(("Bold", "BoldItalic", "BoldOblique")), i=fn.endswith(("Italic", "Oblique")))
@@ -1090,7 +1133,7 @@ def _html_block(f):
     if isinstance(f, KeepTogether):
         return dict(t="keep", items=[b for b in map(_html_block, f._content) if b])
     if isinstance(f, Slot):
-        return dict(t="img", id=f.sid or "fatigue", h=f.h, align=str(f.align))
+        return dict(t="img", id=f.sid or "fatigue", h=f.h, align=str(f.align), dx=f.offset_x)
     if isinstance(f, Spacer):
         return dict(t="sp", h=f.height)
     if isinstance(f, PageMarker):

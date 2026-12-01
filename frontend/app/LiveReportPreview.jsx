@@ -7,13 +7,14 @@
  * Field values are patched in the DOM on every keystroke; the server story (calculated
  * values, new rows) refreshes ~200 ms after typing stops.
  */
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 const ASSET = "/api/report-assets/";
 const PX = 4 / 3; // CSS px per pt
 const PAGE_W = 612, PAGE_H = 792, BAR = 54, FX = 90, FW = 468, FRAME_TOP = 138, FRAME_H = 584;
 const NAVY = "#00205B", HEAD = "#95B3D7", GREY = "#9A9A9A";
-const FAMILY = { c: "Carlito, Calibri, sans-serif", h: "Helvetica, Arial, sans-serif" };
+const FAMILY = { c: "Carlito, Calibri, sans-serif", h: "Helvetica, Arial, sans-serif", t: "'Times New Roman', Times, serif", m: "'Courier New', Courier, monospace" };
+const FONT_CHOICES = [["carlito", "Calibri (Carlito)", "c"], ["helvetica", "Helvetica", "h"], ["times", "Times", "t"], ["courier", "Courier", "m"]];
 const FONT_CSS =
   [["Regular", 400, "normal"], ["Bold", 700, "normal"], ["Italic", 400, "italic"], ["BoldItalic", 700, "italic"]]
     .map(([f, w, s]) => `@font-face{font-family:Carlito;src:url(${ASSET}Carlito-${f}.ttf) format("truetype");font-weight:${w};font-style:${s};font-display:block}`)
@@ -50,7 +51,7 @@ function Para({ b }) {
       )}
       <div
         data-pid={b.pid || undefined}
-        style={{ ...font, color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal" }}
+        style={{ ...font, color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined }}
         dangerouslySetInnerHTML={html}
       />
     </div>
@@ -82,23 +83,89 @@ function Tbl({ b }) {
   );
 }
 
+const MM = 72 / 25.4; // pt per mm (engine image sizes/offsets are stored in mm)
+// Image interaction state for the visible pages (absent in the hidden measuring copy).
+const ImgCtx = createContext(null);
+
+/* An image placed exactly like engine.Slot: fitted into (frame width x height), aligned, then shifted by dx. */
+function ImgBlock({ b, src, onImg }) {
+  const ctx = useContext(ImgCtx);
+  const [nat, setNat] = useState(null);
+  const live = ctx?.drag?.id === b.id ? ctx.drag : null;
+  const H = live?.h ?? b.h, dx = live?.dx ?? b.dx ?? 0;
+  const factor = { left: 0, right: 1 }[b.align] ?? 0.5;
+  const s = nat ? Math.min(FW / nat.w, H / nat.h) : 0;
+  const dw = nat ? nat.w * s : FW, dh = nat ? nat.h * s : H;
+  const room = Math.max(FW - dw, 0);
+  const left = Math.min(Math.max(room * factor + dx, 0), room);
+  const interactive = Boolean(ctx?.editable) && b.id !== "fatigue";
+  const selected = interactive && ctx.selected === b.id;
+
+  const startDrag = (e, mode) => {
+    if (!interactive || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    ctx.select(b.id);
+    const x0 = e.clientX, y0 = e.clientY, scale = ctx.zoom() * PX;
+    let moved = false, last = { id: b.id, dx: left - room * factor, h: H };
+    const move = (ev) => {
+      const ddx = (ev.clientX - x0) / scale, ddy = (ev.clientY - y0) / scale;
+      if (Math.abs(ddx) + Math.abs(ddy) > 1) moved = true;
+      if (mode === "move") {
+        const l = Math.min(Math.max(left + ddx, 0), room);
+        last = { id: b.id, dx: l - room * factor, h: H };
+      } else {
+        last = { id: b.id, dx: left - room * factor, h: Math.min(Math.max(H + ddy, 20 * MM), 140 * MM) };
+      }
+      ctx.setDrag(last);
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      if (!moved) { ctx.setDrag(null); return; }
+      if (mode === "move") ctx.commit(`img_offset_x__${b.id}`, (last.dx / MM).toFixed(1));
+      else ctx.commit(`img_height__${b.id}`, (last.h / MM).toFixed(0));
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  };
+  const tool = (label, title, onClick, active) => (
+    <button type="button" title={title} aria-label={title} aria-pressed={active}
+      onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+      onClick={(e) => { e.stopPropagation(); onClick(); }}
+      style={{ padding: "1.5pt 5pt", fontSize: "7.5pt", lineHeight: 1.2, color: active ? "#fff" : "#00205B", background: active ? "#4F81BD" : "#fff", border: "0.5pt solid #4F81BD", borderRadius: "2pt", cursor: "pointer" }}>{label}</button>
+  );
+
+  if (!src) return <div style={{ width: "100%", height: pt(b.h), border: "0.8pt dashed #9AA5B5" }} />;
+  return (
+    <div style={{ position: "relative", height: pt(dh), zIndex: selected ? 3 : undefined }}>
+      <img data-img={b.id} src={src} alt="" draggable={false}
+        onLoad={(e) => { setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }); onImg(); }}
+        onMouseDown={(e) => startDrag(e, "move")}
+        style={{ position: "absolute", top: 0, left: pt(left), width: pt(dw), height: pt(dh), cursor: interactive ? (selected ? "move" : "pointer") : "default",
+          outline: selected ? "1.5pt solid #4F81BD" : undefined, visibility: nat ? "visible" : "hidden" }} />
+      {selected && (
+        <>
+          <div title="Drag to resize" onMouseDown={(e) => startDrag(e, "resize")}
+            style={{ position: "absolute", left: pt(left + dw - 4), top: pt(dh - 4), width: "8pt", height: "8pt", background: "#4F81BD", border: "1pt solid #fff", cursor: "nwse-resize" }} />
+          <div style={{ position: "absolute", left: pt(left + 3), top: "3pt", display: "flex", gap: "2pt", padding: "2pt", background: "rgba(255,255,255,.92)", borderRadius: "3pt", boxShadow: "0 1pt 4pt rgba(0,0,0,.25)" }}>
+            {tool("Edit", "Edit image (crop, rotate, annotate)", () => ctx.action("edit", b.id))}
+            {tool("⇤", "Align left", () => ctx.align(b.id, "left"), b.align === "left")}
+            {tool("↔", "Align center", () => ctx.align(b.id, "center"), b.align !== "left" && b.align !== "right")}
+            {tool("⇥", "Align right", () => ctx.align(b.id, "right"), b.align === "right")}
+            {tool("Replace", "Replace image", () => ctx.action("replace", b.id))}
+            {tool("Remove", "Remove image", () => ctx.action("remove", b.id))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 // memo: typing changes `data`, not blocks, so pages skip re-rendering their content.
 const Block = memo(function Block({ b, urls, onImg }) {
   if (b.t === "p") return <Para b={b} />;
   if (b.t === "table") return <Tbl b={b} />;
   if (b.t === "sp") return <div style={{ height: pt(b.h) }} />;
   if (b.t === "keep") return <div>{b.items.map((x, i) => <Block key={i} b={x} urls={urls} onImg={onImg} />)}</div>;
-  if (b.t === "img") {
-    const src = b.id === "fatigue" ? `${ASSET}fatigue.png` : urls[b.id];
-    const justify = { left: "flex-start", right: "flex-end" }[b.align] || "center";
-    return (
-      <div style={{ display: "flex", justifyContent: justify }}>
-        {src
-          ? <img data-img={b.id} src={src} alt="" onLoad={onImg} style={{ display: "block", maxWidth: "100%", maxHeight: pt(b.h) }} />
-          : <div style={{ width: "100%", height: pt(b.h), border: "0.8pt dashed #9AA5B5" }} />}
-      </div>
-    );
-  }
+  if (b.t === "img") return <ImgBlock b={b} src={b.id === "fatigue" ? `${ASSET}fatigue.png` : urls[b.id]} onImg={onImg} />;
   return null;
 });
 
@@ -214,10 +281,12 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null, onImageAction = null }) {
   const editable = Boolean(onFieldChange);
   const pendingRef = useRef(null), scrolledRef = useRef("");
-  const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]");
+  const toolbarRef = useRef(null);
+  const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]")
+    || toolbarRef.current?.contains(document.activeElement);
   const [menu, setMenu] = useState(null);
   const paraHtml = useRef("");
   const [blocks, setBlocks] = useState(null);
@@ -236,6 +305,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const setView = (v) => { setViewState(v); setCustom(null); localStorage.setItem("rg-view", v); localStorage.removeItem("rg-zoom"); };
   const zoom = custom ?? VIEWS[view].zoom(box.w - 24, box.h - 24);
   const zoomRef = useRef(zoom); zoomRef.current = zoom;
+  const [selImg, setSelImg] = useState(null);
+  const [drag, setDrag] = useState(null); // live move/resize until the refreshed story arrives
+  useEffect(() => setDrag(null), [blocks]);
+  const [paraTool, setParaTool] = useState(null); // { pid, top, left, align } while a paragraph is edited
   const zoomBy = (factor) => {
     const z = Math.min(4, Math.max(0.25, Math.round(zoomRef.current * factor * 20) / 20));
     setCustom(z); localStorage.setItem("rg-zoom", String(z));
@@ -338,17 +411,58 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     el.querySelectorAll("[data-f]").forEach((f) => f.replaceWith(`{${f.dataset.f}}`));
     el.dataset.orig = el.innerText;
     el.contentEditable = "plaintext-only";
+    el.spellcheck = false; // {field} tokens aren't words
     el.focus({ preventScroll: true });
+    const box = boxRef.current, er = el.getBoundingClientRect(), br = box.getBoundingClientRect();
+    const cs = getComputedStyle(el), saved = data[`pstyle__${el.dataset.pid}`];
+    const fam = FONT_CHOICES.find(([, , code]) => FAMILY[code] === el.style.fontFamily || cs.fontFamily.startsWith(FAMILY[code].split(",")[0]))?.[0] || "carlito";
+    setParaTool({
+      pid: el.dataset.pid, el, align: cs.textAlign,
+      st: { font: fam, size: Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2, bold: Number(cs.fontWeight) >= 600, italic: cs.fontStyle === "italic",
+        underline: false, color: "#000000", bg: "", ...(saved && typeof saved === "object" ? saved : {}) },
+      top: er.top - br.top + box.scrollTop - 40, left: Math.max(8, Math.min(er.left - br.left, br.width - 600)),
+    });
     const r = x != null && document.caretRangeFromPoint?.(x, y), sel = window.getSelection();
     if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
     else { sel.selectAllChildren(el); sel.collapseToEnd(); }
   };
   const endParaEdit = (el) => {
     el.removeAttribute("contenteditable");
-    const text = el.innerText.replace(/\u00a0/g, " ").trim();
+    const text = el.innerText.trim(); // keep non-breaking spaces: they are part of the default wording (bullets)
     if (text !== (el.dataset.orig || "").trim()) onFieldChange(`para__${el.dataset.pid}`, text); // "" restores the default
     else el.innerHTML = paraHtml.current; // unchanged: put the live value spans back
     delete el.dataset.orig;
+    setParaTool(null);
+  };
+  // Formatting applies to the selected paragraph only (stored as pstyle__<pid>, applied by the engine too).
+  const stylePara = (patch) => {
+    if (!paraTool) return;
+    const st = { ...paraTool.st, ...patch }, el = paraTool.el;
+    Object.assign(el.style, {  // instant; the refreshed story applies it for real
+      fontFamily: FAMILY[FONT_CHOICES.find(([k]) => k === st.font)?.[2] || "c"], fontSize: pt(st.size), lineHeight: pt(Math.round(st.size * 1.24 * 100) / 100),
+      fontWeight: st.bold ? "700" : "400", fontStyle: st.italic ? "italic" : "normal", textDecoration: st.underline ? "underline" : "none",
+      color: st.color, background: st.bg || "",
+    });
+    setParaTool({ ...paraTool, st });
+    onFieldChange(`pstyle__${paraTool.pid}`, st);
+  };
+  const resetParaStyle = () => {
+    if (!paraTool) return;
+    ["fontFamily", "fontSize", "lineHeight", "fontWeight", "fontStyle", "textDecoration", "color", "background", "textAlign"].forEach((k) => { paraTool.el.style[k] = ""; });
+    onFieldChange(`pstyle__${paraTool.pid}`, "");
+    onFieldChange(`para_align__${paraTool.pid}`, "");
+    paraTool.el.blur();
+  };
+  const leaveToolbar = (e) => {
+    if (!paraTool || toolbarRef.current?.contains(e.relatedTarget) || e.relatedTarget === paraTool.el) return;
+    endParaEdit(paraTool.el);
+    requestAnimationFrame(() => { if (!editing() && pendingRef.current) { setBlocks(pendingRef.current); pendingRef.current = null; } });
+  };
+  const alignPara = (align) => {
+    if (!paraTool) return;
+    paraTool.el.style.textAlign = align; // instant; the refreshed story applies it for real
+    setParaTool({ ...paraTool, align });
+    onFieldChange(`para_align__${paraTool.pid}`, align);
   };
 
   const onContextMenu = (e) => {
@@ -392,8 +506,16 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const editHandlers = editable ? {
     // One click edits: focus the field ourselves and put the caret where clicked (or clear the placeholder).
     onMouseDown: (e) => {
+      if (!e.target.closest?.("[data-img]")) setSelImg(null);
+      if (e.button !== 0) return;
       const el = e.target.closest?.("[data-f]");
-      if (!el || el === document.activeElement || e.button !== 0) return;
+      if (!el) {
+        // Click on default wording edits it (values inside become {field} tokens).
+        const p = e.target.closest?.("[data-pid]");
+        if (p && !p.isContentEditable) { e.preventDefault(); startParaEdit(p, e.clientX, e.clientY); }
+        return;
+      }
+      if (el === document.activeElement) return;
       e.preventDefault();
       const empty = el.dataset.empty === "1";
       el.focus({ preventScroll: true });
@@ -402,10 +524,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       const sel = window.getSelection();
       if (range && el.contains(range.startContainer)) { sel.removeAllRanges(); sel.addRange(range); }
       else { sel.selectAllChildren(el); sel.collapseToEnd(); }
-    },
-    onDoubleClick: (e) => {
-      if (e.target.closest?.("[data-f]")) return; // values are single-click
-      startParaEdit(e.target.closest?.("[data-pid]"), e.clientX, e.clientY);
     },
     onFocus: (e) => {
       const el = e.target.closest?.("[data-f]");
@@ -426,6 +544,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     onKeyDown: (e) => { if (e.key === "Enter" && !e.shiftKey && e.target.closest?.("[data-f], [data-pid][contenteditable]")) { e.preventDefault(); e.target.blur(); } },
     onBlur: (e) => {
       const p = e.target.closest?.("[data-pid][contenteditable]");
+      if (p && toolbarRef.current?.contains(e.relatedTarget)) return; // still formatting this paragraph
       if (p && !e.target.closest("[data-f]")) endParaEdit(p);
       flush();
       requestAnimationFrame(() => {
@@ -435,6 +554,17 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       });
     },
   } : {};
+
+  const imgCtx = useMemo(() => editable ? {
+    editable: true, selected: selImg, drag, setDrag, select: setSelImg, zoom: () => zoomRef.current,
+    commit: (k, v) => onFieldChange(k, v),
+    align: (id, a) => { onFieldChange(`img_align__${id}`, a); onFieldChange(`img_offset_x__${id}`, "0"); },
+    action: (act, id) => {
+      const el = viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`)?.closest("[data-page]");
+      if (act !== "edit") setSelImg(null);
+      onImageAction?.(act, id, el ? pageSection[Number(el.dataset.page)] || "" : "");
+    },
+  } : null, [editable, selImg, drag, onFieldChange, onImageAction, pageSection]);
 
   const removed = payload?.removed_images || [];
   const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png`;
@@ -463,6 +593,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       <div ref={viewRef} {...editHandlers} onContextMenu={onContextMenu} className={editable ? "rg-edit" : undefined} style={{ zoom, padding: `${12 / zoom}px`, display: "flex", gap: `${12 / zoom}px`, ...(view === "spread"
           ? { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignContent: "flex-start" }
           : { flexDirection: "column", alignItems: "center" }) }}>
+        <ImgCtx.Provider value={imgCtx}>
         {blocks && pages.map((page, k) => (
           <div key={k} data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)" }}>
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} />
@@ -473,7 +604,41 @@ export default function LiveReportPreview({ payload, files, request, actions = n
             </div>
           </div>
         ))}
+        </ImgCtx.Provider>
       </div>
+      {paraTool && (
+        <div ref={toolbarRef} role="toolbar" aria-label="Format selected text" onBlur={leaveToolbar}
+          style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.left, zIndex: 20 }}
+          className="flex items-center gap-1 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-xs text-[#c8dfe1] shadow-lg"
+          onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}>
+          {[["left", "⯇≡", "Align left"], ["center", "≡", "Align center"], ["right", "≡⯈", "Align right"], ["justify", "☰", "Justify"]].map(([a, label, title]) => (
+            <button key={a} type="button" onClick={() => alignPara(a)} aria-pressed={paraTool.align === a} title={title} aria-label={title}
+              className={`rounded px-2 py-1 ${paraTool.align === a ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>{label}</button>
+          ))}
+          <span className="mx-1 h-5 w-px bg-[#2f5b75]" aria-hidden="true" />
+          <select aria-label="Font" value={paraTool.st.font} onChange={(e) => { stylePara({ font: e.target.value }); paraTool.el.focus(); }}
+            className="rounded border border-[#2f5b75] bg-[#16415f] px-1 py-1 text-xs text-white">
+            {FONT_CHOICES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+          <select aria-label="Font size" value={paraTool.st.size} onChange={(e) => { stylePara({ size: Number(e.target.value) }); paraTool.el.focus(); }}
+            className="w-14 rounded border border-[#2f5b75] bg-[#16415f] px-1 py-1 text-xs text-white">
+            {[...new Set([8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, paraTool.st.size])].sort((x, y) => x - y).map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+          {[["bold", "B", "Bold", "font-bold"], ["italic", "I", "Italic", "italic"], ["underline", "U", "Underline", "underline"]].map(([k, label, title, cls]) => (
+            <button key={k} type="button" onClick={() => stylePara({ [k]: !paraTool.st[k] })} aria-pressed={Boolean(paraTool.st[k])} title={title} aria-label={title}
+              className={`w-7 rounded py-1 ${cls} ${paraTool.st[k] ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>{label}</button>
+          ))}
+          <label className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-[#16415f]" title="Text colour">
+            <span aria-hidden="true" className="font-bold" style={{ borderBottom: `3px solid ${paraTool.st.color}` }}>A</span>
+            <input type="color" aria-label="Text colour" value={paraTool.st.color} onChange={(e) => stylePara({ color: e.target.value })} className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" />
+          </label>
+          <label className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-[#16415f]" title="Background colour">
+            <span aria-hidden="true">BG</span>
+            <input type="color" aria-label="Background colour" value={paraTool.st.bg || "#ffffff"} onChange={(e) => stylePara({ bg: e.target.value })} className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" />
+          </label>
+          <button type="button" onClick={resetParaStyle} title="Clear formatting" aria-label="Clear formatting" className="rounded px-2 py-1 hover:bg-[#16415f]">Clear</button>
+        </div>
+      )}
       {menu && (
         <div style={{ position: "fixed", left: Math.min(menu.x, window.innerWidth - 240), top: Math.min(menu.y, window.innerHeight - 32 * menu.items.length - 16), zIndex: 100 }}
           onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>

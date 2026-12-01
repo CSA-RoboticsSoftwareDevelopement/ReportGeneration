@@ -3435,27 +3435,36 @@ export default function ReportGenix() {
   "[&_input]:!py-1.5 [&_input]:!text-xs [&_select]:!py-1.5 [&_select]:!text-xs [&_textarea]:!text-xs " +
   "[&_label]:!text-[10px] [&_span]:!text-[10px] [&_h2]:!text-base [&_h3]:!text-sm [&_section]:!p-3 [&_section]:!rounded-xl";
 
+  // Image actions shared by the image toolbar and the right-click menu on the template.
+  const pickImageFile = (onFile) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.onchange = () => input.files?.[0] && onFile(input.files[0]);
+    input.click();
+  };
+  const templateImageAction = (action, image, section) => {
+    if (action === "edit") return openImageEditor({ id: image, label: data[`cap__${image}`] || "Image" });
+    if (action === "replace") return pickImageFile((file) => handleFileChange(image, file));
+    if (action === "remove") {
+      handleFileChange(image, null);
+      const isSchemaImage = (reportSections.find((item) => item.id === section)?.images || []).some((img) => img.id === image);
+      if (isSchemaImage) setRemovedSchemaImages((current) => ({ ...current, [`${section}:${image}`]: true }));
+      else setExtraImages((current) => ({ ...current, [section]: (current[section] || []).filter((item) => item.id !== image) }));
+    }
+  };
+
   // Right-click menu on the template: everything that isn't typing a value.
   const templateMenu = ({ field, image, section }) => {
     const sec = reportSections.find((item) => item.id === section);
-    const pick = (onFile) => {
-      const input = document.createElement("input");
-      input.type = "file";
-      input.accept = "image/*";
-      input.onchange = () => input.files?.[0] && onFile(input.files[0]);
-      input.click();
-    };
-    const isSchemaImage = (sid, id) => (reportSections.find((item) => item.id === sid)?.images || []).some((img) => img.id === id);
+    const pick = pickImageFile;
     const items = [];
     if (field) items.push({ label: "Clear field", onClick: () => setData((current) => ({ ...current, [field]: "" })) });
     if (image && image !== "fatigue") {
       items.push(
-        { label: "Replace image…", onClick: () => pick((file) => handleFileChange(image, file)) },
-        { label: "Remove image", onClick: () => {
-          handleFileChange(image, null);
-          if (isSchemaImage(section, image)) setRemovedSchemaImages((current) => ({ ...current, [`${section}:${image}`]: true }));
-          else setExtraImages((current) => ({ ...current, [section]: (current[section] || []).filter((item) => item.id !== image) }));
-        } },
+        { label: "Edit image…", onClick: () => templateImageAction("edit", image, section) },
+        { label: "Replace image…", onClick: () => templateImageAction("replace", image, section) },
+        { label: "Remove image", onClick: () => templateImageAction("remove", image, section) },
       );
     }
     (sec?.images || []).filter((img) => !files[img.id]).forEach((img) => items.push({
@@ -3648,11 +3657,17 @@ export default function ReportGenix() {
                   request={request}
                   focusSection={activeSection.id}
                   contextMenu={templateMenu}
+                  onImageAction={templateImageAction}
                   onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}
                   actions={
                     <button type="button" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="rounded-md bg-[#f84f63] px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">{busy === "pdf" ? "Creating PDF…" : "Download PDF"}</button>
                   }
                 />
+              )}
+              {editingImage && (
+                <div className="fixed inset-0 z-[95] bg-[#03121f]/85 p-4">
+                  <ImageEditor key={editingImage.id} imageUrl={editingImage.url} initialState={editorStates[editingImage.id]} title={editingImage.label} onSave={handleEditorSave} onClose={closeImageEditor} />
+                </div>
               )}
             </div>
           )}
