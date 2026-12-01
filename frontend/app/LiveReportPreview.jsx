@@ -41,7 +41,7 @@ const FONT_CSS =
   ".rg-edit [data-f]:focus:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic}";
 /* Cover title: an editable field (cover_title). Typed in any case, shown in capitals; a long title shrinks to fit
    beside the logo like engine COVER_TITLE_W. */
-function CoverTitle() {
+function CoverTitle({ align }) {
   const ref = useRef(null), [k, setK] = useState(1);
   useEffect(() => {
     const el = ref.current;
@@ -51,7 +51,7 @@ function CoverTitle() {
     return () => ro.disconnect();
   }, []);
   return (
-    <span style={{ display: "inline-block", transform: `scale(${k})`, transformOrigin: "right bottom" }}>
+    <span style={{ display: "inline-block", transform: `scale(${k})`, transformOrigin: `${["left", "center"].includes(align) ? align : "right"} bottom` }}>
       <span ref={ref} className="rg-cover" data-f="cover_title" data-l="Cover title" data-d="CERTIFICATE OF CONFORMITY" style={{ display: "inline-block", fontSize: pt(22), textTransform: "uppercase" }}>CERTIFICATE OF CONFORMITY</span>
     </span>
   );
@@ -106,6 +106,8 @@ function Para({ b }) {
   );
 }
 
+const CHAPTER_KEYS = ["bg", "summary", "req", "pre", "ana", "concl", "ref"]; // engine.CHAPTERS
+
 function Tbl({ b }) {
   const ctx = useContext(ImgCtx); // present only on the visible, editable pages
   const live = Boolean(ctx?.editable && b.kind);
@@ -128,6 +130,16 @@ function Tbl({ b }) {
               return (
                 <td key={c} style={{ border: b.grid ? `0.6pt solid ${NAVY}` : "none", padding: `${pt(b.pad)} 6pt`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
                   <Para b={cell} />
+                  {live && b.kind === "index" && last && CHAPTER_KEYS.includes(b.keys?.[r]) && (() => {
+                    const order = b.keys.filter((k) => CHAPTER_KEYS.includes(k)), i = order.indexOf(b.keys[r]);
+                    const swap = (j) => { const o = [...order]; [o[i], o[j]] = [o[j], o[i]]; ctx.commit("chapter_order", o.join(",")); };
+                    return (
+                      <span className="rg-row-x" style={{ display: "flex", gap: "2pt", width: "auto", background: "transparent", boxShadow: "none" }}>
+                        {i > 0 && <button type="button" className="rg-ico rg-ico-add" title="Move this chapter up (pages and numbers follow)" aria-label={`Move chapter ${i + 1} up`} onClick={() => swap(i - 1)}>▲</button>}
+                        {i < order.length - 1 && <button type="button" className="rg-ico rg-ico-add" title="Move this chapter down (pages and numbers follow)" aria-label={`Move chapter ${i + 1} down`} onClick={() => swap(i + 1)}>▼</button>}
+                      </span>
+                    );
+                  })()}
                   {live && b.kind === "index" && last && /^ana\d+$/.test(b.keys?.[r] || "") && (() => {
                     const n = Number(b.keys[r].slice(3)), count = b.keys.filter((k) => /^ana\d+$/.test(k || "")).length;
                     return (
@@ -443,8 +455,8 @@ function Chrome({ n, total, cover, data, qr }) {
         <>
           <img src={`${ASSET}watermark.png`} alt="" style={abs({ left: pt(125), top: pt(206), width: pt(414), height: pt(334), objectFit: "contain", opacity: 0.26 })} />
           <img src={`${ASSET}logo.png`} alt="CSA Engineering" style={abs({ left: pt(76), top: pt(42), width: pt(106), height: pt(58), objectFit: "contain", objectPosition: "left center" })} />
-          <div style={abs({ right: pt(32), bottom: pt(PAGE_H - 82 - 7.5), fontFamily: "Verdana, sans-serif", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" })}>
-            <CoverTitle />
+          <div style={abs({ left: pt(PAGE_W - 32 - 390), width: pt(390), bottom: pt(PAGE_H - 82 - 7.5), textAlign: ["left", "center"].includes(data.cover_title_align) ? data.cover_title_align : "right", fontFamily: "Verdana, sans-serif", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" })}>
+            <CoverTitle align={data.cover_title_align} />
           </div>
           <div style={abs({ left: pt(90), top: pt(636), ...carl(10.6, 12.75) })}>
             {["Composite Structures Australia Pty Ltd", "www.csaengineering.com.au", "info@csaengineering.com.au", "8/8 Christensen Road, Stapylton Qld 4207.", "P: +61 452 292 355"].map((t) => <div key={t}>{t}</div>)}
@@ -719,10 +731,15 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (editable && ctx.pid) {
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
       if (data[`para__${ctx.pid}`] && !ctx.pid.startsWith("ins_")) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${ctx.pid}`, "") });
-      items.push({ label: "Insert below", children: [["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3 (subheading)"], ["p", "Paragraph"]]
+      if (!ctx.inCell) items.push({ label: "Insert below", children: [["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3 (subheading)"], ["p", "Paragraph"]]
         .map(([k, label]) => ({ key: k, label, onClick: () => insertAfter(ctx.pid, k) })) });
       if (ctx.pid.startsWith("ins_")) items.push({ label: "Remove this block", onClick: () => removeInserted(ctx.pid) });
       if (data[`move_x__${ctx.pid}`] || data[`move_y__${ctx.pid}`]) items.push({ label: "Reset position", onClick: () => { onFieldChange(`move_x__${ctx.pid}`, ""); onFieldChange(`move_y__${ctx.pid}`, ""); } });
+    }
+    if (editable && ctx.field === "cover_title") {
+      const cur = ["left", "center"].includes(data.cover_title_align) ? data.cover_title_align : "right";
+      items.push({ label: "Align title", children: [["left", "Left"], ["center", "Centre"], ["right", "Right"]]
+        .map(([k, label]) => ({ key: k, label: `${cur === k ? "✓ " : ""}${label}`, onClick: () => onFieldChange("cover_title_align", k) })) });
     }
     items.push(...(contextMenu?.({ field: ctx.field, image: ctx.image, section: ctx.section }) || []));
     if (items.length) items.push({ divider: true });
@@ -734,7 +751,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const pageEl = e.target.closest?.("[data-page]");
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, ctx: {
-      paraEl, pid: paraEl?.dataset.pid || "",
+      paraEl, pid: paraEl?.dataset.pid || "", inCell: Boolean(paraEl?.closest("td")),
       field: e.target.closest?.("[data-f]")?.dataset.f || "",
       image: e.target.closest?.("[data-img]")?.dataset.img || "",
       section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "",

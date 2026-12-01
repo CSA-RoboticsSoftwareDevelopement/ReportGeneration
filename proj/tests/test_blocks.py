@@ -46,6 +46,21 @@ class Blocks(unittest.TestCase):
         self.assertIn("ERTIFICATE OF COMPLIANCE", doc[0].get_text())
         self.assertRegex(doc[1].get_text(), r"Wheel check\s*\n\s*\d+")  # index row with its page number
 
+    def test_chapter_order_renumbers_and_reorders(self):
+        d = {"chapter_order": "concl,bg,summary,req,pre,ana,ref"}
+        blocks = list(flat(engine.build_html(d)))
+        heads = [b["html"] for b in blocks if b.get("main")]
+        self.assertTrue(any(h.startswith("<b>1.</b> CONCLUSION") for h in heads))
+        self.assertTrue(any(h.startswith("<b>2.</b> Background") for h in heads))
+        self.assertTrue(any(h.startswith("5.4 Meshing") for h in heads))
+        self.assertEqual(next(b for b in blocks if b.get("kind") == "index")["keys"][1:3], ["concl", "bg"])
+
+    def test_table_header_cell_edit(self):
+        table = next(b for b in flat(engine.build_html({})) if b.get("t") == "table" and b.get("kind") != "index")
+        cid = table["rows"][0][0]["pid"]
+        out = next(b for b in flat(engine.build_html({"para__" + cid: "Rev. No."})) if b.get("bid") == table["bid"])
+        self.assertIn("Rev. No.", out["rows"][0][0]["html"])
+
     def test_inline_markup_is_whitelisted(self):
         self.assertEqual(engine._inline_markup('a <b>b</b> <font color="#B00020" onload="x">c</font> <script>'),
                          'a <b>b</b> <font color="#B00020">c</font> &lt;script&gt;')

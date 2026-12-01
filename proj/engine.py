@@ -268,6 +268,10 @@ class CellField(Flowable):
         self.canv.acroForm.textfield(name=self.name, value="", x=self.canv.absolutePosition(0, 0)[0], y=self.canv.absolutePosition(0, 0)[1], width=self.w, height=6 * mm, fontName="Helvetica", fontSize=8.5,
             textColor=colors.black, fillColor=colors.white, borderColor=colors.HexColor("#9AA5B5"), borderWidth=0.6, forceBorder=True)
 
+# Chapters that can be reordered from the index, with the sections each one is built from ("*" = the analyses).
+CHAPTERS = [("bg", ["background"]), ("summary", ["summary"]), ("req", ["requirements"]),
+            ("pre", ["geometry", "methodology", "meshing"]), ("ana", ["*"]), ("concl", ["conclusion"]), ("ref", ["references"])]
+
 COVER_TITLE, COVER_TITLE_W = "CERTIFICATE OF CONFORMITY", 390  # pt available right of the logo
 
 
@@ -322,7 +326,9 @@ class NumCanvas(rl_canvas.Canvas):
         right_margin = 32
         title_width = sum(c.stringWidth(ch, COVER_TITLE_FONT, 36 if i == 0 else 22) for i, ch in enumerate(title))
         k = min(1, COVER_TITLE_W / title_width)  # a longer edited title shrinks to fit beside the logo
-        x, base = W - right_margin - title_width * k, H - 82
+        room = COVER_TITLE_W - title_width * k  # band from x=190 (right of the logo) to the right margin
+        x = W - right_margin - COVER_TITLE_W + room * {"left": 0, "center": .5}.get(self.meta.get("title_align"), 1)
+        base = H - 82
         for i, ch in enumerate(title):
             size = (36 if i == 0 else 22) * k
             c.setFont(COVER_TITLE_FONT, size)
@@ -382,6 +388,15 @@ class Ctx:
         if not re.fullmatch(r"(?:a\d+|analysis-\d+)", active, re.I):
             return key
         return re.sub(r"(?<![A-Za-z0-9-])a\d+(?=_|$)", active, str(key), count=1, flags=re.I)
+
+    def chapters(self):
+        """Chapter keys in report order: data["chapter_order"] (from the live index), unknown keys ignored."""
+        keys = [k for k, _ in CHAPTERS]
+        want = [k for k in str(self.raw("chapter_order") or "").split(",") if k in keys]
+        return list(dict.fromkeys(want)) + [k for k in keys if k not in want]
+
+    def chap(self, key):
+        return str(self.chapters().index(key) + 1)
 
     def raw(self, k):
         k = self._dynamic_key(k)
@@ -600,14 +615,21 @@ def sec_index(c):
         rows.append([Paragraph(no, s["cellc"]), Paragraph(escape(title), s["cell"]), Paragraph(str(t.get(key, "")), s["cellc"])]); keys.append(key)
         extra(key)
     extra(None)
-    add("1.", "Background & Scope of Work", "bg"); add("2.", "Summary of Compliance", "summary"); add("3.", "Requirements", "req")
-    add("4.", "Analysis pre-processing", "pre"); add("4.1", "Geometry", "geo"); add("4.2", "Methodology", "meth")
-    add("4.3", "Material", "mat"); add("4.4", "Meshing", "mesh"); add("5.", "Analysis & Results", "ana")
-    for i, a in enumerate(_analysis_sections_for_report(c), 1):
-        add(f"5.{i}", re.sub(r"^5\.\d+\s+", "", a["title"]), f"ana{i}")
-        for j, sub in enumerate(_subsections(c, a["id"]), 1):
-            add(f"5.{i}.{j}", sub["title"], f"sub{i}.{j}")
-    add("6.", "Conclusion", "concl"); add("7.", "References", "ref")
+    simple = {"bg": "Background & Scope of Work", "summary": "Summary of Compliance", "req": "Requirements", "concl": "Conclusion", "ref": "References"}
+    for key in c.chapters():
+        k = c.chap(key)
+        if key in simple:
+            add(f"{k}.", simple[key], key)
+        elif key == "pre":
+            add(f"{k}.", "Analysis pre-processing", "pre")
+            for j, (title, sub) in enumerate([("Geometry", "geo"), ("Methodology", "meth"), ("Material", "mat"), ("Meshing", "mesh")], 1):
+                add(f"{k}.{j}", title, sub)
+        else:
+            add(f"{k}.", "Analysis & Results", "ana")
+            for i, a in enumerate(_analysis_sections_for_report(c), 1):
+                add(f"{k}.{i}", re.sub(r"^\d+\.\d+\s+", "", a["title"]), f"ana{i}")
+                for j, sub in enumerate(_subsections(c, a["id"]), 1):
+                    add(f"{k}.{i}.{j}", sub["title"], f"sub{i}.{j}")
     table = c.tbl(rows, [50, 330, 88], pad=4.4)
     table.rg_kind, table.rg_keys = "index", keys
     return [c.main("Index:"), table, PageBreak()]
@@ -615,7 +637,7 @@ def sec_index(c):
 def sec_background(c):
     ax = f"{c.v('axle_type')} Trailer"
     lines = [_std_line(x) for x in _std_codes(c)] or [_std_line("ADR 62/02"), _std_line("AS 4100-2020")]
-    out = [PageMarker("bg", toc=True), c.main(HN("1.", "Background & Scope of Work")),
+    out = [PageMarker("bg", toc=True), c.main(HN(c.chap("bg") + ".", "Background & Scope of Work")),
            c.P(f"This report has been prepared for {c.v('applicant')} ({c.v('client')}) to evaluate the structural integrity of the {c.v('project_name')}. Structural analysis has been carried out for the newly developed trailer chassis and its internal load-carrying members. The trailer has been certified as a {ax} rated for {c.v('atm')} kg ATM."),
            c.P("<b>The scope of work undertaken by CSA Engineering includes:</b>"),
            c.P(f"•&nbsp;&nbsp;&nbsp;Performing Finite Element Analysis (FEA) on {ax} stress distribution and structural strength analysis.", "bul"),
@@ -638,7 +660,7 @@ CONF_FILL = {
 def sec_summary(c):
     s = c.s
     widths = [26, 109, 255, 78]
-    out = [PageMarker("summary", toc=True), c.main(HN("2.", "Summary of Compliance")),
+    out = [PageMarker("summary", toc=True), c.main(HN(c.chap("summary") + ".", "Summary of Compliance")),
            c.P("The following table evaluates the trailer specifications against the governing requirements of AS 4100-2020: Steel Structures, ADR 62/02 is categorized as follows:"),
            c.P("Full Compliant (Green): Requirement clearly stated in document.", "legend"),
            c.P("Partial Compliant (Yellow): Requirement not stated but likely met.", "legend"),
@@ -665,7 +687,7 @@ def sec_summary(c):
     return out + [t, PageBreak()]
 
 def sec_req(c):
-    out = [PageMarker("req", toc=True), c.main(HN("3.", "Requirements")),
+    out = [PageMarker("req", toc=True), c.main(HN(c.chap("req") + ".", "Requirements")),
            c.P("The following requirements apply for the trailer structural compliance as selected in the Summary of Compliance.")]
     standards = c.standards()
     if c.tpl:
@@ -681,9 +703,9 @@ def sec_req(c):
 
 def sec_geometry(c):
     s = c.s
-    out = [PageMarker("pre", toc=True), c.main(HN("4.", "Analysis Pre-processing:")),
+    out = [PageMarker("pre", toc=True), c.main(HN(c.chap("pre") + ".", "Analysis Pre-processing:")),
            c.P("The Trailer is analyzed using the finite element analysis technique. The software used for analysis is ANSYS Workbench which is used in the automotive industry for over a decade. 3D elements have been used in modelling as these are the most appropriate for static structural analysis."),
-           PageMarker("geo", toc=True), c.P("4.1 Geometry", "h16"),
+           PageMarker("geo", toc=True), c.P(c.chap("pre") + ".1 Geometry", "h16"),
            c.P(f"{c.v('client')} has provided the required 3D geometric data that was required for the structural analysis of the trailer. Shown following are the dimensions of the major structural members of the trailer which was used for the analysis."),
            c.P("Project-specific geometry note", "h2"), c.P(c.text("geo_note")), Spacer(1, 6)]
     out.append(c.tbl([[Paragraph(x, s["celb"]) for x in ["Overall length", "Overall width", "Coupling to suspension"]],
@@ -708,7 +730,7 @@ def sec_methodology(c):
              ("Meshing Strategy:", ["A fine mesh was applied to areas with high stress concentrations to improve accuracy.", "A balance between computational efficiency and precision was maintained."]),
              ("Boundary Conditions & Load Application:", ["The models were fixed at the necessary supports to replicate real-world constraints.", "Various load cases were applied to simulate different load conditions."]),
              ("Analysis Execution & Validation:", ["The simulation was run to determine stress distribution, deformations, and failure points.", "Results were validated by checking against engineering standards and previous empirical data."])]
-    out = [PageMarker("meth", toc=True), c.main("4.2 Methodology", "h16"),
+    out = [PageMarker("meth", toc=True), c.main(c.chap("pre") + ".2 Methodology", "h16"),
            c.P("The trailer assembly was analyzed using the Finite Element Analysis (FEA) technique. ANSYS Workbench was utilized to evaluate the structural response of the trailer under the loading conditions specified in ADR 62/02 Clause 14. Three-dimensional solid elements were used in the finite element model to accurately represent the geometry and load transfer characteristics of the structure.")]
     for i, (title, items) in enumerate(steps, 1):
         out.append(Paragraph(f"{i}.&nbsp;&nbsp;&nbsp;{escape(title)}", s["num"]))
@@ -730,13 +752,13 @@ def sec_methodology(c):
             ])
     else:
         mat.append([Paragraph(c.v(k), s["cellc"]) for k in ("material", "fu", "fy", "young", "nu", "rho")])
-    out += [PageMarker("mat", toc=True), Spacer(1, 10), c.P("4.3 Material", "h16"),
+    out += [PageMarker("mat", toc=True), Spacer(1, 10), c.P(c.chap("pre") + ".3 Material", "h16"),
             c.P("The material properties used in the analysis are assumed to be linear, elastic, isotropic, and homogeneous as per the requirements of the Australian Standard AS 4100-2020 for structural steel design."),
             _tagged(c.tbl(mat, [84, 77, 77, 77, 77, 76], pad=6), "materials", bool(material_rows) and not c.tpl)]
     return out + [PageBreak()]
 
 def sec_meshing(c):
-    return [PageMarker("mesh", toc=True), c.main("4.4 Meshing", "h16"),
+    return [PageMarker("mesh", toc=True), c.main(c.chap("pre") + ".4 Meshing", "h16"),
             c.P(f"The fine mesh was created with the number of nodes as {c.v('nodes')} and the number of elements as {c.v('elements')}. Shown below are some images of the finite element model that was used for the analysis."),
             c.P("Project-specific analysis pre-processing note", "h2"), c.P(c.text("preproc_note"))] \
         + c.slot("mesh", "Meshed model", 135) + [PageBreak()]
@@ -752,7 +774,7 @@ def sec_static(n):
         clause, title, fac, verb, conj, direction, extra = STATIC[n]
         atm = kg(c)
         force = c.num(fac * G * atm if atm else None, "{:,.0f}", f"{fac} x 9.81 x ATM")
-        out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (ADR 62/02- {clause}) - {title}", "h16"),
+        out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"{c.chap('ana')}.{d} ANALYSIS {d} (ADR 62/02- {clause}) - {title}", "h16"),
                c.P(f"Trailer boundary conditions and the force applied as shown in the below image. The trailer coupling was subjected to {verb} {force} N {conj} of ADR 62/02 i.e., {fac} x 9.81 x {c.v('atm')} kg, applied on the coupling holes in the {direction} direction{extra}. All hanger holes faces are fixed in all DOF.")]
         out += c.slot(f"a{n}_load", "Load & constraints applied on the trailer", 100) + [PageBreak()]
         out += c.slot(f"a{n}_disp", f"Displacement Plot for Analysis {d}", 99) + [deform_text(c, n), PageBreak()]
@@ -768,7 +790,7 @@ def sec_a4(c):
     D, Fc, Cs, Tv = c.num(dc, "{:.3f}", "D-value"), c.num(force, "{:,.1f}", "force"), c.num(C, "{:g}", "ATM/1000"), c.v("tow_mass")
     Cp = c.num(C, "{:g}", "C")
     modes, f1, f2 = c.v("a4_nmodes"), c.v("a4_f1"), c.v("a4_f2")
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test", "h16"),
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"{c.chap('ana')}.{d} ANALYSIS {d} (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test", "h16"),
            c.P(f"Trailer boundary conditions and applied force are illustrated in the images below. The D-value for the trailer is {D} kN. The horizontal force applied is 0.6 x Coupling D-value = 0.6 x {D} x 10<super>3</super> = {Fc} N, in accordance with clause 14.2.2.1 of ADR 62/02."),
            c.P("D-value for this trailer is calculated as shown:"),
            Paragraph("D<sub>C</sub> = g . (T x C)/(T + C) (from AS2213.4:2008- 5.1)", ParagraphStyle("ctr", parent=c.s["body"], alignment=TA_CENTER)),
@@ -801,7 +823,7 @@ def sec_a4(c):
 def sec_a5(c):
     d = active_analysis_number(c, 5)
     a = kg(c); v1 = G * a if a else None
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (AS 4100-2020) - Structural strength of the trailer", "h16"),
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"{c.chap('ana')}.{d} ANALYSIS {d} (AS 4100-2020) - Structural strength of the trailer", "h16"),
            c.P(f"For {c.v('atm')} kg ATM was used for this load case in the chassis. The structural members of the trailer are analyzed with 1G vertical load & 1G Horizontal load applied simultaneously to check the structural integrity of the trailer as per AS 4100-2020."),
            c.P(f"As shown below following is the distributed loading applied to the trailer and the restraints. This loading is the worst-case scenario in practical application. 1G vertical load = {c.num(v1, '{:,.0f}', 'load')} N; total forward & downward force (resultant of 1G vertical and 1G horizontal) = {c.num(v1 * 2 ** .5 if v1 else None, '{:,.0f}', 'load')} N; braking force (0.8 x 9.81 x ATM) = {c.num(0.8 * v1 if v1 else None, '{:,.0f}', 'load')} N.")]
     out += c.slot("a5_load", "Force acting on Chassis top surface & Spring Hangers", 99) + [PageBreak()]
@@ -816,7 +838,7 @@ def sec_a6(c):
     F_ = G * a if a else None
     per = F_ / nb if F_ and nb else None
     br = per / (t * dd) if per and t and dd else None
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points", "h16"),
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"{c.chap('ana')}.{d} ANALYSIS {d} (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points", "h16"),
            c.P("The chain will be fitted on either side of the center line of the drawbar, which satisfies ADR62/02 - 14.4.1.")]
     if c.raw("sc_weld") == "Yes":
         leg, L, fuw = c.n("sc_leg"), c.n("sc_wlen"), c.n("sc_fuw")
@@ -846,7 +868,7 @@ def sec_a7(c):
     if br is not None and fu:
         if br < fu: v = f"The ultimate tensile stress for the material {c.v('material')} is {c.v('fu')} MPa. Thus, the safety factor obtained is {fu / br:.2f}."
         else: v = RED("The bearing stress exceeds the material ultimate tensile strength - engineer review required."); c.warn.append("Analysis 7: bearing stress >= ultimate tensile strength")
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} - Coupling", "h16"),
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"{c.chap('ana')}.{d} ANALYSIS {d} - Coupling", "h16"),
            c.P(f"The pulling force at 1.5G (1.5 x 9.81 x ‘ATM’ kg) is {c.num(F_, '{:,.1f}', 'force')} N. As there are {c.v('cp_n')} bolts, this force per bolt is {c.num(F_, '{:,.1f}', 'force')} / {c.v('cp_n')} = {c.num(per, '{:,.1f}', 'force')} N. The thickness of the coupling plate is {c.v('cp_t')} mm and the bolt size is {c.v('cp_bolt')}."),
            c.P(f"The compressive stress induced per bolt = {c.num(per, '{:,.1f}', 'force')} N / (coupling plate thickness x hole clearance) = {c.num(per, '{:,.1f}', 'force')} / ({c.v('cp_t')} x {c.v('cp_d')}) = {c.num(br, '{:.2f}', 'stress')} MPa"),
            c.P(v or c.ph("verdict")), c.P(f"<b>Project-specific coupling analysis note: </b>{c.text('cp_note')}")]
@@ -883,7 +905,7 @@ def sec_a7(c):
 def sec_concl(c):
     a = c.v("atm")
     stds = _join(_std_codes(c)) if _std_codes(c) else "ADR 62/02 and AS 4100:2020"
-    return [PageMarker("concl", toc=True), c.main(HN("6.", "CONCLUSION")),
+    return [PageMarker("concl", toc=True), c.main(HN(c.chap("concl") + ".", "CONCLUSION")),
             c.P(f"The structural assessment of the {a} kg ATM trailer was carried out in accordance with the requirements of {escape(stds)}."),
             c.P("<b>This assessment assumes that the trailer is in a new condition with no material degradation, manufacturing defects, or damage.</b> Exposure to environmental and service-related effects, such as corrosion, wear, or mechanical damage, may significantly reduce the structural capacity of the trailer and its ability to safely support the rated ATM."),
             c.P(f"The assessment included static and dynamic load cases in accordance with {escape(_join(_std_codes(c)[:1]) if _std_codes(c) else 'ADR 62/02')} to evaluate the structural response of the trailer, including stress distribution, fatigue performance, and the effects of braking. The applied loading and boundary conditions were selected to represent the actual loading conditions of the trailer, including load transfer through the coupling connection and suspension mounting locations."),
@@ -894,7 +916,7 @@ def sec_concl(c):
             PageBreak()]
 
 def sec_refs(c):
-    return [PageMarker("ref", toc=True), c.main(HN("7.", "Reference")),
+    return [PageMarker("ref", toc=True), c.main(HN(c.chap("ref") + ".", "Reference")),
             c.P("1. Vehicle Standard – Australian Design Rules 62/02 – Mechanical Connections Between Vehicles – 2007.", "p1"),
             c.P("2. AS 4100-2020: Steel Structures.", "p1"),
             c.P("3. Material properties:", "tight"), c.P(c.text("material_url"))]
@@ -908,7 +930,7 @@ BUILD = dict(cert=sec_cert, index=sec_index, summary=sec_summary, background=sec
 def _subsection_story(c, section_id, n):
     out = []
     for j, sub in enumerate(_subsections(c, section_id), start=1):
-        out += [PageBreak(), PageMarker(f"sub{n}.{j}", toc=True), c.P(f"5.{n}.{j} {escape(sub['title'])}", "h2")]
+        out += [PageBreak(), PageMarker(f"sub{n}.{j}", toc=True), c.P(f"{c.chap('ana')}.{n}.{j} {escape(sub['title'])}", "h2")]
         if sub["body"]:
             out.extend(_body_flowables(c, sub["body"]))
     return out
@@ -918,7 +940,7 @@ def _build_compliance_analysis(c, section):
     calc = section.get("calculation_template") or ""
     if calc in CALC:
         return BUILD[calc](c)
-    out = [PageMarker(f"ana{n}", toc=True), c.main(c.dyn_heading or f"5.{n} ANALYSIS {n}", "h16")]
+    out = [PageMarker(f"ana{n}", toc=True), c.main(c.dyn_heading or f"{c.chap('ana')}.{n} ANALYSIS {n}", "h16")]
     standard, requirement = section.get("compliance_standard") or "", section.get("compliance_requirement") or ""
     if standard:
         out.append(c.P(f"<b>Standard:</b> {escape(standard)}"))
@@ -1070,11 +1092,12 @@ def _para_overrides(c, sid, flowables, seen=None, done=None):
     done = set() if done is None else done  # inserted ids already placed (guards against ins__ cycles)
 
     def uid(prefix, sig):
+        sig = re.sub(r"^(<b>)?\d+(\.\d+)*\.?(</b>)?\s+", "", sig)  # chapter/analysis numbers change when reordered
         h = hashlib.md5(sig.encode()).hexdigest()[:8]
         seen[prefix + h] = seen.get(prefix + h, 0) + 1
         return f"{sid}__{prefix}{h}" + (f"_{seen[prefix + h]}" if seen[prefix + h] > 1 else "")
 
-    def finish(pid, f):
+    def restyle(pid, f):
         text = c.d.get("para__" + pid)
         if isinstance(text, str) and text.strip():
             # {field} tokens stay live: they are filled from the report data like the default wording
@@ -1090,6 +1113,10 @@ def _para_overrides(c, sid, flowables, seen=None, done=None):
             g = Paragraph(f.text, f.style.clone(f"{f.style.name}_{pid}", alignment=_align(align)), bulletText=f.bulletText)
             f = _keep_marks(f, g)
         f.rg_pid = pid
+        return f
+
+    def finish(pid, f):
+        f = restyle(pid, f)
         res = [_moved(c, pid, f)]
         for item in str(c.d.get("ins__" + pid) or "").split(","):
             kind, _, iid = item.strip().partition(":")
@@ -1113,6 +1140,11 @@ def _para_overrides(c, sid, flowables, seen=None, done=None):
             first = " ".join(getattr(x, "text", str(x or "")) for x in (f._cellvalues[0] if f._cellvalues else []))
             bid = uid("t", re.sub("\ue006[^\ue007]*\ue007|\ue000[^\ue002]*\ue002", "", first))
             f.rg_bid = bid
+            # header cells, and every cell of fixed tables, edit like paragraphs (para__<table id>__<row>_<col>);
+            # rows of data tables (compliance, materials) and the index come from the report data instead
+            fixed = not getattr(f, "rg_removable", False) and getattr(f, "rg_kind", None) != "index"
+            f._cellvalues = [[restyle(f"{bid}__{r}_{k}", x) if isinstance(x, Paragraph) and (r == 0 or fixed) else x
+                              for k, x in enumerate(row)] for r, row in enumerate(f._cellvalues)]
             f = _moved(c, bid, f)
         out.append(f)
     return out
@@ -1127,10 +1159,10 @@ def _story(c, ids, template):
         out = []
         for k, a in enumerate(dyn):
             did, n = a["id"], a["analysis_number"]
-            c.active, c.dyn_heading = did, escape(a["title"])
+            c.active, c.dyn_heading = did, re.sub(r"^5\.", c.chap("ana") + ".", escape(a["title"]))  # titles are stored as 5.n
             head = [PageMarker(did)]
             if k == 0:
-                head += [PageMarker("ana", toc=True), c.P(HN("5.", "Analysis & Results"), "h1")]
+                head += [PageMarker("ana", toc=True), c.P(HN(c.chap("ana") + ".", "Analysis & Results"), "h1")]
             custom = c.raw("body__" + did)
             if custom:
                 body = [PageMarker(f"ana{n}", toc=True), c.main(c.dyn_heading, "h16")] + _body_flowables(c, custom)
@@ -1150,8 +1182,12 @@ def _story(c, ids, template):
             out += _para_overrides(c, did, sec)
         return out
 
+    by_id = {s["id"]: s for s in SECTIONS}
+    chaptered = {x for _, sids in CHAPTERS for x in sids} | analysis_ids
+    order = ["cert", "index"] + [x for k in c.chapters() for x in dict(CHAPTERS)[k]] + [s["id"] for s in SECTIONS if s["id"] not in chaptered | {"cert", "index"}]
+    order = [y for x in order for y in ([s["id"] for s in SECTIONS if s["id"] in analysis_ids] if x == "*" else [x])]
     inserted = False
-    for s in SECTIONS:
+    for s in (by_id[x] for x in order if x in by_id):
         if s["id"] in analysis_ids and not template:
             if not inserted:
                 story += analysis_story(); inserted = True
@@ -1233,7 +1269,8 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
         return (v, True) if v else (f"[ {label} ]", False)
     qr = None if "qr" in c.removed else (images.get("qr") or make_qr_png("https://csaengineering.com.au/verify", 22))
     meta = {"footer": [part("rae_no", "RAE No."), part("applicant", "Applicant"), part("project_name", "Project name"), ("Certification Report", True)],
-            "cover": cover, "qr": qr, "title": str(c.raw("cover_title") or "").strip().upper()[:60]}
+            "cover": cover, "qr": qr, "title": str(c.raw("cover_title") or "").strip().upper()[:60],
+            "title_align": str(c.raw("cover_title_align") or "right")}
     canvas = functools.partial(NumCanvas, meta=meta, section_pages=section_pages, toc_pages=toc_pages)
     doc.build(story, canvasmaker=canvas)
     return buf.getvalue(), c.warn, section_pages, toc_pages
