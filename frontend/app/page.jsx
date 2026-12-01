@@ -2409,9 +2409,19 @@ export default function ReportGenix() {
     };
   }, []);
 
+  // Project name filled by the last RAE lookup: cleared again when the RAE No is removed or stops matching,
+  // but a name the user typed themselves is never touched.
+  const raeFilledName = useRef("");
+  const clearRaeFilled = useCallback(() => {
+    const filled = raeFilledName.current;
+    raeFilledName.current = "";
+    if (filled) setData((current) => (current.project_name === filled ? { ...current, project_name: "" } : current));
+  }, []);
+
   const lookupRae = useCallback(async (raeId) => {
-    if (!raeId || !/^\d+$/.test(raeId.trim())) {
+    if (!raeId || !/^\d+$/.test(String(raeId).trim())) {
       setRaeLookup({ status: "idle", message: "", matchType: null });
+      clearRaeFilled();
       return;
     }
     const id = raeId.trim();
@@ -2420,16 +2430,19 @@ export default function ReportGenix() {
       const response = await request(`/api/project-by-rae/${encodeURIComponent(id)}`);
       const result = await response.json();
       if (result.project_name) {
+        raeFilledName.current = result.project_name;
         setData((current) => ({ ...current, project_name: result.project_name }));
         const label = result.subproject_name ? `${result.project_name} — ${result.subproject_name}` : result.project_name;
         setRaeLookup({ status: "ok", message: `Found: ${label} (${result.match_type || "exact"} match)`, matchType: result.match_type || "exact" });
       } else {
         setRaeLookup({ status: "error", message: "No project found for this RAE ID.", matchType: null });
+        clearRaeFilled();
       }
     } catch (error) {
       setRaeLookup({ status: "error", message: error.message || "Lookup failed.", matchType: null });
+      if (error.status === 404) clearRaeFilled();
     }
-  }, [request]);
+  }, [request, clearRaeFilled]);
 
   useEffect(() => {
     if (user && csrf) {
@@ -2445,7 +2458,7 @@ export default function ReportGenix() {
     if (raeTimer.current) window.clearTimeout(raeTimer.current);
     raeTimer.current = window.setTimeout(() => {
       lookupRae(data.rae_no);
-    }, 500);
+    }, 300);
     return () => {
       if (raeTimer.current) window.clearTimeout(raeTimer.current);
     };
