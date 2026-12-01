@@ -18,8 +18,10 @@ const FONT_CSS =
   [["Regular", 400, "normal"], ["Bold", 700, "normal"], ["Italic", 400, "italic"], ["BoldItalic", 700, "italic"]]
     .map(([f, w, s]) => `@font-face{font-family:Carlito;src:url(${ASSET}Carlito-${f}.ttf) format("truetype");font-weight:${w};font-style:${s};font-display:block}`)
     .join("") + ".rg-live sup,.rg-live sub{font-size:70%;line-height:0}" +
-  ".rg-edit [data-f]{cursor:text;border-radius:2px}.rg-edit [data-f]:hover{background:#4F81BD1f;outline:1px dashed #4F81BD}" +
-  ".rg-edit [data-f]:focus{background:#fff8c5;outline:1.5px solid #4F81BD}";
+  // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
+  ".rg-edit [data-f]{cursor:text;border-radius:2px;background:#e8f0fa;box-shadow:inset 0 -1.5px 0 #4F81BD;-webkit-box-decoration-break:clone;box-decoration-break:clone}" +
+  ".rg-edit [data-f]:hover{background:#d4e3f5}" +
+  ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}";
 const FOOTER = [["rae_no", "RAE No."], ["applicant", "Applicant"], ["project_name", "Project name"]];
 const pt = (v) => `${v}pt`;
 
