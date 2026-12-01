@@ -1,6 +1,6 @@
 """CSA trailer certification report engine - reproduces the v2 template layout (US Letter)."""
 import io, os, re, json, functools, hashlib
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
 import qrcode
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import mm
@@ -268,6 +268,9 @@ class CellField(Flowable):
         self.canv.acroForm.textfield(name=self.name, value="", x=self.canv.absolutePosition(0, 0)[0], y=self.canv.absolutePosition(0, 0)[1], width=self.w, height=6 * mm, fontName="Helvetica", fontSize=8.5,
             textColor=colors.black, fillColor=colors.white, borderColor=colors.HexColor("#9AA5B5"), borderWidth=0.6, forceBorder=True)
 
+COVER_TITLE, COVER_TITLE_W = "CERTIFICATE OF CONFORMITY", 390  # pt available right of the logo
+
+
 class PageMarker(Flowable):
     """Records the page a section (toc=False) or an index entry (toc=True) starts on."""
     def __init__(self, key, toc=False):
@@ -310,17 +313,18 @@ class NumCanvas(rl_canvas.Canvas):
         self.setFillColor(color); self.setFont(font, size)
         self.drawString(x, H - top - (size * 0.92 if dy is None else dy), text)
 
-    def _draw_cover(self):
+    def _draw_cover(self):  # cover title: data["cover_title"], see COVER_TITLE
         c = self
         if os.path.isfile(LOGO):
             c.drawImage(LOGO, 76, H - 100, 106, 58, mask="auto", preserveAspectRatio=True, anchor="w")
         c.setFillColor(colors.black)
-        title = "CERTIFICATE OF CONFORMITY"
+        title = self.meta.get("title") or COVER_TITLE
         right_margin = 32
         title_width = sum(c.stringWidth(ch, COVER_TITLE_FONT, 36 if i == 0 else 22) for i, ch in enumerate(title))
-        x, base = W - right_margin - title_width, H - 82
+        k = min(1, COVER_TITLE_W / title_width)  # a longer edited title shrinks to fit beside the logo
+        x, base = W - right_margin - title_width * k, H - 82
         for i, ch in enumerate(title):
-            size = 36 if i == 0 else 22
+            size = (36 if i == 0 else 22) * k
             c.setFont(COVER_TITLE_FONT, size)
             c.drawString(x, base, ch)
             x += c.stringWidth(ch, COVER_TITLE_FONT, size)
@@ -586,8 +590,16 @@ def sec_cert(c):
 def sec_index(c):
     s, t = c.s, c.toc
     rows = [[Paragraph(x, s["celb"]) for x in ["Sr. No.", "Section", "Page No."]]]
+    keys = [None]  # per row: the toc key, so the live index can offer reordering (analyses)
+    heads = getattr(c, "ins_heads", {})  # inserted headings, keyed by the index entry they follow
+    def extra(key):
+        for iid, kind, title in heads.get(key, []):
+            st = ParagraphStyle(f"cell_{kind}", parent=s["cell"], leftIndent={"h1": 0, "h2": 10, "h3": 20}[kind])
+            rows.append([Paragraph("", s["cellc"]), Paragraph(escape(title), st), Paragraph(str(t.get(iid, "")), s["cellc"])]); keys.append(iid)
     def add(no, title, key):
-        rows.append([Paragraph(no, s["cellc"]), Paragraph(escape(title), s["cell"]), Paragraph(str(t.get(key, "")), s["cellc"])])
+        rows.append([Paragraph(no, s["cellc"]), Paragraph(escape(title), s["cell"]), Paragraph(str(t.get(key, "")), s["cellc"])]); keys.append(key)
+        extra(key)
+    extra(None)
     add("1.", "Background & Scope of Work", "bg"); add("2.", "Summary of Compliance", "summary"); add("3.", "Requirements", "req")
     add("4.", "Analysis pre-processing", "pre"); add("4.1", "Geometry", "geo"); add("4.2", "Methodology", "meth")
     add("4.3", "Material", "mat"); add("4.4", "Meshing", "mesh"); add("5.", "Analysis & Results", "ana")
@@ -596,7 +608,9 @@ def sec_index(c):
         for j, sub in enumerate(_subsections(c, a["id"]), 1):
             add(f"5.{i}.{j}", sub["title"], f"sub{i}.{j}")
     add("6.", "Conclusion", "concl"); add("7.", "References", "ref")
-    return [c.main("Index:"), c.tbl(rows, [50, 330, 88], pad=4.4), PageBreak()]
+    table = c.tbl(rows, [50, 330, 88], pad=4.4)
+    table.rg_kind, table.rg_keys = "index", keys
+    return [c.main("Index:"), table, PageBreak()]
 
 def sec_background(c):
     ax = f"{c.v('axle_type')} Trailer"
@@ -1083,7 +1097,7 @@ def _para_overrides(c, sid, flowables, seen=None, done=None):
                 done.add(iid)
                 g = Paragraph(INS_TEXT[kind], c.s[INS_STYLES[kind]])
                 g.rg_ins = kind
-                res += finish(iid, g)
+                res += ([PageMarker(iid, toc=True)] if kind != "p" else []) + finish(iid, g)
         return res
 
     for f in flowables:
@@ -1153,10 +1167,37 @@ def _story(c, ids, template):
             sec.append(PageBreak())
         else:
             sec = [PageMarker(s["id"])] + BUILD[s["id"]](c)
+        if s["id"] == "index":
+            index_at = (len(story), s)
         story += _para_overrides(c, s["id"], _add_tail(sec, c.extra_slots(s["id"])))
+        if s["id"] == "index":
+            index_at += (len(story),)
     if dyn and not inserted:
         story += analysis_story()
+    c.ins_heads = _ins_heads(story)
+    if c.ins_heads and "index_at" in locals() and len(index_at) == 3:  # second pass: index lists the inserted headings
+        a, s, b = index_at
+        c.active, c.dyn_heading = "index", ""
+        story[a:b] = _para_overrides(c, "index", _add_tail([PageMarker("index")] + BUILD["index"](c), c.extra_slots("index")))
     return _squash(story) or [Spacer(1, 1)]
+
+
+def _ins_heads(story):
+    """Inserted headings in document order, keyed by the index entry (toc marker) they follow."""
+    out, last = {}, None
+    def walk(fs):
+        nonlocal last
+        for f in fs:
+            f = f.f if isinstance(f, Moved) else f
+            if isinstance(f, KeepTogether):
+                walk(f._content)
+            elif isinstance(f, PageMarker) and f.toc and not str(f.key).startswith("ins_"):
+                last = f.key
+            elif isinstance(f, Paragraph) and getattr(f, "rg_ins", "") in ("h1", "h2", "h3"):
+                title = unescape(re.sub(r"<[^>]+>", "", _MARKS.sub("", f.text))).strip()
+                out.setdefault(last, []).append((f.rg_pid, f.rg_ins, title))
+    walk(story)
+    return out
 
 
 _MARKS = re.compile("\ue000[^\ue003]*\ue003[^\ue001]*\ue001|[\ue002\ue006\ue007]")
@@ -1192,7 +1233,7 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
         return (v, True) if v else (f"[ {label} ]", False)
     qr = None if "qr" in c.removed else (images.get("qr") or make_qr_png("https://csaengineering.com.au/verify", 22))
     meta = {"footer": [part("rae_no", "RAE No."), part("applicant", "Applicant"), part("project_name", "Project name"), ("Certification Report", True)],
-            "cover": cover, "qr": qr}
+            "cover": cover, "qr": qr, "title": str(c.raw("cover_title") or "").strip().upper()[:60]}
     canvas = functools.partial(NumCanvas, meta=meta, section_pages=section_pages, toc_pages=toc_pages)
     doc.build(story, canvasmaker=canvas)
     return buf.getvalue(), c.warn, section_pages, toc_pages
@@ -1265,7 +1306,7 @@ def _html_block(f):
         cell = lambda x: _html_block(x) if isinstance(x, Paragraph) else dict(t="p", html=escape(str(x or "")) if isinstance(x, str) else "", st=None)
         return dict(t="table", rows=[[cell(x) for x in row] for row in f._cellvalues], widths=list(f._argW),
                     pad=getattr(f, "rg_pad", 3), grid=hasattr(f, "rg_pad"), fills=fills,
-                    kind=getattr(f, "rg_kind", None), removable=getattr(f, "rg_removable", False), bid=getattr(f, "rg_bid", None))
+                    kind=getattr(f, "rg_kind", None), removable=getattr(f, "rg_removable", False), bid=getattr(f, "rg_bid", None), keys=getattr(f, "rg_keys", None))
     if isinstance(f, KeepTogether):
         return dict(t="keep", items=[b for b in map(_html_block, f._content) if b])
     if isinstance(f, Slot):

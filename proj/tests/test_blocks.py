@@ -35,6 +35,17 @@ class Blocks(unittest.TestCase):
         self.assertEqual(hits[0]["ins"], "h3")
         self.assertIn("Extra check", hits[0]["html"])
 
+    def test_inserted_heading_listed_in_index_with_page(self):
+        bg = next(b["pid"] for b in flat(engine.build_html({})) if b.get("pid", "").startswith("background__"))
+        d = {"ins__" + bg: "h2:ins_wxyz", "para__ins_wxyz": "Wheel check", "cover_title": "Certificate of Compliance"}
+        index = next(b for b in flat(engine.build_html(d)) if b.get("kind") == "index")
+        self.assertIn("ins_wxyz", index["keys"])
+        import pymupdf
+        pdf, _, _ = engine.build(d)
+        doc = pymupdf.open(stream=pdf, filetype="pdf")
+        self.assertIn("ERTIFICATE OF COMPLIANCE", doc[0].get_text())
+        self.assertRegex(doc[1].get_text(), r"Wheel check\s*\n\s*\d+")  # index row with its page number
+
     def test_inline_markup_is_whitelisted(self):
         self.assertEqual(engine._inline_markup('a <b>b</b> <font color="#B00020" onload="x">c</font> <script>'),
                          'a <b>b</b> <font color="#B00020">c</font> &lt;script&gt;')

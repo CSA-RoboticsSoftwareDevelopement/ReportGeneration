@@ -35,9 +35,28 @@ const FONT_CSS =
   ".rg-tools{position:absolute;display:flex;gap:3pt;opacity:0;transition:opacity .15s;z-index:4}" +
   ".rg-head:hover .rg-tools,.rg-imgwrap:hover .rg-tools,.rg-tools:focus-within{opacity:1}" +
   ".rg-edit [data-pid][contenteditable]:focus{outline:1.5px solid #4F81BD;outline-offset:2px;background:#fffbe0}" +
+  ".rg-cover::first-letter{font-size:36pt}" +
   ".rg-mv{position:relative}.rg-handle{position:absolute;left:-17pt;top:0;width:12pt;height:14pt;border:0;border-radius:2pt;background:#e8f0fa;color:#4F81BD;font:9pt/14pt Helvetica,Arial,sans-serif;cursor:grab;opacity:0;padding:0;z-index:4}" +
   ".rg-mv:hover>.rg-handle,.rg-handle:focus-visible{opacity:1}" +
   ".rg-edit [data-f]:focus:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic}";
+/* Cover title: an editable field (cover_title). Typed in any case, shown in capitals; a long title shrinks to fit
+   beside the logo like engine COVER_TITLE_W. */
+function CoverTitle() {
+  const ref = useRef(null), [k, setK] = useState(1);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setK(Math.min(1, (390 * PX) / Math.max(el.offsetWidth, 1))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <span style={{ display: "inline-block", transform: `scale(${k})`, transformOrigin: "right bottom" }}>
+      <span ref={ref} className="rg-cover" data-f="cover_title" data-l="Cover title" data-d="CERTIFICATE OF CONFORMITY" style={{ display: "inline-block", fontSize: pt(22), textTransform: "uppercase" }}>CERTIFICATE OF CONFORMITY</span>
+    </span>
+  );
+}
+
 const FOOTER = [["rae_no", "RAE No."], ["applicant", "Applicant"], ["project_name", "Project name"]];
 const pt = (v) => `${v}pt`;
 // Page views: zoom from the visible area (w, h in px). "spread" lays pages out two across.
@@ -103,12 +122,21 @@ function Tbl({ b }) {
       <colgroup>{b.widths.map((w, i) => <col key={i} style={{ width: `${(100 * w) / b.widths.reduce((a, x) => a + x, 0)}%` }} />)}</colgroup>
       <tbody>
         {b.rows.map((row, r) => (
-          <tr key={r} className={live && b.removable && r > 0 ? "rg-row" : undefined}>
+          <tr key={r} className={live && (b.removable || b.kind === "index") && r > 0 ? "rg-row" : undefined}>
             {row.map((cell, c) => {
               const last = c === row.length - 1;
               return (
                 <td key={c} style={{ border: b.grid ? `0.6pt solid ${NAVY}` : "none", padding: `${pt(b.pad)} 6pt`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
                   <Para b={cell} />
+                  {live && b.kind === "index" && last && /^ana\d+$/.test(b.keys?.[r] || "") && (() => {
+                    const n = Number(b.keys[r].slice(3)), count = b.keys.filter((k) => /^ana\d+$/.test(k || "")).length;
+                    return (
+                      <span className="rg-row-x" style={{ display: "flex", gap: "2pt", width: "auto", background: "transparent", boxShadow: "none" }}>
+                        {n > 1 && <button type="button" className="rg-ico rg-ico-add" title="Move this analysis up (its pages move too)" aria-label={`Move analysis ${n} up`} onClick={() => ctx.table("move", "compliance", n - 1, -1)}>▲</button>}
+                        {n < count && <button type="button" className="rg-ico rg-ico-add" title="Move this analysis down (its pages move too)" aria-label={`Move analysis ${n} down`} onClick={() => ctx.table("move", "compliance", n - 1, 1)}>▼</button>}
+                      </span>
+                    );
+                  })()}
                   {live && b.removable && r > 0 && last && (
                     <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${r}`}
                       onClick={() => ctx.table("remove", b.kind, r - 1)}>✕</button>
@@ -120,7 +148,7 @@ function Tbl({ b }) {
         ))}
       </tbody>
     </table>
-    {live && (
+    {live && b.kind !== "index" && (
       <button type="button" className="rg-tbl-add" title={`Add ${noun}`} aria-label={`Add ${noun}`}
         onClick={(e) => ctx.table("add", b.kind, -1, e.clientX, e.clientY)}>+</button>
     )}
@@ -356,6 +384,7 @@ function patch(root, data, toc, editable, only = null) {
     const key = el.dataset.f;
     if (el === document.activeElement || !(key in data)) return; // don't fight the caret; else engine used the default
     let v = String(data[key] ?? "").trim();
+    if (!v && el.dataset.d) v = el.dataset.d; // field with a built-in default (cover title): the engine prints it too
     if ((key === "date" || key === "rev_date") && /^\d{4}-\d{2}-\d{2}$/.test(v)) v = `${v.slice(8)}-${v.slice(5, 7)}-${v.slice(0, 4)}`;
     if (el.dataset.v === v) return; // unchanged: leave the DOM alone
     el.dataset.v = v;
@@ -415,7 +444,7 @@ function Chrome({ n, total, cover, data, qr }) {
           <img src={`${ASSET}watermark.png`} alt="" style={abs({ left: pt(125), top: pt(206), width: pt(414), height: pt(334), objectFit: "contain", opacity: 0.26 })} />
           <img src={`${ASSET}logo.png`} alt="CSA Engineering" style={abs({ left: pt(76), top: pt(42), width: pt(106), height: pt(58), objectFit: "contain", objectPosition: "left center" })} />
           <div style={abs({ right: pt(32), bottom: pt(PAGE_H - 82 - 7.5), fontFamily: "Verdana, sans-serif", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" })}>
-            <span style={{ fontSize: pt(36) }}>C</span><span style={{ fontSize: pt(22) }}>ERTIFICATE OF CONFORMITY</span>
+            <CoverTitle />
           </div>
           <div style={abs({ left: pt(90), top: pt(636), ...carl(10.6, 12.75) })}>
             {["Composite Structures Australia Pty Ltd", "www.csaengineering.com.au", "info@csaengineering.com.au", "8/8 Christensen Road, Stapylton Qld 4207.", "P: +61 452 292 355"].map((t) => <div key={t}>{t}</div>)}
@@ -444,7 +473,7 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {} }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, onTableMove = null, fieldTypes = {} }) {
   const editable = Boolean(onFieldChange);
   const pendingRef = useRef(null), scrolledRef = useRef("");
   const toolbarRef = useRef(null);
@@ -803,7 +832,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const imgCtx = useMemo(() => editable ? {
     editable: true, selected: selImg, drag, setDrag, select: setSelImg, zoom: () => zoomRef.current,
     commit: (k, v) => onFieldChange(k, v),
-    table: (act, kind, index, x, y, section) => (act === "add" ? setMenu({ x, y, ctx: { only: kind, section } }) : onTableRemove?.(kind, index)),
+    table: (act, kind, index, x, y, section) => (act === "add" ? setMenu({ x, y, ctx: { only: kind, section } })
+      : act === "move" ? onTableMove?.(kind, index, x) : onTableRemove?.(kind, index)),
     sectionOf: (id) => {
       const el = viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`)?.closest("[data-page]");
       return el ? pageSection[Number(el.dataset.page)] || "" : "";
@@ -820,7 +850,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       if (act !== "edit") setSelImg(null);
       onImageAction?.(act, id, el ? pageSection[Number(el.dataset.page)] || "" : "");
     },
-  } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, pageSection]);
+  } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, onTableMove, pageSection]);
 
   const removed = payload?.removed_images || [];
   const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png`;

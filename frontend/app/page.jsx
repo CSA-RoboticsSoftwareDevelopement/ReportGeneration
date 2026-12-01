@@ -3590,6 +3590,30 @@ export default function ReportGenix() {
     }));
   };
 
+  // Index ▲/▼: swap analysis `index` with its neighbour. Analyses follow the compliance rows, so their
+  // pages and 5.x numbers follow. Picks in one row swap inside it; otherwise the two rows swap.
+  const moveTableRow = (kind, index, dir) => {
+    if (kind !== "compliance") return;
+    const refs = standards.flatMap((row) => (row.picked?.length
+      ? row.picked.map((picked) => ({ rowId: row.id, pickedId: picked.id }))
+      : row.standard || row.requirement ? [{ rowId: row.id }] : []));
+    const a = refs[index], b = refs[index + dir];
+    if (!a || !b) return;
+    setStandards((current) => {
+      if (a.rowId === b.rowId) {
+        return current.map((row) => {
+          if (row.id !== a.rowId) return row;
+          const picked = [...row.picked], i = picked.findIndex((p) => p.id === a.pickedId), j = picked.findIndex((p) => p.id === b.pickedId);
+          [picked[i], picked[j]] = [picked[j], picked[i]];
+          return { ...row, picked };
+        });
+      }
+      const next = [...current], i = next.findIndex((row) => row.id === a.rowId), j = next.findIndex((row) => row.id === b.rowId);
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  };
+
   // Right-click menu on the template: everything that isn't typing a value.
   const imageAddItems = (sectionId) => {
     const sec = reportSections.find((item) => item.id === sectionId);
@@ -3807,6 +3831,7 @@ export default function ReportGenix() {
                   contextMenu={templateMenu}
                   onImageAction={templateImageAction}
                   onTableRemove={removeTableRow}
+                  onTableMove={moveTableRow}
                   fieldTypes={fieldTypes}
                   onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}
                   actions={<>
