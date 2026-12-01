@@ -623,7 +623,7 @@ def sec_index(c):
         for iid, kind, title in heads.get(key, []):
             st = ParagraphStyle(f"cell_{kind}", parent=s["cell"], leftIndent={"h1": 0, "h2": 10, "h3": 20}[kind])
             rows.append([Paragraph("", s["cellc"]), Paragraph(escape(title), st), Paragraph(str(t.get(iid, "")), s["cellc"])]); keys.append(iid)
-    gone = c.hidden()
+    gone, anapos = c.hidden(), {}  # anapos: index key -> compliance row, for the reorder arrows
     def add(no, title, key):
         if "toc:" + key in gone:  # heading's page deleted: drop the entry (headings added after it stay listed)
             extra(key)
@@ -642,12 +642,17 @@ def sec_index(c):
                 add(f"{k}.{j}", title, sub)
         else:
             add(f"{k}.", "Analysis & Results", "ana")
-            for i, a in enumerate(_analysis_sections_for_report(c), 1):
+            for a in _analysis_sections_for_report(c):
+                i = a["analysis_number"]
+                if "toc:@" + a["id"] in gone:
+                    continue
+                anapos[f"ana{i}"] = a["pos"]
                 add(f"{k}.{i}", re.sub(r"^\d+\.\d+\s+", "", a["title"]), f"ana{i}")
                 for j, sub in enumerate(_subsections(c, a["id"]), 1):
-                    add(f"{k}.{i}.{j}", sub["title"], f"sub{i}.{j}")
+                    if f"toc:@{a['id']}.{j}" not in gone:
+                        add(f"{k}.{i}.{j}", sub["title"], f"sub{i}.{j}")
     table = c.tbl(rows, [50, 330, 88], pad=4.4)
-    table.rg_kind, table.rg_keys = "index", keys
+    table.rg_kind, table.rg_keys, table.rg_anapos = "index", keys, anapos
     return [c.main("Index:"), table, PageBreak()]
 
 def sec_background(c):
@@ -1111,6 +1116,7 @@ def _para_overrides(c, sid, flowables, seen=None, done=None, defer=None):
 
     def uid(prefix, sig):
         sig = re.sub(r"^(<b>)?\d+(\.\d+)*\.?(</b>)?\s+", "", sig)  # chapter/analysis numbers change when reordered
+        sig = re.sub(r"^ANALYSIS \d+\b", "ANALYSIS #", sig)
         h = hashlib.md5(sig.encode()).hexdigest()[:8]
         seen[prefix + h] = seen.get(prefix + h, 0) + 1
         return f"{sid}__{prefix}{h}" + (f"_{seen[prefix + h]}" if seen[prefix + h] > 1 else "")
@@ -1220,7 +1226,7 @@ def _para_overrides(c, sid, flowables, seen=None, done=None, defer=None):
             bid = uid("t", re.sub("\ue006[^\ue007]*\ue007|\ue000[^\ue002]*\ue002", "", first))
             out += ([] if bid in hidden else [_moved(c, bid, rows_of(bid, f))]) + inserted(bid)
             continue
-        if isinstance(f, PageMarker) and f.toc and "toc:" + str(f.key) in hidden:  # its heading's page was deleted
+        if isinstance(f, PageMarker) and f.toc and getattr(f, "rg_hid", "toc:" + str(f.key)) in hidden:  # its heading's page was deleted
             continue
         out.append(f)
     return out
@@ -1255,6 +1261,11 @@ def _story(c, ids, template):
             sub = _subsection_story(c, did, n)
             if sub:
                 sec = _add_tail(sec, sub + [PageBreak()])
+            for f in sec:  # deleting these headings' pages is remembered by analysis id, not by the number that shifts
+                if isinstance(f, PageMarker) and f.toc and str(f.key) == f"ana{n}":
+                    f.rg_hid = "toc:@" + did
+                elif isinstance(f, PageMarker) and f.toc and str(f.key).startswith(f"sub{n}."):
+                    f.rg_hid = f"toc:@{did}.{str(f.key).split('.', 1)[1]}"
             out += _para_overrides(c, did, sec)
         return out
 
@@ -1420,7 +1431,7 @@ def _html_block(f):
         cell = lambda x: _html_block(x) if isinstance(x, Paragraph) else dict(t="p", html=escape(str(x or "")) if isinstance(x, str) else "", st=None)
         return dict(t="table", rows=[[cell(x) for x in row] for row in f._cellvalues], widths=list(f._argW),
                     pad=getattr(f, "rg_pad", 3), grid=hasattr(f, "rg_pad"), fills=fills,
-                    kind=getattr(f, "rg_kind", None), removable=getattr(f, "rg_removable", False), bid=getattr(f, "rg_bid", None), keys=getattr(f, "rg_keys", None), rowkeys=getattr(f, "rg_rowkeys", None))
+                    kind=getattr(f, "rg_kind", None), removable=getattr(f, "rg_removable", False), bid=getattr(f, "rg_bid", None), keys=getattr(f, "rg_keys", None), anapos=getattr(f, "rg_anapos", None), rowkeys=getattr(f, "rg_rowkeys", None))
     if isinstance(f, KeepTogether):
         return dict(t="keep", items=[b for b in map(_html_block, f._content) if b])
     if isinstance(f, Slot):
@@ -1428,7 +1439,7 @@ def _html_block(f):
     if isinstance(f, Spacer):
         return dict(t="sp", h=f.height)
     if isinstance(f, PageMarker):
-        return dict(t="mark", key=f.key, toc=f.toc)
+        return dict(t="mark", key=f.key, toc=f.toc, hk=getattr(f, "rg_hid", None))
     if isinstance(f, PageBreak):
         return dict(t="br")
     return None
@@ -1706,7 +1717,17 @@ def _analysis_sections_for_report(c):
             "calculation_template": calculation_template,
             "images": images,
             "analysis_number": number,
+            "pos": number - 1,  # compliance row; the shown number changes when heading pages are deleted
         })
+    # Analyses whose heading page was deleted in the live template (toc:@<id>) drop out of the numbering:
+    # the rest renumber 1..m. Deleted ones keep their number (their blocks' ids come from that wording; their
+    # index markers are dropped, so a repeated number never reaches the index).
+    gone = c.hidden()
+    shown = [a for a in sections if "toc:@" + a["id"] not in gone]
+    for m, a in enumerate(shown, 1):
+        if m != a["analysis_number"]:
+            a["title"] = re.sub(r"^5\.\d+ ANALYSIS \d+", f"5.{m} ANALYSIS {m}", a["title"])
+            a["analysis_number"] = m
     return sections
 
 

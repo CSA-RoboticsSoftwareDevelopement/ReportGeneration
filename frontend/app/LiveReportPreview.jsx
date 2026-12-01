@@ -182,10 +182,11 @@ function Tbl({ b }) {
                   })()}
                   {live && b.kind === "index" && last && /^ana\d+$/.test(b.keys?.[r] || "") && (() => {
                     const n = Number(b.keys[r].slice(3)), count = b.keys.filter((k) => /^ana\d+$/.test(k || "")).length;
+                    const pos = b.anapos?.[b.keys[r]] ?? n - 1; // compliance row (differs from n after deleted pages)
                     return (
                       <span className="rg-row-x" style={{ display: "flex", gap: "2pt", width: "auto", background: "transparent", boxShadow: "none" }}>
-                        {n > 1 && <button type="button" className="rg-ico rg-ico-add" title="Move this analysis up (its pages move too)" aria-label={`Move analysis ${n} up`} onClick={() => ctx.table("move", "compliance", n - 1, -1)}>▲</button>}
-                        {n < count && <button type="button" className="rg-ico rg-ico-add" title="Move this analysis down (its pages move too)" aria-label={`Move analysis ${n} down`} onClick={() => ctx.table("move", "compliance", n - 1, 1)}>▼</button>}
+                        {n > 1 && <button type="button" className="rg-ico rg-ico-add" title="Move this analysis up (its pages move too)" aria-label={`Move analysis ${n} up`} onClick={() => ctx.table("move", "compliance", pos, -1)}>▲</button>}
+                        {n < count && <button type="button" className="rg-ico rg-ico-add" title="Move this analysis down (its pages move too)" aria-label={`Move analysis ${n} down`} onClick={() => ctx.table("move", "compliance", pos, 1)}>▼</button>}
                       </span>
                     );
                   })()}
@@ -789,7 +790,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (b?.t === "p" && b.pid) return [b.pid];
     if (b?.t === "table" && b.bid) return [b.bid];
     if (b?.t === "keep") { const p = b.items.find((x) => x.pid); return p ? [p.pid] : []; }
-    if (b?.t === "mark" && b.toc) return [`toc:${b.key}`]; // its Index entry goes too; chapters renumber
+    if (b?.t === "mark" && b.toc) return [b.hk || `toc:${b.key}`]; // analyses: by id, so the rest can renumber // its Index entry goes too; chapters renumber
     return [];
   });
   const removeInserted = (pid) => {

@@ -97,6 +97,20 @@ class Blocks(unittest.TestCase):
         self.assertNotIn("summary", index["keys"])
         self.assertTrue(any(b["html"].startswith("<b>2.</b> Requirements") for b in blocks if b.get("main")))
 
+    def test_deleted_analysis_page_renumbers_the_rest(self):
+        st = [{"standard": "ADR 62/02", "requirement": f"14.2.1.{i}.1 Req {i}", "conformity": "Full Compliant"} for i in (1, 2, 3)]
+        blocks = list(flat(engine.build_html({"standards": st})))
+        ids = [b["pid"] for b in blocks if b.get("pid", "").startswith("a2__")]
+        h3 = next(b["pid"] for b in blocks if b.get("main") and "ANALYSIS 3" in b["html"])
+        d = {"standards": st, "hidden_blocks": ",".join(ids + ["toc:@a2"]), "para__" + h3: "Renamed"}
+        out = list(flat(engine.build_html(d)))
+        heads = [b["html"] for b in out if b.get("main") and b.get("sec", "").startswith("a")]
+        self.assertEqual(len(heads), 2)
+        self.assertIn("Renamed", heads[1])  # edits survive the renumbering
+        index = next(b for b in out if b.get("kind") == "index")
+        self.assertEqual(index["anapos"], {"ana1": 0, "ana2": 2})  # reorder arrows still target the right rows
+        self.assertTrue(any(r[0]["html"] == "5.2" and "Req 3" in r[1]["html"] for r in index["rows"]))
+
     def test_inline_markup_is_whitelisted(self):
         self.assertEqual(engine._inline_markup('a <b>b</b> <font color="#B00020" onload="x">c</font> <script>'),
                          'a <b>b</b> <font color="#B00020">c</font> &lt;script&gt;')
