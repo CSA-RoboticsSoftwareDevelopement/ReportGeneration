@@ -35,6 +35,8 @@ const FONT_CSS =
   ".rg-tools{position:absolute;display:flex;gap:3pt;opacity:0;transition:opacity .15s;z-index:4}" +
   ".rg-head:hover .rg-tools,.rg-imgwrap:hover .rg-tools,.rg-tools:focus-within{opacity:1}" +
   ".rg-edit [data-pid][contenteditable]:focus{outline:1.5px solid #4F81BD;outline-offset:2px;background:#fffbe0}" +
+  ".rg-mv{position:relative}.rg-handle{position:absolute;left:-17pt;top:0;width:12pt;height:14pt;border:0;border-radius:2pt;background:#e8f0fa;color:#4F81BD;font:9pt/14pt Helvetica,Arial,sans-serif;cursor:grab;opacity:0;padding:0;z-index:4}" +
+  ".rg-mv:hover>.rg-handle,.rg-handle:focus-visible{opacity:1}" +
   ".rg-edit [data-f]:focus:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic}";
 const FOOTER = [["rae_no", "RAE No."], ["applicant", "Applicant"], ["project_name", "Project name"]];
 const pt = (v) => `${v}pt`;
@@ -143,7 +145,8 @@ function ImgBlock({ b, src, onImg }) {
   const dw = nat ? nat.w * s : FW, dh = nat ? nat.h * s : H;
   const room = Math.max(FW - dw, 0);
   const left = Math.min(Math.max(room * factor + dx, 0), room);
-  const interactive = Boolean(ctx?.editable) && b.id !== "fatigue";
+  const interactive = Boolean(ctx?.editable);
+  const fixed = b.id === "fatigue"; // built-in chart: move/resize/align only
   const selected = interactive && ctx.selected === b.id;
 
   const startDrag = (e, mode) => {
@@ -188,14 +191,13 @@ function ImgBlock({ b, src, onImg }) {
   if (!src) return <div style={{ width: "100%", height: pt(b.h), border: "0.8pt dashed #9AA5B5" }} />;
   return (
     <div className={interactive ? "rg-imgwrap" : undefined} style={{ position: "relative", height: pt(dy + dh), zIndex: selected ? 3 : undefined }}>
-      {live?.gx != null && <div style={{ position: "absolute", left: pt(live.gx - 0.4), top: pt(-FRAME_H), height: pt(3 * FRAME_H), borderLeft: "0.8pt dashed #E0007A", pointerEvents: "none", zIndex: 5 }} />}
-      {live?.gy != null && <div style={{ position: "absolute", top: pt(live.gy - 0.4), left: pt(-FX), width: pt(PAGE_W), borderTop: "0.8pt dashed #E0007A", pointerEvents: "none", zIndex: 5 }} />}
-      {interactive && (
+      {live && <Guides gx={live.gx} gy={live.gy} />}
+      {interactive && !fixed && (
         <span className="rg-tools" style={{ left: pt(left + dw - 18), top: pt(dy - 6) }} onMouseDown={(e) => e.stopPropagation()}>
           <button type="button" className="rg-ico rg-ico-del" title="Remove image" aria-label="Remove image" onClick={() => ctx.action("remove", b.id)}>✕</button>
         </span>
       )}
-      {interactive && (
+      {interactive && !fixed && (
         <span className="rg-tools" style={{ left: pt(left - 7), top: pt(dy + dh - 8) }} onMouseDown={(e) => e.stopPropagation()}>
           <button type="button" className="rg-ico rg-ico-add" title="Add another image to this section" aria-label="Add image"
             onClick={(e) => ctx.table("add", "images", -1, e.clientX, e.clientY, ctx.sectionOf(b.id))}>+</button>
@@ -211,20 +213,98 @@ function ImgBlock({ b, src, onImg }) {
           <div title="Drag to resize" onMouseDown={(e) => startDrag(e, "resize")}
             style={{ position: "absolute", left: pt(left + dw - 4), top: pt(dy + dh - 4), width: "8pt", height: "8pt", background: "#4F81BD", border: "1pt solid #fff", cursor: "nwse-resize" }} />
           <div style={{ position: "absolute", left: pt(left + 3), top: pt(dy + 3), display: "flex", gap: "2pt", padding: "2pt", background: "rgba(255,255,255,.92)", borderRadius: "3pt", boxShadow: "0 1pt 4pt rgba(0,0,0,.25)" }}>
-            {tool("Edit", "Edit image (crop, rotate, annotate)", () => ctx.action("edit", b.id))}
+            {!fixed && tool("Edit", "Edit image (crop, rotate, annotate)", () => ctx.action("edit", b.id))}
             {tool("⇤", "Align left", () => ctx.align(b.id, "left"), b.align === "left")}
             {tool("↔", "Align center", () => ctx.align(b.id, "center"), b.align !== "left" && b.align !== "right")}
             {tool("⇥", "Align right", () => ctx.align(b.id, "right"), b.align === "right")}
             {tool("⤒", "Align top of the free space on this page", () => ctx.valign(b.id, 0, dy), dy === 0)}
             {tool("⇕", "Align middle of the free space on this page", () => ctx.valign(b.id, 0.5, dy))}
             {tool("⤓", "Align bottom of the free space on this page", () => ctx.valign(b.id, 1, dy))}
-            {tool("Replace", "Replace image", () => ctx.action("replace", b.id))}
-            {tool("Remove", "Remove image", () => ctx.action("remove", b.id))}
+            {!fixed && tool("Replace", "Replace image", () => ctx.action("replace", b.id))}
+            {!fixed && tool("Remove", "Remove image", () => ctx.action("remove", b.id))}
           </div>
         </>
       )}
     </div>
   );
+}
+
+const PARA_SNAPS = [0, 18, 36, 72, FW / 4, FW / 2]; // indent guides for dragged paragraphs (pt)
+const Guides = ({ gx, gy }) => (<>
+  {gx != null && <div style={{ position: "absolute", left: pt(gx - 0.4), top: pt(-FRAME_H), height: pt(3 * FRAME_H), borderLeft: "0.8pt dashed #E0007A", pointerEvents: "none", zIndex: 5 }} />}
+  {gy != null && <div style={{ position: "absolute", top: pt(gy - 0.4), left: pt(-FX), width: pt(PAGE_W), borderTop: "0.8pt dashed #E0007A", pointerEvents: "none", zIndex: 5 }} />}
+</>);
+
+/* A paragraph or table moved with its drag handle: mx shifts it right (a paragraph narrows, as in the PDF),
+   my is free space above it. Stored as move_x__/move_y__<id> in mm; engine.Moved draws the same. */
+function Moveable({ id, b, children }) {
+  const ctx = useContext(ImgCtx);
+  const ref = useRef(null);
+  const live = ctx?.drag?.id === id ? ctx.drag : null;
+  const mx = live?.mx ?? b.mx ?? 0, my = live?.my ?? b.my ?? 0;
+  if (!ctx?.editable && !mx && !my) return children;
+  const startDrag = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const x0 = e.clientX, y0 = e.clientY, scale = ctx.zoom() * PX;
+    const free = freeBelow(ref.current, my);
+    const tw = b.t === "table" ? b.widths.reduce((a, w) => a + w, 0) : 0;
+    const room = b.t === "table" ? Math.max(FW - tw, 0) : FW / 2;
+    const snapsX = b.t === "table" ? [[0, 0], [room / 2, FW / 2], [room, FW]] : PARA_SNAPS.map((v) => [v, v]);
+    let last = null;
+    const move = (ev) => {
+      let x = Math.min(Math.max(mx + (ev.clientX - x0) / scale, 0), room), y = Math.min(Math.max(my + (ev.clientY - y0) / scale, 0), free), gx = null, gy = null;
+      for (const [c, g] of snapsX) if (Math.abs(x - c) < SNAP) { x = c; gx = g; }
+      for (const c of [0, free / 2, free]) if (Math.abs(y - c) < SNAP) { y = c; gy = c; }
+      last = { id, mx: x, my: y, gx, gy };
+      ctx.setDrag(last);
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      if (!last) return;
+      ctx.setDrag({ ...last, gx: null, gy: null });
+      ctx.commit(`move_x__${id}`, (last.mx / MM).toFixed(1));
+      ctx.commit(`move_y__${id}`, (last.my / MM).toFixed(1));
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  };
+  return (
+    <div ref={ref} className={ctx?.editable ? "rg-mv" : undefined} style={{ paddingTop: pt(my), paddingLeft: pt(mx) }}>
+      {ctx?.editable && <button type="button" className="rg-handle" style={{ left: pt(mx - 17), top: pt(my) }} title="Drag to move (snaps to guides)" aria-label="Move block" onMouseDown={startDrag}>⠿</button>}
+      {live && <Guides gx={live.gx} gy={live.gy} />}
+      {children}
+    </div>
+  );
+}
+
+const rgbHex = (c) => {
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(c || "");
+  if (!m || m[4] === "0") return /^#[0-9a-f]{6}$/i.test(c || "") ? c : "";
+  return "#" + [m[1], m[2], m[3]].map((v) => Number(v).toString(16).padStart(2, "0")).join("");
+};
+/* Paragraph DOM -> the text saved as para__<id>: plain text plus <b>/<i>/<u>/<font …> for formatted parts
+   (engine._inline_markup validates it). The paragraph's own style is pstyle__, so only its children count. */
+function toMarkup(node) {
+  let out = "";
+  node.childNodes.forEach((n) => {
+    if (n.nodeType === 3) { out += n.data; return; }
+    if (n.nodeName === "BR") { out += "\n"; return; }
+    if (n.nodeType !== 1) return;
+    let inner = toMarkup(n);
+    const st = n.style, tag = n.nodeName, attrs = [];
+    const color = rgbHex(st.color), bg = rgbHex(st.backgroundColor);
+    if (color) attrs.push(`color="${color}"`);
+    if (bg) attrs.push(`backColor="${bg}"`);
+    const face = st.fontFamily && FONT_CHOICES.find(([, , code]) => st.fontFamily.startsWith(FAMILY[code].split(",")[0]))?.[0];
+    if (face) attrs.push(`face="${face}"`);
+    if (st.fontSize.endsWith("pt")) attrs.push(`size="${parseFloat(st.fontSize)}"`);
+    if (attrs.length) inner = `<font ${attrs.join(" ")}>${inner}</font>`;
+    if (tag === "U" || st.textDecoration.includes("underline")) inner = `<u>${inner}</u>`;
+    if (tag === "I" || tag === "EM" || st.fontStyle === "italic") inner = `<i>${inner}</i>`;
+    if (tag === "B" || tag === "STRONG" || Number(st.fontWeight) >= 600) inner = `<b>${inner}</b>`;
+    out += inner;
+  });
+  return out;
 }
 
 /* Room (pt) the image could move down on its page: frame height minus content height, plus its current dy.
@@ -239,8 +319,8 @@ function freeBelow(img, dy) {
 
 // memo: typing changes `data`, not blocks, so pages skip re-rendering their content.
 const Block = memo(function Block({ b, urls, onImg }) {
-  if (b.t === "p") return <Para b={b} />;
-  if (b.t === "table") return <Tbl b={b} />;
+  if (b.t === "p") return b.pid ? <Moveable id={b.pid} b={b}><Para b={b} /></Moveable> : <Para b={b} />;
+  if (b.t === "table") return b.bid ? <Moveable id={b.bid} b={b}><Tbl b={b} /></Moveable> : <Tbl b={b} />;
   if (b.t === "sp") return <div style={{ height: pt(b.h) }} />;
   if (b.t === "keep") return <div>{b.items.map((x, i) => <Block key={i} b={x} urls={urls} onImg={onImg} />)}</div>;
   if (b.t === "img") return <ImgBlock b={b} src={b.id === "fatigue" ? `${ASSET}fatigue.png` : urls[b.id]} onImg={onImg} />;
@@ -390,6 +470,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [selImg, setSelImg] = useState(null);
   const [drag, setDrag] = useState(null); // live move/resize until the refreshed story arrives
   useEffect(() => setDrag(null), [blocks]);
+  const selRef = useRef(null); // last text selection inside the edited paragraph (selects/colour pickers steal focus)
   const [paraTool, setParaTool] = useState(null); // { pid, top, left, align } while a paragraph is edited
   const zoomBy = (factor) => {
     const z = Math.min(4, Math.max(0.25, Math.round(zoomRef.current * factor * 20) / 20));
@@ -495,7 +576,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (!el || el.isContentEditable) return;
     el.rgHtml = el.innerHTML; // per paragraph: clicking another one starts its edit before this one's blur ends
     el.querySelectorAll("[data-f]").forEach((f) => f.replaceWith(`{${f.dataset.f}}`));
-    el.dataset.orig = el.innerText;
+    el.dataset.orig = toMarkup(el);
     el.contentEditable = "plaintext-only";
     el.spellcheck = false; // {field} tokens aren't words
     el.focus({ preventScroll: true });
@@ -514,7 +595,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   };
   const endParaEdit = (el) => {
     el.removeAttribute("contenteditable");
-    const text = el.innerText.trim(); // keep non-breaking spaces: they are part of the default wording (bullets)
+    const text = toMarkup(el).trim(); // keeps non-breaking spaces (bullets) and formatting of selected words
     if (text !== (el.dataset.orig || "").trim()) onFieldChange(`para__${el.dataset.pid}`, text); // "" restores the default
     else el.innerHTML = el.rgHtml; // unchanged: put this paragraph's own live value spans back
     delete el.dataset.orig;
@@ -524,6 +605,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   // Formatting applies to the selected paragraph only (stored as pstyle__<pid>, applied by the engine too).
   const stylePara = (patch) => {
     if (!paraTool) return;
+    const r = selRef.current;
+    if (r && paraTool.el.contains(r.commonAncestorContainer) && !r.collapsed) { styleSelection(r, patch); return; }
     const st = { ...paraTool.st, ...patch }, el = paraTool.el;
     Object.assign(el.style, {  // instant; the refreshed story applies it for real
       fontFamily: FAMILY[FONT_CHOICES.find(([k]) => k === st.font)?.[2] || "c"], fontSize: pt(st.size), lineHeight: pt(Math.round(st.size * 1.24 * 100) / 100),
@@ -533,8 +616,33 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     setParaTool({ ...paraTool, st });
     onFieldChange(`pstyle__${paraTool.pid}`, st);
   };
+  // Words selected inside the edited paragraph: wrap them in a styled span (saved as <b>/<font …> markup on blur).
+  const styleSelection = (r, patch) => {
+    const anc = r.commonAncestorContainer, hostEl = anc.nodeType === 1 ? anc : anc.parentElement;
+    let span = hostEl.dataset?.rgSpan && hostEl.textContent === r.toString() ? hostEl : null; // restyle the same words again
+    const cur = getComputedStyle(span || hostEl);
+    if (!span) {
+      span = document.createElement("span"); span.dataset.rgSpan = "1";
+      span.append(r.extractContents()); r.insertNode(span);
+    }
+    // toggles follow the selected words, not the paragraph
+    if ("bold" in patch) span.style.fontWeight = Number(cur.fontWeight) >= 600 ? "400" : "700";
+    if ("italic" in patch) span.style.fontStyle = cur.fontStyle === "italic" ? "normal" : "italic";
+    if ("underline" in patch) span.style.textDecoration = cur.textDecorationLine.includes("underline") ? "none" : "underline";
+    if ("color" in patch) span.style.color = patch.color;
+    if ("bg" in patch) span.style.backgroundColor = patch.bg;
+    if ("font" in patch) span.style.fontFamily = FAMILY[FONT_CHOICES.find(([k]) => k === patch.font)?.[2] || "c"];
+    if ("size" in patch) span.style.fontSize = pt(patch.size);
+    const nr = document.createRange(); nr.selectNodeContents(span);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(nr);
+    selRef.current = nr;
+  };
   const resetParaStyle = () => {
     if (!paraTool) return;
+    const r = selRef.current;
+    if (r && paraTool.el.contains(r.commonAncestorContainer) && !r.collapsed) { // clear just the selected words
+      const t = document.createTextNode(r.toString()); r.deleteContents(); r.insertNode(t); return;
+    }
     ["fontFamily", "fontSize", "lineHeight", "fontWeight", "fontStyle", "textDecoration", "color", "background", "textAlign"].forEach((k) => { paraTool.el.style[k] = ""; });
     onFieldChange(`pstyle__${paraTool.pid}`, "");
     onFieldChange(`para_align__${paraTool.pid}`, "");
@@ -552,6 +660,28 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     onFieldChange(`para_align__${paraTool.pid}`, align);
   };
 
+  useEffect(() => {
+    if (!paraTool) { selRef.current = null; return; }
+    const track = () => {
+      const sel = window.getSelection();
+      if (sel.rangeCount && paraTool.el.contains(sel.anchorNode)) selRef.current = sel.isCollapsed ? null : sel.getRangeAt(0).cloneRange();
+    };
+    document.addEventListener("selectionchange", track);
+    return () => document.removeEventListener("selectionchange", track);
+  }, [paraTool]);
+
+  // New blocks from the menu: ins__<id> lists "kind:newId" entries placed right after paragraph <id>.
+  const insertAfter = (pid, kind) => {
+    const id = `ins_${Math.random().toString(36).slice(2, 10)}`;
+    onFieldChange(`ins__${pid}`, [`${kind}:${id}`, ...String(data[`ins__${pid}`] || "").split(",").filter(Boolean)].join(","));
+  };
+  const removeInserted = (pid) => {
+    const key = Object.keys(data).find((k) => k.startsWith("ins__") && String(data[k]).split(",").some((e) => e.endsWith(`:${pid}`)));
+    if (!key) return;
+    const after = String(data[`ins__${pid}`] || "").split(",").filter(Boolean); // blocks added below it move up into its place
+    onFieldChange(key, String(data[key]).split(",").flatMap((e) => (e.endsWith(`:${pid}`) ? after : [e])).join(","));
+  };
+
   // Items are rebuilt from the click context on every render, so toggles (e.g. materials) show current state.
   const menuItemsFor = (ctx) => {
     if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "✓" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
@@ -559,7 +689,11 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const items = [];
     if (editable && ctx.pid) {
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
-      if (data[`para__${ctx.pid}`]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${ctx.pid}`, "") });
+      if (data[`para__${ctx.pid}`] && !ctx.pid.startsWith("ins_")) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${ctx.pid}`, "") });
+      items.push({ label: "Insert below", children: [["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3 (subheading)"], ["p", "Paragraph"]]
+        .map(([k, label]) => ({ key: k, label, onClick: () => insertAfter(ctx.pid, k) })) });
+      if (ctx.pid.startsWith("ins_")) items.push({ label: "Remove this block", onClick: () => removeInserted(ctx.pid) });
+      if (data[`move_x__${ctx.pid}`] || data[`move_y__${ctx.pid}`]) items.push({ label: "Reset position", onClick: () => { onFieldChange(`move_x__${ctx.pid}`, ""); onFieldChange(`move_y__${ctx.pid}`, ""); } });
     }
     items.push(...(contextMenu?.({ field: ctx.field, image: ctx.image, section: ctx.section }) || []));
     if (items.length) items.push({ divider: true });
@@ -720,7 +854,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
           <div key={k} data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)" }}>
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} />
             {/* clip only vertically (content past the page bottom); let field highlights/outlines spill a little sideways */}
-            <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), clipPath: "inset(0 -8pt)" }}>
+            <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), clipPath: "inset(0 -24pt)" }}>
               {/* pages can lag one render behind new blocks (re-paginated before paint): skip stale indices */}
               {page.map((i) => blocks[i] && <div key={i}><Block b={blocks[i]} urls={urls} onImg={onImg} /></div>)}
             </div>

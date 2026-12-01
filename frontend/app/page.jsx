@@ -2988,6 +2988,23 @@ export default function ReportGenix() {
     }
   };
 
+  // Open the real PDF in a new tab. The tab is opened before the await so popup blockers allow it.
+  const viewPdf = async () => {
+    const tab = window.open("", "_blank");
+    setBusy("view");
+    try {
+      const response = await request("/api/generate", { method: "POST", body: buildGenerationForm("pdf") });
+      const url = URL.createObjectURL(await response.blob());
+      if (tab) tab.location.href = url; else window.location.assign(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      tab?.close();
+      window.alert(error.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const generateHtmlMaster = async () => {
     setBusy("html-master");
     try {
@@ -3616,6 +3633,7 @@ export default function ReportGenix() {
       { label: "Redo", disabled: !changeRedo.length, onClick: redoChange },
       { divider: true },
       { label: "Go to section", children: reportSections.map((item) => ({ label: item.title, onClick: () => router.push(`/${encodeURIComponent(item.id)}`) })) },
+      { label: "Preview PDF", onClick: viewPdf },
       { label: "Download PDF", onClick: () => generate("pdf") },
       { label: "Download Word", onClick: () => generate("word") },
     );
@@ -3792,6 +3810,7 @@ export default function ReportGenix() {
                   fieldTypes={fieldTypes}
                   onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}
                   actions={<>
+                    <button type="button" onClick={viewPdf} disabled={Boolean(busy)} className="rounded-md border border-[#f84f63] px-3 py-1 text-xs font-semibold text-[#f84f63] disabled:opacity-60">{busy === "view" ? "Opening…" : "Preview PDF"}</button>
                     <button type="button" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="rounded-md bg-[#f84f63] px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">{busy === "pdf" ? "Creating PDF…" : "Download PDF"}</button>
                   </>}
                 />
@@ -3871,6 +3890,7 @@ export default function ReportGenix() {
                   files={files}
                   request={request}
                   actions={<>
+                    <button type="button" onClick={viewPdf} disabled={Boolean(busy)} className="rounded-md border border-[#f84f63] px-3 py-1 text-xs font-semibold text-[#f84f63] disabled:opacity-60">{busy === "view" ? "Opening…" : "Preview PDF"}</button>
                     <button type="button" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="rounded-md bg-[#f84f63] px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">{busy === "pdf" ? "Creating PDF…" : "Download PDF"}</button>
                     <button type="button" onClick={() => generate("word")} disabled={Boolean(busy)} className="rounded-md border border-[#2f5b75] px-3 py-1 text-xs font-semibold text-[#c8dfe1] hover:border-[#f84f63] disabled:opacity-60">{busy === "word" ? "Creating Word…" : "Download Word"}</button>
                   </>}

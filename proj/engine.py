@@ -779,7 +779,9 @@ def sec_a4(c):
     loc = c.raw("a4_hloc").lower()
     out += [c.P(f"As per the analysis, the maximum normal stress observed on the {escape(loc) if loc else c.ph('Harmonic stress location')} is {c.nv('a4_nstress', '{:g}', 'Harmonic normal stress')} MPa, which is significantly lower than the allowable yield strength of {c.v('fy')} MPa for {c.v('material')}. The fatigue limit for the material, as specified in AS 4100-2020, Clause 11.6, is 82 MPa for 2 million cycles. This indicates that the trailer is capable of withstanding at least 2 million cycles as required in clause 14.2.2.1. of ADR 62/02 under the specified oscillating force. {verdict}")]
     if os.path.isfile(FATIGUE):
-        out.append(KeepTogether([Slot(open(FATIGUE, "rb").read(), "Fatigue", 73), c.P("Fatigue Criteria as stated in AS 4100-2020", "cap")]))
+        chart = Slot(open(FATIGUE, "rb").read(), "Fatigue", max(20, min(_num(c.raw("img_height__fatigue"), 73), 140)), c.raw("img_align__fatigue") or "center",
+                     _num(c.raw("img_offset_x__fatigue")), max(0, min(_num(c.raw("img_offset_y__fatigue")), 200)), sid="fatigue", snap=True)
+        out.append(KeepTogether([chart, c.P("Fatigue Criteria as stated in AS 4100-2020", "cap")]))
     return out + [PageBreak()]
 
 def sec_a5(c):
@@ -944,7 +946,7 @@ def _squash(story):
 
 def _keep_marks(old, new):
     """Carry the live-preview markers (main heading, section, image slots) onto a rebuilt paragraph."""
-    for k in ("rg_main", "rg_sec", "rg_imgs"):
+    for k in ("rg_main", "rg_sec", "rg_imgs", "rg_ins"):
         if hasattr(old, k):
             setattr(new, k, getattr(old, k))
     return new
@@ -957,6 +959,27 @@ _FAMILIES = {  # (regular, bold, italic, bold-italic)
     "courier": ("Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique"),
 }
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+_INLINE_FACE = {"carlito": FONT, "helvetica": "Helvetica", "times": "Times-Roman", "courier": "Courier"}
+
+
+def _inline_markup(text):
+    """Edited paragraph text -> ReportLab markup. Everything is escaped, then only <b>/<i>/<u> and
+    <font color/backColor/face/size> with validated values (selection formatting in the live template) come back.
+    shortcut: a user literally typing "<b>" gets bold; fine for report wording."""
+    t = re.sub(r"&lt;(/?)([biu])&gt;", r"<\1\2>", escape(text))
+
+    def font(m):
+        a = dict(re.findall(r'(color|backColor|face|size)="([^"<>]*)"', m[1]))
+        out = [f'{k}="{a[k]}"' for k in ("color", "backColor") if _HEX.fullmatch(a.get(k, ""))]
+        if a.get("face") in _INLINE_FACE:
+            out.append(f'face="{_INLINE_FACE[a["face"]]}"')
+        if re.fullmatch(r"\d{1,2}(\.\d)?", a.get("size", "")) and 6 <= float(a["size"]) <= 36:
+            out.append(f'size="{a["size"]}"')
+        return "<font " + " ".join(out) + ">" if out else "<font>"
+    t = re.sub(r'&lt;font((?:\s+\w+="[^"<>]*")*)\s*&gt;', font, t)
+    return t.replace("&lt;/font&gt;", "</font>").replace("\n", "<br/>")
 
 
 def _para_style(c, pid, f):
@@ -984,32 +1007,99 @@ def _para_style(c, pid, f):
     return _keep_marks(f, Paragraph(text, f.style.clone(f"{f.style.name}_s_{pid}", **kw), bulletText=f.bulletText))
 
 
-def _para_overrides(c, sid, flowables):
-    """Give a section's top-level paragraphs stable ids; data["para__<id>"] replaces that paragraph's text,
-    para_align__/pstyle__<id> restyle it. A paragraph whose fixed wording changes (e.g. a verdict flipping)
-    gets a new id, so its edits stop applying rather than landing on another paragraph."""
-    out, seen = [], {}
+class Moved(Flowable):
+    """A block dragged in the live template: shifted right by dx, with dy of free space above it (points)."""
+    def __init__(self, f, dx, dy):
+        super().__init__(); self.f, self.dx, self.dy = f, dx, dy
+        self.keepWithNext = getattr(f, "keepWithNext", 0)
+    def wrap(self, aw, ah):
+        _, h = self.f.wrap(aw - self.dx, max(ah - self.dy, 0))
+        self.width, self.height = aw, h + self.dy
+        return aw, self.height
+    def split(self, aw, ah):
+        parts = self.f.split(aw - self.dx, ah - self.dy) if ah > self.dy else []
+        return [Moved(p, self.dx, self.dy if i == 0 else 0) for i, p in enumerate(parts)]
+    def getSpaceBefore(self): return self.f.getSpaceBefore()
+    def getSpaceAfter(self): return self.f.getSpaceAfter()
+    def draw(self): self.f.drawOn(self.canv, self.dx, 0)
+
+
+def _num(v, default=0.0):
+    try:
+        return float(v) if v not in (None, "") else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _moved(c, bid, f):
+    """move_x__/move_y__<id> (mm) from dragging a paragraph or table."""
+    try:
+        dx = max(0.0, min(float(c.d.get("move_x__" + bid) or 0) * mm, 234))  # at most half the 468pt column
+        dy = max(0.0, min(float(c.d.get("move_y__" + bid) or 0) * mm, 200 * mm))
+    except (TypeError, ValueError):
+        return f
+    return Moved(f, dx, dy) if dx or dy else f
+
+
+# Blocks added from the right-click menu: ins__<id> = "h1:ins_ab12,p:ins_cd34" inserts them after paragraph <id>.
+INS_STYLES = {"h1": "h1", "h2": "h16", "h3": "h2", "p": "body"}
+INS_TEXT = {"h1": "New heading", "h2": "New heading", "h3": "New subheading", "p": "New paragraph"}
+
+
+def _para_overrides(c, sid, flowables, seen=None, done=None):
+    """Give a section's paragraphs (also inside image/caption groups) and tables stable ids; data["para__<id>"]
+    replaces a paragraph's text, para_align__/pstyle__<id> restyle it, move_x__/move_y__<id> move it.
+    A paragraph whose fixed wording changes (e.g. a verdict flipping) gets a new id, so its edits stop
+    applying rather than landing on another paragraph."""
+    out = []
+    seen = {} if seen is None else seen
+    done = set() if done is None else done  # inserted ids already placed (guards against ins__ cycles)
+
+    def uid(prefix, sig):
+        h = hashlib.md5(sig.encode()).hexdigest()[:8]
+        seen[prefix + h] = seen.get(prefix + h, 0) + 1
+        return f"{sid}__{prefix}{h}" + (f"_{seen[prefix + h]}" if seen[prefix + h] > 1 else "")
+
+    def finish(pid, f):
+        text = c.d.get("para__" + pid)
+        if isinstance(text, str) and text.strip():
+            # {field} tokens stay live: they are filled from the report data like the default wording
+            fill = lambda t: re.sub(r"\{([A-Za-z0-9_-]+)\}", lambda m: c.v(m[1]) if m[1] in c.labels or m[1] in c.d else m[0], t)
+            try:
+                g = Paragraph(fill(_inline_markup(text.strip())), f.style, bulletText=f.bulletText)
+            except ValueError:  # unbalanced tags: keep the words, drop the formatting
+                g = Paragraph(fill(escape(re.sub(r"</?(b|i|u|font)\b[^>]*>", "", text.strip())).replace("\n", "<br/>")), f.style, bulletText=f.bulletText)
+            f = _keep_marks(f, g)
+        f = _para_style(c, pid, f)
+        align = str(c.d.get("para_align__" + pid) or "").lower()
+        if align in ("left", "center", "right", "justify"):
+            g = Paragraph(f.text, f.style.clone(f"{f.style.name}_{pid}", alignment=_align(align)), bulletText=f.bulletText)
+            f = _keep_marks(f, g)
+        f.rg_pid = pid
+        res = [_moved(c, pid, f)]
+        for item in str(c.d.get("ins__" + pid) or "").split(","):
+            kind, _, iid = item.strip().partition(":")
+            if kind in INS_STYLES and re.fullmatch(r"ins_[a-z0-9]{4,12}", iid) and iid not in done:
+                done.add(iid)
+                g = Paragraph(INS_TEXT[kind], c.s[INS_STYLES[kind]])
+                g.rg_ins = kind
+                res += finish(iid, g)
+        return res
+
     for f in flowables:
         if isinstance(f, Paragraph):
             # id from the default wording with values reduced to {field}/{#}: stays with its paragraph when
             # others are added/removed (e.g. compliance rows) or when values change
             sig = re.sub("\ue006[^\ue007]*\ue007", "{#}", re.sub("\ue000([^\ue003]*)\ue003[^\ue001]*\ue001[^\ue002]*\ue002", r"{\1}", f.text))
-            h = hashlib.md5(sig.encode()).hexdigest()[:8]
-            seen[h] = seen.get(h, 0) + 1
-            pid = f"{sid}__{h}" + (f"_{seen[h]}" if seen[h] > 1 else "")
-            text = c.d.get("para__" + pid)
-            if isinstance(text, str) and text.strip():
-                # {field} tokens stay live: they are filled from the report data like the default wording
-                body = re.sub(r"\{([A-Za-z0-9_-]+)\}", lambda m: c.v(m[1]) if m[1] in c.labels or m[1] in c.d else m[0],
-                              escape(text.strip()).replace("\n", "<br/>"))
-                g = Paragraph(body, f.style, bulletText=f.bulletText)
-                f = _keep_marks(f, g)
-            f = _para_style(c, pid, f)
-            align = str(c.d.get("para_align__" + pid) or "").lower()
-            if align in ("left", "center", "right", "justify"):
-                g = Paragraph(f.text, f.style.clone(f"{f.style.name}_{pid}", alignment=_align(align)), bulletText=f.bulletText)
-                f = _keep_marks(f, g)
-            f.rg_pid = pid
+            out += finish(uid("", sig), f)
+            continue
+        if isinstance(f, KeepTogether):
+            f._content = _para_overrides(c, sid, f._content, seen, done)
+        elif isinstance(f, Table):
+            first = " ".join(getattr(x, "text", str(x or "")) for x in (f._cellvalues[0] if f._cellvalues else []))
+            bid = uid("t", re.sub("\ue006[^\ue007]*\ue007|\ue000[^\ue002]*\ue002", "", first))
+            f.rg_bid = bid
+            f = _moved(c, bid, f)
         out.append(f)
     return out
 
@@ -1074,7 +1164,9 @@ _MARKS = re.compile("\ue000[^\ue003]*\ue003[^\ue001]*\ue001|[\ue002\ue006\ue007]
 
 def _unmark(f):
     """Remove the value markers (used only for paragraph ids) before the PDF is drawn."""
-    if isinstance(f, Paragraph):
+    if isinstance(f, Moved):
+        f.f = _unmark(f.f)
+    elif isinstance(f, Paragraph):
         if _MARKS.search(f.text):
             return _keep_marks(f, Paragraph(_MARKS.sub("", f.text), f.style, bulletText=f.bulletText))
     elif isinstance(f, Table):
@@ -1131,7 +1223,12 @@ class _TocTokens(dict):
 
 def _html_markup(text):
     """ReportLab paragraph markup -> HTML; field tags -> spans the browser patches on each keystroke."""
-    t = re.sub(r'<font\s+color="([^"]+)">', r'<span style="color:\1">', str(text)).replace("</font>", "</span>")
+    css = {"color": "color", "backColor": "background", "size": "font-size", "face": "font-family"}
+    faces = {"Helvetica": "Helvetica, Arial, sans-serif", "Times-Roman": "'Times New Roman', Times, serif", "Courier": "'Courier New', Courier, monospace"}
+    font = lambda m: '<span style="' + ";".join(
+        f"{css[k]}:{v}pt" if k == "size" else f"{css[k]}:{faces.get(v, 'Carlito, Calibri, sans-serif')}" if k == "face" else f"{css[k]}:{v}"
+        for k, v in re.findall(r'(color|backColor|size|face)="([^"]+)"', m[1])) + '">'
+    t = re.sub(r"<font\b([^>]*)>", font, str(text)).replace("</font>", "</span>")
     t = t.replace("<super>", "<sup>").replace("</super>", "</sup>")
     t = re.sub("([^]*)([^]*)",
                lambda m: f'<span data-f="{escape(m[1], {chr(34): "&quot;"})}" data-l="{escape(m[2], {chr(34): "&quot;"})}">', t)
@@ -1149,8 +1246,11 @@ def _html_style(st):
 
 
 def _html_block(f):
+    if isinstance(f, Moved):
+        out = _html_block(f.f)
+        return out and {**out, "mx": f.dx, "my": f.dy}
     if isinstance(f, Paragraph):
-        out = dict(t="p", html=_html_markup(f.text), st=_html_style(f.style), pid=getattr(f, "rg_pid", None))
+        out = dict(t="p", html=_html_markup(f.text), st=_html_style(f.style), pid=getattr(f, "rg_pid", None), ins=getattr(f, "rg_ins", None))
         if getattr(f, "rg_main", False):
             out.update(main=True, sec=getattr(f, "rg_sec", ""), imgs=getattr(f, "rg_imgs", False))
         if f.bulletText:
@@ -1165,7 +1265,7 @@ def _html_block(f):
         cell = lambda x: _html_block(x) if isinstance(x, Paragraph) else dict(t="p", html=escape(str(x or "")) if isinstance(x, str) else "", st=None)
         return dict(t="table", rows=[[cell(x) for x in row] for row in f._cellvalues], widths=list(f._argW),
                     pad=getattr(f, "rg_pad", 3), grid=hasattr(f, "rg_pad"), fills=fills,
-                    kind=getattr(f, "rg_kind", None), removable=getattr(f, "rg_removable", False))
+                    kind=getattr(f, "rg_kind", None), removable=getattr(f, "rg_removable", False), bid=getattr(f, "rg_bid", None))
     if isinstance(f, KeepTogether):
         return dict(t="keep", items=[b for b in map(_html_block, f._content) if b])
     if isinstance(f, Slot):
