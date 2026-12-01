@@ -783,6 +783,14 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     }
     return "";
   };
+  // Deleting a page hides the blocks that start on it (engine drops hidden_blocks ids); later content moves up.
+  const deletableIds = (k) => (pages[k] || []).flatMap((i) => {
+    const b = blocks?.[i];
+    if (b?.t === "p" && b.pid) return [b.pid];
+    if (b?.t === "table" && b.bid) return [b.bid];
+    if (b?.t === "keep") { const p = b.items.find((x) => x.pid); return p ? [p.pid] : []; }
+    return [];
+  });
   const removeInserted = (pid) => {
     const key = Object.keys(data).find((k) => k.startsWith("ins__") && String(data[k]).split(",").some((e) => e.endsWith(`:${pid}`)));
     if (!key) return;
@@ -814,6 +822,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       if (before) pageItems.push({ key: "before", label: "Before this page", onClick: () => insertAfter(before, "pg") });
       if (after) pageItems.push({ key: "after", label: "After this page", onClick: () => insertAfter(after, "pg") });
       if (pageItems.length) items.push({ label: "Add blank page", children: pageItems });
+      const ids = deletableIds(ctx.pageK);
+      if (ctx.pageK === 0 && cover) items.push({ label: "Delete this page (cover)", onClick: () => onFieldChange("cover_hidden", "1") });
+      else if (ids.length) items.push({ label: "Delete this page", onClick: () => onFieldChange("hidden_blocks", [...String(data.hidden_blocks || "").split(",").filter(Boolean), ...ids].join(",")) });
+      if (data.hidden_blocks || data.cover_hidden) items.push({ label: "Restore deleted pages", onClick: () => { onFieldChange("hidden_blocks", ""); onFieldChange("cover_hidden", ""); } });
     }
     if (editable && ctx.field === "cover_title") {
       const cur = ["left", "center"].includes(data.cover_title_align) ? data.cover_title_align : "right";

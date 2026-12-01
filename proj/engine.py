@@ -1096,6 +1096,7 @@ def _para_overrides(c, sid, flowables, seen=None, done=None, defer=None):
     out = []
     seen = {} if seen is None else seen
     done = set() if done is None else done  # inserted ids already placed (guards against ins__ cycles)
+    hidden = set(str(c.d.get("hidden_blocks") or "").split(",")) - {""}  # blocks of pages deleted in the live template
 
     def uid(prefix, sig):
         sig = re.sub(r"^(<b>)?\d+(\.\d+)*\.?(</b>)?\s+", "", sig)  # chapter/analysis numbers change when reordered
@@ -1136,6 +1137,8 @@ def _para_overrides(c, sid, flowables, seen=None, done=None, defer=None):
         return res
 
     def finish(pid, f):
+        if pid in hidden:  # deleted page: drop the block, keep blocks added after it (they may be on other pages)
+            return [] if defer is not None else inserted(pid)
         res = [_moved(c, pid, restyle(pid, f))]
         if defer is not None:  # inside an image/caption group: added blocks go after the whole group
             defer.extend(inserted(pid))
@@ -1196,14 +1199,15 @@ def _para_overrides(c, sid, flowables, seen=None, done=None, defer=None):
             out += finish(uid("", sig), f)
             continue
         if isinstance(f, KeepTogether):
-            later = []
+            later, paras = [], sum(isinstance(x, Paragraph) for x in f._content)
             f._content = _para_overrides(c, sid, f._content, seen, done, later)
-            out += [f] + later
+            kept = sum(isinstance(x.f if isinstance(x, Moved) else x, Paragraph) for x in f._content)
+            out += ([f] if kept == paras else []) + later  # caption on a deleted page: drop the whole image group
             continue
         if isinstance(f, Table):
             first = " ".join(getattr(x, "text", str(x or "")) for x in (f._cellvalues[0] if f._cellvalues else []))
             bid = uid("t", re.sub("\ue006[^\ue007]*\ue007|\ue000[^\ue002]*\ue002", "", first))
-            out += [_moved(c, bid, rows_of(bid, f))] + inserted(bid)
+            out += ([] if bid in hidden else [_moved(c, bid, rows_of(bid, f))]) + inserted(bid)
             continue
         out.append(f)
     return out
@@ -1251,7 +1255,7 @@ def _story(c, ids, template):
             if not inserted:
                 story += analysis_story(); inserted = True
             continue
-        if s["id"] not in ids:
+        if s["id"] not in ids or (s["id"] == "cert" and c.raw("cover_hidden")):  # cover deleted in the live template
             continue
         c.active, c.dyn_heading = s["id"], ""
         custom = c.raw("body__" + s["id"])
@@ -1317,7 +1321,7 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
     c.mark = True
     section_pages, toc_pages = {}, {}
     story = [_unmark(f) for f in _story(c, ids, template)]
-    cover = "cert" in ids
+    cover = "cert" in ids and not c.raw("cover_hidden")
     buf = io.BytesIO()
     doc = BaseDocTemplate(buf, pagesize=letter, title=c.raw("project_name") or "Trailer Certification Report", author="CSA Engineering")
     doc._cover = cover

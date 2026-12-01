@@ -80,6 +80,16 @@ class Blocks(unittest.TestCase):
         tid = next(b["bid"] for b in flat(engine.build_html({})) if b.get("bid"))  # cover's last block
         self.assertEqual(n({"ins__" + tid: "pg:ins_page1"}), n({}) + 1)
 
+    def test_delete_page_blocks_and_cover(self):
+        import pymupdf
+        pages = lambda d: [p.get_text() for p in pymupdf.open(stream=engine.build(d)[0], filetype="pdf")]
+        base = pages({})
+        bg = [b["pid"] for b in flat(engine.build_html({})) if b.get("pid", "").startswith("background__")]
+        self.assertNotIn("Background & Scope", "".join(pages({"hidden_blocks": ",".join(bg)})[2:]))
+        no_cover = pages({"cover_hidden": "1"})
+        self.assertEqual(len(no_cover), len(base) - 1)
+        self.assertNotIn("CONFORMITY", no_cover[0])
+
     def test_inline_markup_is_whitelisted(self):
         self.assertEqual(engine._inline_markup('a <b>b</b> <font color="#B00020" onload="x">c</font> <script>'),
                          'a <b>b</b> <font color="#B00020">c</font> &lt;script&gt;')
