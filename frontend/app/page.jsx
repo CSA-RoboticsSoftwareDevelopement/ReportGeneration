@@ -8,6 +8,7 @@ import ImageEditor from "./ImageEditor";
 import PdfEditor from "./PdfEditor";
 import TourGuide from "./TourGuide";
 import SectionPdfEditor from "./SectionPdfEditor";
+import LiveReportPreview from "./LiveReportPreview";
 import {   useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 
@@ -603,6 +604,29 @@ function LoginScreen({ authMode, setAuthMode, authForm, setAuthForm, submit, sta
 /*  Material library                                                   */
 /* ------------------------------------------------------------------ */
 
+
+// Report materials (data.materials rows, mirrored into the legacy root fields) shared by the
+// material editor and the template's right-click Materials menu.
+const newMaterialId = () => (typeof crypto !== "undefined" && crypto.randomUUID
+  ? crypto.randomUUID()
+  : `material-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+const materialRows = (data) => (Array.isArray(data.materials)
+  ? data.materials
+  : data.material
+    ? [{ id: "legacy-material", mode: "library", selectedId: "", material: data.material, fu: data.fu ?? "", fy: data.fy ?? "",
+        young: data.young ?? "", nu: data.nu ?? "", rho: data.rho ?? "", meta: { material_type: "", category: "steel", source_standard_id: "", notes: "" } }]
+    : []);
+const withMaterialRows = (current, next) => {
+  const first = next[0] || {};
+  // Keep legacy root fields populated so existing templates, placeholders and older backend code still work.
+  return { ...current, materials: next, material: first.material || "", fu: first.fu ?? "", fy: first.fy ?? "",
+    young: first.young ?? "", nu: first.nu ?? "", rho: first.rho ?? "" };
+};
+const libraryMaterialFields = (entry) => ({
+  mode: "library", selectedId: entry.id, material: entry.grade || "", fu: entry.tensile_mpa ?? "", fy: entry.yield_mpa ?? "",
+  young: entry.youngs_modulus_gpa ?? "", nu: entry.poisson_ratio ?? "", rho: entry.density_kg_m3 ?? "",
+  meta: { material_type: entry.material_type || "", category: entry.category || "steel", source_standard_id: entry.source_standard_id || "", notes: entry.notes || "" },
+});
 
 function MaterialEditor({ catalog = [], data, setData, status }) {
   const fields = [
@@ -2349,6 +2373,13 @@ export default function ReportGenix() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewRequestRef = useRef(0);
   const [pdfEdits, setPdfEdits] = useState({ items: {}, pages: {} }); /* PdfEditor overlay edits, kept across sections */
+  const [livePageCount, setLivePageCount] = useState(0);
+  const [livePage, setLivePage] = useState(1);
+  const livePreviewApi = useRef(null);
+  const registerLivePreviewApi = useCallback((api) => { livePreviewApi.current = api; }, []);
+  const [newMaterial, setNewMaterial] = useState(null); /* "New material" form opened from the right-click menu */
+  const [newStandard, setNewStandard] = useState(null); /* "New standard" form opened from the right-click menu */
+  const [clauseCache, setClauseCache] = useState({}); /* library standard id -> clauses, for the right-click Compliance menu */
 
   useEffect(() => {
     navigationMedia = { files, originals, editorStates, extraImages, removedSchemaImages };
@@ -3003,63 +3034,7 @@ export default function ReportGenix() {
     return keys;
   }, [preview, previewTotalPages]);
 
-  const loadPreview = useCallback(async () => {
-    if (!schema || !currentActiveSection) return;
-    const commonSectionIds = schema.sections
-      .filter((section) => !/^a\d+$/i.test(String(section.id || "")))
-      .map((section) => section.id);
-    const payload = {
-      data: reportData,
-      standards: reportRows,
-      selected: [...new Set([...selected, ...commonSectionIds])],
-      layout,
-      extra_images: {},
-      removed_images: Object.keys(removedSchemaImages)
-        .filter((key) => removedSchemaImages[key])
-        .map((key) => key.slice(key.indexOf(":") + 1)),
-    };
-    Object.entries(extraImages).forEach(([sid, images]) => {
-      if (!schema.sections.find((section) => section.id === sid)?.images?.length) return;
-      payload.extra_images[sid] = images.filter((img) => files[img.id]).map((img) => ({
-        id: img.id,
-        label: data[`cap__${img.id}`] || img.label || "",
-        h: Number(data[`img_height__${img.id}`] || img.h || 60),
-      }));
-    });
-    const form = new FormData();
-    form.append("payload", JSON.stringify(payload));
-    Object.entries(files).forEach(([key, file]) => {
-      if (file) form.append(`img__${key}`, file);
-    });
-    const requestId = ++previewRequestRef.current;
-    const requestedSectionId = currentActiveSection.id;
-    setPreviewSectionId("");
-    setPreviewLoading(true);
-    try {
-      const response = await request("/api/preview/pages?png=0", { method: "POST", body: form });
-      const result = await response.json();
-      if (requestId === previewRequestRef.current) {
-        setPreview(result);
-        setPreviewSectionId(requestedSectionId);
-      }
-    } catch (error) {
-      if (requestId === previewRequestRef.current) {
-        console.error("Preview failed", error);
-        setPreviewSectionId("");
-      }
-    } finally {
-      if (requestId === previewRequestRef.current) setPreviewLoading(false);
-    }
-  }, [request, schema, currentActiveSection, data, reportData, reportRows, selected, layout, extraImages, removedSchemaImages, files]);
-
-  useEffect(() => {
-    if (!schema || !currentActiveSection) return;
-    const timer = window.setTimeout(loadPreview, 700);
-    return () => window.clearTimeout(timer);
-  }, [schema, currentActiveSection, loadPreview]);
-
-  const buildGenerationForm = (output) => {
-    const form = new FormData();
+  const buildGenerationPayload = (output) => {
     const extraImagesPayload = {};
     Object.entries(extraImages).forEach(([sid, images]) => {
       if (!schema?.sections?.find((section) => section.id === sid)?.images?.length) return;
@@ -3076,9 +3051,7 @@ export default function ReportGenix() {
       .filter((section) => !/^a\d+$/i.test(String(section.id || "")))
       .map((section) => section.id);
     const selectedForReport = [...new Set([...selected, ...commonSectionIds])];
-    form.append(
-      "payload",
-      JSON.stringify({
+    return {
         data: {
           ...reportData,
           materials: Array.isArray(reportData.materials)
@@ -3100,8 +3073,12 @@ export default function ReportGenix() {
         extra_images: extraImagesPayload,
         removed_images: removedImagesPayload,
         output: output === "preview" ? "pdf" : output,
-      })
-    );
+    };
+  };
+
+  const buildGenerationForm = (output) => {
+    const form = new FormData();
+    form.append("payload", JSON.stringify(buildGenerationPayload(output)));
     Object.entries(files).forEach(([key, file]) => {
       if (file) form.append(`img__${key}`, file);
     });
@@ -3528,6 +3505,22 @@ export default function ReportGenix() {
     }
   };
 
+  // Clause lists for the library standards, loaded once so the Compliance menu can show them.
+  useEffect(() => {
+    if (!user || !standardsCatalog.length) return undefined;
+    let live = true;
+    standardsCatalog.filter((std) => !(std.id in clauseCache)).forEach(async (std) => {
+      try {
+        const result = await (await request(`/api/standards/${std.id}/clauses`)).json();
+        if (live) setClauseCache((cache) => ({ ...cache, [std.id]: result.clauses || [] }));
+      } catch {
+        if (live) setClauseCache((cache) => ({ ...cache, [std.id]: [] }));
+      }
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- clauseCache is the output, not a trigger
+  }, [standardsCatalog, user, request]);
+
   if (!ready) {
     return (
       <Shell>
@@ -3621,6 +3614,207 @@ export default function ReportGenix() {
   const PANEL_COMPACT =
   "[&_input]:!py-1.5 [&_input]:!text-xs [&_select]:!py-1.5 [&_select]:!text-xs [&_textarea]:!text-xs " +
   "[&_label]:!text-[10px] [&_span]:!text-[10px] [&_h2]:!text-base [&_h3]:!text-sm [&_section]:!p-3 [&_section]:!rounded-xl";
+
+  // Image actions shared by the image toolbar and the right-click menu on the template.
+  const pickImageFile = (onFile) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.onchange = () => input.files?.[0] && onFile(input.files[0]);
+    input.click();
+  };
+  const templateImageAction = (action, image, section) => {
+    if (action === "edit") return openImageEditor({ id: image, label: data[`cap__${image}`] || "Image" });
+    if (action === "replace") return pickImageFile((file) => handleFileChange(image, file));
+    if (action === "remove") {
+      handleFileChange(image, null);
+      const isSchemaImage = (reportSections.find((item) => item.id === section)?.images || []).some((img) => img.id === image);
+      if (isSchemaImage) setRemovedSchemaImages((current) => ({ ...current, [`${section}:${image}`]: true }));
+      else setExtraImages((current) => ({ ...current, [section]: (current[section] || []).filter((item) => item.id !== image) }));
+    }
+  };
+
+  // Right-click > Materials: tick library grades (menu stays open for several), add a new one, or remove one.
+  const materialsMenu = () => {
+    const rows = materialRows(data);
+    const setRows = (next) => setData((current) => withMaterialRows(current, next));
+    const items = materialsCatalog.length
+      ? materialsCatalog.map((entry) => {
+        const on = rows.some((row) => String(row.selectedId) === String(entry.id));
+        return {
+          key: `mat-${entry.id}`,
+          label: `${on ? "✓" : "  "}  ${entry.grade}${entry.material_type ? ` — ${entry.material_type}` : ""}`,
+          keepOpen: true,
+          onClick: () => setRows(on
+            ? rows.filter((row) => String(row.selectedId) !== String(entry.id))
+            : [...rows.filter((row) => row.material || row.selectedId), { id: newMaterialId(), ...libraryMaterialFields(entry) }]),
+        };
+      })
+      : [{ label: "Material library is empty", disabled: true }];
+    items.push({ divider: true }, { label: "New material…", onClick: () => setNewMaterial({ material: "", material_type: "", fu: "", fy: "", young: "", nu: "", rho: "" }) });
+    const own = rows.filter((row) => !materialsCatalog.some((entry) => String(entry.id) === String(row.selectedId)) && (row.material || row.fu));
+    if (own.length) {
+      items.push({ divider: true }, ...own.map((row) => ({ label: `Remove ${row.material || "unnamed material"}`, onClick: () => setRows(rows.filter((r) => r.id !== row.id)) })));
+    }
+    return items;
+  };
+  const addNewMaterial = (form) => {
+    const { material_type, ...values } = form;
+    setData((current) => withMaterialRows(current, [
+      ...materialRows(current).filter((row) => row.material || row.selectedId),
+      { id: newMaterialId(), mode: "manual", selectedId: "", ...values, meta: { material_type, category: "steel", source_standard_id: "", notes: "" } },
+    ]));
+    setNewMaterial(null);
+  };
+
+  const toggleClause = (std, clauses, clause, on) => setStandards((current) => {
+    const row = current.find((item) => item.source === "library" && String(item.standardId) === String(std.id));
+    const ids = new Set((row?.clauseIds || []).map(String));
+    if (on) ids.delete(String(clause.id)); else ids.add(String(clause.id));
+    const picked = clauses.filter((c) => ids.has(String(c.id))).map((c) => ({
+      id: c.id,
+      standard: c.summary_standard || `${std.code} - ${c.clause_no}`,
+      requirement: c.summary_requirement || [c.title, c.requirement_text].filter(Boolean).join("\n"),
+    }));
+    if (!row) return [...current, { ...newComplianceRow(), standardId: std.id, clauses, clauseIds: [...ids], picked }];
+    if (!ids.size) return current.filter((item) => item.id !== row.id);
+    return current.map((item) => (item.id === row.id ? { ...item, clauses, clauseIds: [...ids], picked, standard: "", requirement: "" } : item));
+  });
+
+  // Right-click > Compliance: set conformity / remove report rows, tick library clauses, or add a new standard.
+  const complianceMenu = () => {
+    const conformities = ["Full Compliant", "Partial Compliant", "Client Scope"];
+    const short = (text) => String(text || "").split("\n")[0].slice(0, 52) || "Untitled standard";
+    const items = [];
+    if (standardsCatalog.length) {
+      items.push({ label: "Standards library", disabled: true });
+      standardsCatalog.forEach((std) => {
+        const clauses = clauseCache[std.id];
+        const row = standards.find((item) => item.source === "library" && String(item.standardId) === String(std.id));
+        const ids = new Set((row?.clauseIds || []).map(String));
+        items.push({
+          key: `std-${std.id}`,
+          label: `${row ? "✓ " : ""}${std.code}${std.edition_year ? ` (${std.edition_year})` : ""} — ${std.title}`,
+          children: !clauses ? [{ label: "Loading clauses…", disabled: true }]
+            : clauses.length ? clauses.map((clause) => {
+              const on = ids.has(String(clause.id));
+              return { key: `cl-${clause.id}`, label: `${on ? "✓" : "  "}  ${clause.clause_no}${clause.title ? ` ${clause.title}` : ""}`, keepOpen: true, onClick: () => toggleClause(std, clauses, clause, on) };
+            }) : [{ label: "No clauses", disabled: true }],
+        });
+      });
+    } else {
+      items.push({ label: "Standards library is empty", disabled: true });
+    }
+    items.push({ divider: true });
+    const inReport = standards.filter((row) => row.standard || row.requirement || row.picked?.length);
+    if (inReport.length) {
+      items.push({ label: "In this report", disabled: true });
+      inReport.forEach((row) => items.push({
+        key: `row-${row.id}`,
+        label: row.picked?.length ? `${short(row.picked[0].standard)}${row.picked.length > 1 ? ` (+${row.picked.length - 1})` : ""}` : short(row.standard || row.requirement),
+        children: [
+          ...conformities.map((c) => ({ label: `${row.conformity === c ? "✓" : "  "}  ${c}`, keepOpen: true,
+            onClick: () => setStandards((current) => current.map((item) => (item.id === row.id ? { ...item, conformity: c } : item))) })),
+          { divider: true },
+          { label: "Remove from report", onClick: () => setStandards((current) => current.filter((item) => item.id !== row.id)) },
+        ],
+      }));
+    }
+    items.push({ divider: true }, { label: "New standard…", onClick: () => setNewStandard({ code: "", edition_year: "", standard_title: "", clause_no: "", clause_title: "", requirement_text: "", conformity: "Full Compliant" }) });
+    return items;
+  };
+
+  // Adds the new standard to the report and saves it to the standards library (as the compliance editor did).
+  const addNewStandard = async ({ conformity, ...manual }) => {
+    const id = newId();
+    const ref = [manual.code && manual.clause_no ? `${manual.code} - ${manual.clause_no}` : manual.code || manual.clause_no, manual.standard_title].filter(Boolean).join("\n");
+    setStandards((current) => [...current, { ...newComplianceRow(), id, source: "manual", conformity, manual, standard: ref,
+      requirement: [manual.clause_title, manual.requirement_text].filter(Boolean).join("\n") }]);
+    setNewStandard(null);
+    try {
+      const payload = await (await request("/api/standards/manual", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(manual) })).json();
+      const standardRef = payload.clause.summary_standard || [manual.code, manual.clause_no].filter(Boolean).join(" - ");
+      setStandards((current) => current.map((item) => (item.id === id ? { ...item, standardId: payload.standard.id, clauseId: payload.clause.id,
+        standard: [standardRef, manual.standard_title].filter(Boolean).join("\n"),
+        requirement: payload.clause.summary_requirement || item.requirement } : item)));
+    } catch (error) {
+      console.error("Saving the standard to the library failed", error); // the row stays in this report
+    }
+  };
+
+  // Field types for the template's click behaviour (calendar for dates, option list for selects).
+  const fieldTypes = Object.fromEntries([...(schema?.general || []), ...(schema?.sections || []).flatMap((section) => section.fields || [])]
+    .map((field) => [field.id, { type: field.type, opts: field.opts }]));
+
+  // Row ✕ in the template's compliance / materials tables: index is the table's body row (same order the engine uses).
+  const removeTableRow = (kind, index) => {
+    if (kind === "materials") {
+      const MATERIAL_KEYS = ["material", "fu", "fy", "young", "nu", "rho"];
+      const target = materialRows(data).filter((row) => MATERIAL_KEYS.some((key) => String(row[key] ?? "").trim()))[index];
+      if (target) setData((current) => withMaterialRows(current, materialRows(current).filter((row) => row.id !== target.id)));
+      return;
+    }
+    const refs = standards.flatMap((row) => (row.picked?.length
+      ? row.picked.map((picked) => ({ rowId: row.id, pickedId: picked.id }))
+      : row.standard || row.requirement ? [{ rowId: row.id }] : []));
+    const ref = refs[index];
+    if (!ref) return;
+    setStandards((current) => current.flatMap((row) => {
+      if (row.id !== ref.rowId) return [row];
+      if (ref.pickedId === undefined) return [];
+      const picked = row.picked.filter((item) => item.id !== ref.pickedId);
+      return picked.length ? [{ ...row, picked, clauseIds: (row.clauseIds || []).filter((id) => String(id) !== String(ref.pickedId)) }] : [];
+    }));
+  };
+
+  // Right-click menu on the template: everything that isn't typing a value.
+  const imageAddItems = (sectionId) => {
+    const sec = reportSections.find((item) => item.id === sectionId);
+    const items = (sec?.images || []).filter((img) => !files[img.id]).map((img) => ({
+      label: `Add image: ${img.label}`,
+      onClick: () => pickImageFile((file) => {
+        setRemovedSchemaImages((current) => ({ ...current, [`${sec.id}:${img.id}`]: false }));
+        handleFileChange(img.id, file);
+      }),
+    }));
+    if (sec?.images?.length) items.push({ label: "Add extra figure…", onClick: () => pickImageFile((file) => {
+      const id = `extra_${sec.id}_${Date.now()}`;
+      setExtraImages((current) => ({ ...current, [sec.id]: [...(current[sec.id] || []), { id, label: "", h: 60 }] }));
+      setData((current) => ({ ...current, [`cap__${id}`]: "" }));
+      setFiles((current) => ({ ...current, [id]: file }));
+    }) });
+    return items.length ? items : [{ label: "This section has no image slots", disabled: true }];
+  };
+
+  const templateMenu = ({ field, image, section, only }) => {
+    if (only === "compliance") return complianceMenu();
+    if (only === "materials") return materialsMenu();
+    if (only === "images") return imageAddItems(section);
+    const sec = reportSections.find((item) => item.id === section);
+    const items = [];
+    if (field) items.push({ label: "Clear field", onClick: () => setData((current) => ({ ...current, [field]: "" })) });
+    if (image && image !== "fatigue") {
+      items.push(
+        { label: "Edit image…", onClick: () => templateImageAction("edit", image, section) },
+        { label: "Replace image…", onClick: () => templateImageAction("replace", image, section) },
+        { label: "Remove image", onClick: () => templateImageAction("remove", image, section) },
+      );
+    }
+    if (sec?.images?.length) items.push(...imageAddItems(sec.id));
+    if (items.length) items.push({ divider: true });
+    items.push(
+      { label: "Materials", children: materialsMenu() },
+      { label: "Compliance", children: complianceMenu() },
+      { divider: true },
+      { label: "Undo", disabled: !changeHistory.length, onClick: undoChange },
+      { label: "Redo", disabled: !changeRedo.length, onClick: redoChange },
+      { divider: true },
+      { label: "Go to section", children: reportSections.map((item) => ({ label: item.title, onClick: () => router.push(`/${encodeURIComponent(item.id)}`) })) },
+      { label: "Download PDF", onClick: () => generate("pdf") },
+      { label: "Download Word", onClick: () => generate("word") },
+    );
+    return items;
+  };
 
    const activeTitle = String(activeSection?.title || "");
   const activeId = String(activeSection?.id || "");
@@ -3805,57 +3999,136 @@ export default function ReportGenix() {
 
           {route === "section" && (
             <div className="h-[calc(100dvh-52px)] min-h-[420px]">
-              <SectionPdfEditor
-                section={activeSection}
-                sections={reportSections}
-                schema={schema}
-                data={data}
-                setData={setData}
-                csrf={csrf}
-                reportId={activeReportId}
-                buildForm={() => buildReportForm("pdf")}
-                reportSig={reportSig}
-                onUndoChange={undoChange}
-                onRedoChange={redoChange}
-                canUndoChange={changeHistory.length > 0}
-                canRedoChange={changeRedo.length > 0}
-                imageApi={{
-                  add: (file) => {
-                    if (!currentActiveSection) return;
-                    const id = `extra_${activeSection.id}_${Date.now()}`;
-                    setExtraImages((current) => ({ ...current, [activeSection.id]: [...(current[activeSection.id] || []), { id, label: "", h: 60 }] }));
-                    setData((current) => ({ ...current, [`cap__${id}`]: "" }));
-                    setFiles((current) => ({ ...current, [id]: file }));
-                    return id;
-                  },
-                  replace: (id, file) => {
-                    if ((activeSection.images || []).some((img) => img.id === id)) {
-                      setRemovedSchemaImages((current) => ({ ...current, [`${activeSection.id}:${id}`]: false }));
-                    }
-                    handleFileChange(id, file);
-                  },
-                  remove: (id) => {
-                    handleFileChange(id, null);
-                    if ((activeSection.images || []).some((img) => img.id === id)) {
-                      setRemovedSchemaImages((current) => ({ ...current, [`${activeSection.id}:${id}`]: true }));
-                    } else {
-                      setExtraImages((current) => ({ ...current, [activeSection.id]: (current[activeSection.id] || []).filter((item) => item.id !== id) }));
-                    }
-                  },
-                  edit: (id) => openImageEditor({ id, label: data[`cap__${id}`] || "Image" }),
-                  getFile: (id) => files[id] || null,
-                }}
-                onBack={() => {
-                  const i = reportSections.findIndex((s) => s.id === activeSection.id);
-                  router.push(i > 0 ? `/${encodeURIComponent(reportSections[i - 1].id)}` : "/dashboard");
-                }}
-                onOpenSection={(id) => router.push(`/${encodeURIComponent(id)}`)}
-                onNext={() => {
-                  const i = reportSections.findIndex((s) => s.id === activeSection.id);
-                  router.push(i >= 0 && i < reportSections.length - 1 ? `/${encodeURIComponent(reportSections[i + 1].id)}` : "/issue");
-                }}
-                fieldsPanel={sectionFieldsPanel}
-              />
+              {schema && activeSection && (
+                <SectionPdfEditor
+                  section={activeSection}
+                  sections={reportSections}
+                  schema={schema}
+                  data={data}
+                  setData={setData}
+                  csrf={csrf}
+                  buildForm={() => buildGenerationForm("pdf")}
+                  reportSig={reportSig}
+                  reportId={activeReportId}
+                  onUndoChange={undoChange}
+                  onRedoChange={redoChange}
+                  canUndoChange={changeHistory.length > 0}
+                  canRedoChange={changeRedo.length > 0}
+                  onPreview={() => router.push("/issue")}
+                  onDownload={() => generate("pdf")}
+                  onBack={() => {
+                    const i = reportSections.findIndex((item) => item.id === activeSection.id);
+                    router.push(i > 0 ? `/${encodeURIComponent(reportSections[i - 1].id)}` : "/dashboard");
+                  }}
+                  onNext={() => {
+                    const i = reportSections.findIndex((item) => item.id === activeSection.id);
+                    router.push(i >= 0 && i < reportSections.length - 1 ? `/${encodeURIComponent(reportSections[i + 1].id)}` : "/issue");
+                  }}
+                  onOpenSection={(id) => router.push(`/${encodeURIComponent(id)}`)}
+                  fieldsPanel={sectionFieldsPanel}
+                  imageApi={{
+                    add: (file) => {
+                      const id = `extra_${activeSection.id}_${Date.now()}`;
+                      setExtraImages((current) => ({ ...current, [activeSection.id]: [...(current[activeSection.id] || []), { id, label: "", h: 60 }] }));
+                      setData((current) => ({ ...current, [`cap__${id}`]: "" }));
+                      setFiles((current) => ({ ...current, [id]: file }));
+                      return id;
+                    },
+                    replace: (id, file) => {
+                      if ((activeSection.images || []).some((image) => image.id === id)) setRemovedSchemaImages((current) => ({ ...current, [`${activeSection.id}:${id}`]: false }));
+                      handleFileChange(id, file);
+                    },
+                    remove: (id) => templateImageAction("remove", id, activeSection.id),
+                    edit: (id) => openImageEditor({ id, label: data[`cap__${id}`] || "Image" }),
+                    getFile: (id) => files[id] || null,
+                  }}
+                  livePageCount={livePageCount}
+                  livePage={livePage}
+                  onLivePageSelect={(number) => { setLivePage(number); livePreviewApi.current?.scrollToPage(number); }}
+                  onLivePageCount={setLivePageCount}
+                  onLiveActivePage={setLivePage}
+                  onLiveRegisterApi={registerLivePreviewApi}
+                  onLiveFit={() => livePreviewApi.current?.fitToWidth()}
+                  renderLiveThumbnail={(number) => livePreviewApi.current?.renderThumbnail(number)}
+                  livePreview={(
+                    <LiveReportPreview
+                      payload={buildGenerationPayload("pdf")}
+                      files={files}
+                      request={request}
+                      focusSection={activeSection.id}
+                      contextMenu={templateMenu}
+                      onImageAction={(action, id, sectionId) => {
+                        if (action === "ai") {
+                          setAiFor(id);
+                          if (!aiSuggestions[id]?.result && aiSuggestions[id]?.status !== "loading") requestAiSuggestion(id);
+                        } else templateImageAction(action, id, sectionId);
+                      }}
+                      onTableRemove={removeTableRow}
+                      fieldTypes={fieldTypes}
+                      onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}
+                    />
+                  )}
+                />
+              )}
+              {newMaterial && (
+                <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#03121f]/70 p-4" onMouseDown={(e) => e.target === e.currentTarget && setNewMaterial(null)}>
+                  <form role="dialog" aria-label="New material" onKeyDown={(e) => e.key === "Escape" && setNewMaterial(null)}
+                    onSubmit={(e) => { e.preventDefault(); if (newMaterial.material.trim()) addNewMaterial(newMaterial); }}
+                    className="w-full max-w-md rounded-xl border border-[#2f5b75] bg-[#0b2b47] p-5 shadow-2xl">
+                    <h2 className="text-sm font-semibold text-white">New material</h2>
+                    <p className="mt-1 text-[11px] text-[#9bbcc0]">Added to this report. With a type and tensile strength it is also saved to the material library.</p>
+                    <div className="mt-4 grid grid-cols-2 gap-3">
+                      {[["material", "Material / grade", "text", true], ["material_type", "Type (e.g. Structural steel)", "text"], ["fu", "Tensile strength (MPa)", "number"], ["fy", "Yield strength (MPa)", "number"],
+                        ["young", "Young's modulus (GPa)", "number"], ["nu", "Poisson's ratio", "number"], ["rho", "Density (kg/m3)", "number"]].map(([key, label, type, required], i) => (
+                        <label key={key} className={`block text-xs text-[#b9d0d8] ${i === 0 ? "col-span-2" : ""}`}>
+                          {label}{required && <span className="text-[#f84f63]"> *</span>}
+                          <input type={type} step="any" required={required} autoFocus={i === 0} value={newMaterial[key]}
+                            onChange={(e) => setNewMaterial((current) => ({ ...current, [key]: e.target.value }))}
+                            className="mt-1 w-full rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]" />
+                        </label>
+                      ))}
+                    </div>
+                    <div className="mt-5 flex justify-end gap-2">
+                      <button type="button" onClick={() => setNewMaterial(null)} className="rounded-md border border-[#2f5b75] px-3 py-1.5 text-xs text-[#c8dfe1] hover:border-[#f84f63]">Cancel</button>
+                      <button type="submit" className="rounded-md bg-[#f84f63] px-3 py-1.5 text-xs font-semibold text-white">Add material</button>
+                    </div>
+                  </form>
+                </div>
+              )}
+              {newStandard && (
+                <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#03121f]/70 p-4" onMouseDown={(e) => e.target === e.currentTarget && setNewStandard(null)}>
+                  <form role="dialog" aria-label="New standard" onKeyDown={(e) => e.key === "Escape" && setNewStandard(null)}
+                    onSubmit={(e) => { e.preventDefault(); addNewStandard(newStandard); }}
+                    className="w-full max-w-lg rounded-xl border border-[#2f5b75] bg-[#0b2b47] p-5 shadow-2xl">
+                    <h2 className="text-sm font-semibold text-white">New standard</h2>
+                    <p className="mt-1 text-[11px] text-[#9bbcc0]">Added to this report's Summary of Compliance and saved to the standards library.</p>
+                    <div className="mt-4 grid grid-cols-2 gap-3">
+                      {[["code", "Standard code (e.g. ADR 62/02)", true], ["edition_year", "Edition / year", true], ["standard_title", "Standard title", true, 2],
+                        ["clause_no", "Clause number", true], ["clause_title", "Clause title", true]].map(([key, label, required, span], i) => (
+                        <label key={key} className={`block text-xs text-[#b9d0d8] ${span ? "col-span-2" : ""}`}>
+                          {label}{required && <span className="text-[#f84f63]"> *</span>}
+                          <input required={required} autoFocus={i === 0} value={newStandard[key]} onChange={(e) => setNewStandard((current) => ({ ...current, [key]: e.target.value }))}
+                            className="mt-1 w-full rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]" />
+                        </label>
+                      ))}
+                      <label className="col-span-2 block text-xs text-[#b9d0d8]">Requirement
+                        <textarea rows={3} value={newStandard.requirement_text} onChange={(e) => setNewStandard((current) => ({ ...current, requirement_text: e.target.value }))}
+                          className="mt-1 w-full resize-y rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]" />
+                      </label>
+                      <label className="col-span-2 block text-xs text-[#b9d0d8]">Conformity
+                        <select value={newStandard.conformity} onChange={(e) => setNewStandard((current) => ({ ...current, conformity: e.target.value }))}
+                          className="mt-1 w-full rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white">
+                          {["Full Compliant", "Partial Compliant", "Client Scope"].map((c) => <option key={c}>{c}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="mt-5 flex justify-end gap-2">
+                      <button type="button" onClick={() => setNewStandard(null)} className="rounded-md border border-[#2f5b75] px-3 py-1.5 text-xs text-[#c8dfe1] hover:border-[#f84f63]">Cancel</button>
+                      <button type="submit" className="rounded-md bg-[#f84f63] px-3 py-1.5 text-xs font-semibold text-white">Add standard</button>
+                    </div>
+                  </form>
+                </div>
+              )}
               {editingImage && (
                 <div className="fixed inset-0 z-[95] bg-[#03121f]/85 p-4">
                   <ImageEditor key={editingImage.id} imageUrl={editingImage.url} initialState={editorStates[editingImage.id]} title={editingImage.label} onSave={handleEditorSave} onClose={closeImageEditor} />

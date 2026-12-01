@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { cloneElement, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import PageSurface from "./studio/PageSurface";
 import { api, downloadUrl } from "./studio/api";
@@ -142,6 +142,25 @@ function LazyThumb({ pdf, number, scale, height, version, active, onClick }) {
       className={`relative block w-full overflow-hidden rounded-md border-2 bg-white transition ${active ? "border-[#f84f63] shadow-[0_0_0_3px_rgba(248,79,99,.25)]" : "border-transparent hover:border-[#7fd3c9]/70"}`}
       style={{ minHeight: seen ? undefined : height }}>
       {seen ? <PageSurface pdf={pdf} pageNumber={number} scale={scale} tool="thumb" version={version} maxDpr={1} /> : null}
+      <span className={`absolute bottom-1 left-1 rounded px-1.5 text-[10px] font-bold ${active ? "bg-[#f84f63] text-[#081f35]" : "bg-[#081f35]/85 text-[#c8dfe1]"}`}>{number}</span>
+    </button>
+  );
+}
+
+function LiveThumb({ number, active, onClick, renderThumbnail }) {
+  const ref = useRef(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return undefined;
+    const io = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { setSeen(true); io.disconnect(); } }, { rootMargin: "400px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  return (
+    <button ref={ref} type="button" data-thumb={number} onClick={onClick} aria-label={`Go to page ${number}`} aria-current={active ? "page" : undefined}
+      className={`relative block w-full overflow-hidden rounded-md border-2 bg-white transition ${active ? "border-[#f84f63] shadow-[0_0_0_3px_rgba(248,79,99,.25)]" : "border-transparent hover:border-[#7fd3c9]/70"}`}>
+      {seen ? renderThumbnail?.(number) : <span className="block aspect-[.773] w-full bg-white" />}
       <span className={`absolute bottom-1 left-1 rounded px-1.5 text-[10px] font-bold ${active ? "bg-[#f84f63] text-[#081f35]" : "bg-[#081f35]/85 text-[#c8dfe1]"}`}>{number}</span>
     </button>
   );
@@ -331,8 +350,9 @@ function mapEdit(oldT, newT, secId, schema, data) {
 export default function SectionPdfEditor({
   section, sections, schema, data, setData, csrf, buildForm, reportSig,
   onBack, onNext, onOpenSection, onPreview, imagesPanel, imageApi, onUndoChange, onRedoChange, canUndoChange, canRedoChange,
-  fieldsPanel, reportId,
+  fieldsPanel, reportId, livePreview = null, livePageCount = 0, livePage = 1, onLivePageSelect = null, onLivePageCount = null, onLiveActivePage = null, onLiveRegisterApi = null, onLiveFit = null, renderLiveThumbnail = null, onDownload = null,
 }) {
+  const isLivePreview = Boolean(livePreview);
   const [docId, setDocId] = useState("");
   const [info, setInfo] = useState(null);
   const [pdf, setPdf] = useState(null);
@@ -340,6 +360,7 @@ export default function SectionPdfEditor({
   const [sectionPages, setSectionPages] = useState({});
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1.35);
+  const [liveZoomControlled, setLiveZoomControlled] = useState(false);
   const [autoFit, setAutoFit] = useState(true);
   const [tool, setTool] = useState("select");
   const [ocr, setOcr] = useState(null); /* null = closed, else { languages, available, lang, force, text, loading } */
@@ -518,18 +539,20 @@ export default function SectionPdfEditor({
 
   const first = useRef(true);
   useEffect(() => {
+    if (isLivePreview) return undefined;
     const t = setTimeout(() => rebuildRef.current(), first.current ? 0 : 500);
     first.current = false;
     return () => clearTimeout(t);
-  }, [reportSig]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reportSig, isLivePreview]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Table edits ask for a rebuild directly, so the PDF is refreshed even when `reportSig` does not track `tbl__` keys. */
   const requestRebuild = () => setRebuildTick((n) => n + 1);
   useEffect(() => {
+    if (isLivePreview) return undefined;
     if (!rebuildTick) return undefined;
     const t = setTimeout(() => rebuildRef.current(), 400);
     return () => clearTimeout(t);
-  }, [rebuildTick]);
+  }, [rebuildTick, isLivePreview]);
   useEffect(() => { setRemoved({}); }, [version]);
 
   useEffect(() => {
@@ -556,7 +579,7 @@ export default function SectionPdfEditor({
 
   /* section page range */
   const startOf = sectionPages[section?.id];
-  const pageCount = info?.page_count || 0;
+  const pageCount = isLivePreview ? livePageCount : info?.page_count || 0;
   const endOf = (() => {
     if (!startOf) return pageCount;
     const nx = Object.values(sectionPages).filter((p) => typeof p === "number" && p > startOf).sort((a, b) => a - b)[0];
@@ -892,6 +915,11 @@ export default function SectionPdfEditor({
   };
 
   const search = async () => {
+    if (isLivePreview) {
+      const found = searchQuery.trim() && typeof window.find === "function" ? window.find(searchQuery.trim()) : false;
+      if (!found) notify("No matches found.", "error");
+      return;
+    }
     if (!searchQuery.trim() || !docRef.current) return;
     setSearchBusy(true);
     try {
@@ -1309,8 +1337,8 @@ export default function SectionPdfEditor({
     return () => { cancelAnimationFrame(raf); ro.disconnect(); };
   }, [pdf]);
   useEffect(() => {
-    thumbsRef.current?.querySelector(`[data-thumb="${page}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [page, info]);
+    thumbsRef.current?.querySelector(`[data-thumb="${isLivePreview ? livePage : page}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [page, info, livePage, isLivePreview]);
 
   /* ---- layout helpers ---- */
   const dockOpen = !!aiFor || fieldsOpen;
@@ -1327,6 +1355,15 @@ export default function SectionPdfEditor({
   const displayedSectionHeading = pageSection?.dynamicAnalysis
     ? sectionHeading.replace(/\s+For trailers\b[\s\S]*$/i, "").trim()
     : sectionHeading;
+  const liveContent = isLivePreview ? cloneElement(livePreview, {
+    embedded: true,
+    externalZoom: liveZoomControlled ? zoom : null,
+    onZoomChange: (next) => { setLiveZoomControlled(true); setZoom(next); },
+    onZoomValue: setZoom,
+    onPageCount: onLivePageCount,
+    onActivePage: onLiveActivePage,
+    onRegisterApi: onLiveRegisterApi,
+  }) : null;
 
   /* completion rate: how many of the project fields and this section's fields have a value */
   const trackedFields = [
@@ -1357,6 +1394,14 @@ export default function SectionPdfEditor({
               })}
             </div>
           </aside>
+        ) : isLivePreview && livePageCount ? (
+          <aside data-tour="page-thumbnails" style={{ flex: "0 0 230px", width: 230 }} className="hidden min-h-0 flex-col lg:flex">
+            <div ref={thumbsRef} className="thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
+              {Array.from({ length: livePageCount }, (_, i) => i + 1).map((number) => (
+                <LiveThumb key={number} number={number} active={number === livePage} onClick={() => onLivePageSelect?.(number)} renderThumbnail={renderLiveThumbnail} />
+              ))}
+            </div>
+          </aside>
         ) : null}
 
         {/* ---------- centre ---------- */}
@@ -1383,9 +1428,9 @@ export default function SectionPdfEditor({
 
     {/* zoom · history · search · fit */}
     <div className={`${bar} gap-1 px-2`}>
-      <button type="button" className={cb} onClick={() => { fitAuto.current = false; setZoom((z) => clamp(z - 0.15, 0.3, 3.5)); }} aria-label="Zoom out" title="Zoom out"><Icon name="zoomOut" className="h-5 w-5" /></button>
-      <button type="button" className={cb} onClick={() => { fitAuto.current = false; setZoom((z) => clamp(z + 0.15, 0.3, 3.5)); }} aria-label="Zoom in" title="Zoom in"><Icon name="zoomIn" className="h-5 w-5" /></button>
-      <button type="button" className="h-10 w-14 shrink-0 rounded-xl text-center text-sm font-semibold tabular-nums text-[#c8dfe1] hover:bg-white/10" onClick={() => { fitAuto.current = false; setZoom(1); }} title="Reset to 100%">{Math.round(zoom * 100)}%</button>
+      <button type="button" className={cb} onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom((z) => clamp(z - 0.15, 0.3, 3.5)); }} aria-label="Zoom out" title="Zoom out"><Icon name="zoomOut" className="h-5 w-5" /></button>
+      <button type="button" className={cb} onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom((z) => clamp(z + 0.15, 0.3, 3.5)); }} aria-label="Zoom in" title="Zoom in"><Icon name="zoomIn" className="h-5 w-5" /></button>
+      <button type="button" className="h-10 w-14 shrink-0 rounded-xl text-center text-sm font-semibold tabular-nums text-[#c8dfe1] hover:bg-white/10" onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom(1); }} title="Reset to 100%">{Math.round(zoom * 100)}%</button>
 
       <span className="mx-1.5 h-6 w-px shrink-0 bg-[#16324c]" />
 
@@ -1401,7 +1446,7 @@ export default function SectionPdfEditor({
           className="h-9 w-36 shrink-0 rounded-lg border border-[#2d5871] bg-[#103a55] px-2.5 text-xs text-white outline-none focus:border-[#f84f63]" />
       ) : null}
       <button type="button" className={`${cb} ${searchOpen ? "bg-white/10" : ""}`} onClick={() => setSearchOpen((v) => !v)} aria-label="Find in PDF" aria-pressed={searchOpen} title="Find in PDF"><SearchIcon className="h-5 w-5" /></button>
-      <button type="button" className={cb} onClick={() => { fitAuto.current = true; fit(); }} aria-label="Fit page to screen" title="Fit page to screen"><Icon name="fit" className="h-5 w-5" /></button>
+      <button type="button" className={cb} onClick={() => { if (isLivePreview) { fitAuto.current = false; setLiveZoomControlled(false); onLiveFit?.(); } else { fitAuto.current = true; fit(); } }} aria-label="Fit page to screen" title="Fit page to screen"><Icon name="fit" className="h-5 w-5" /></button>
     </div>
 
     {/* section navigation */}
@@ -1416,7 +1461,11 @@ export default function SectionPdfEditor({
     <button type="button" onClick={goPreview} className={barBtn}>
       Preview <EyeIcon className="h-5 w-5" />
     </button>
-    {docId ? (
+    {onDownload ? (
+      <button type="button" onClick={onDownload} disabled={Boolean(busy)} className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63] px-6 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377] disabled:opacity-50">
+        Download <DownloadIcon className="h-5 w-5" />
+      </button>
+    ) : docId ? (
       <a href={downloadUrl(docId)} download className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63] px-6 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]">
         Download <DownloadIcon className="h-5 w-5" />
       </a>
@@ -1431,7 +1480,7 @@ export default function SectionPdfEditor({
           {/* title line */}
           <div className="flex flex-wrap items-center gap-3 pl-[78px]">
             <div className="flex min-w-0 items-center gap-2 text-base font-semibold text-[#c8dfe1]">
-              <span className="whitespace-nowrap tabular-nums">Page {Math.min(page, Math.max(pageCount, 1))} of {Math.max(pageCount, 1)}</span>
+              <span className="whitespace-nowrap tabular-nums">Page {Math.min(isLivePreview ? livePage : page, Math.max(pageCount, 1))} of {Math.max(pageCount, 1)}</span>
               <span className="text-[#f84f63]">•</span>
               {renaming ? (
                 <input autoFocus aria-label="Section heading" value={sectionHeading}
@@ -1496,7 +1545,7 @@ export default function SectionPdfEditor({
 
               {/* canvas */}
               <div data-tour="report-canvas" ref={scrollRef} onPointerDown={(e) => { if (!e.target.closest?.("[data-img-ui]")) setSel(null); }}
-                className="studio-scroll thumbnail-scrollbar-hidden relative min-w-0 flex-1 overflow-auto rounded-2xl border border-[#16324c] bg-[#050f1c] p-6">
+                className={`studio-scroll thumbnail-scrollbar-hidden relative min-w-0 flex-1 rounded-2xl border border-[#16324c] bg-[#050f1c] ${isLivePreview ? "overflow-hidden p-0" : "overflow-auto p-6"}`}>
                 {!dockOpen ? (
                   <button
                     type="button"
@@ -1508,7 +1557,7 @@ export default function SectionPdfEditor({
                     <FieldsIcon className="h-5 w-5" />
                   </button>
                 ) : null}
-                {!pdf ? (
+                {isLivePreview ? liveContent : !pdf ? (
                   <p className="mt-24 text-center text-sm text-[#7f9dab]">{busy || "Preparing the editor…"}</p>
                 ) : (
                   <div className="mx-auto w-fit" onContextMenu={openContextMenu}>

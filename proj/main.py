@@ -485,6 +485,41 @@ async def generate(request: Request):
         "Access-Control-Expose-Headers": "X-Warnings, X-Section-Pages, Content-Disposition"})
 
 
+@app.post("/api/preview/html")
+async def preview_html(request: Request):
+    """Report story as JSON blocks for the browser's live HTML preview (no PDF render)."""
+    require_csrf(request)
+    require_user(request)
+    try:
+        p = await request.json()
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid report payload.")
+    if not isinstance(p, dict):
+        raise HTTPException(status_code=400, detail="Invalid report payload.")
+    image_ids = [x for x in p.get("images") or [] if isinstance(x, str)]
+    blocks = engine.build_html(_normalise_report_data(p), p.get("selected"), p.get("layout") or {},
+                               p.get("extra_images") or {}, p.get("removed_images") or [], image_ids)
+    return {"blocks": blocks}
+
+
+_FONTS_DIR = os.path.join(engine.HERE, "assets", "fonts")
+_REPORT_ASSETS = {"logo.png": engine.LOGO, "watermark.png": engine.AUSTRALIA_WATERMARK, "fatigue.png": engine.FATIGUE,
+                  **{f: os.path.join(_FONTS_DIR, f) for f in ("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf")}}
+
+
+@app.get("/api/report-assets/{name}")
+def report_asset(name: str):
+    """Static artwork/fonts the live preview draws with (whitelisted, public branding only)."""
+    if name == "qr.png":
+        return Response(engine.make_qr_png("https://csaengineering.com.au/verify", 22), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=86400"})
+    path = _REPORT_ASSETS.get(name)
+    if not path or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Not found.")
+    media = "font/ttf" if name.endswith(".ttf") else "image/png"
+    return Response(open(path, "rb").read(), media_type=media, headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.post("/api/preview/pages")
 async def preview_pages(request: Request, png: int = 1):
     """Render the report PDF and return every page as a base64 PNG, plus the
