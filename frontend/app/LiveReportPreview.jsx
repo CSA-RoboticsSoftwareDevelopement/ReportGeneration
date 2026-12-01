@@ -263,6 +263,19 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useLayoutEffect(() => { if (viewRef.current) patch(viewRef.current, { ...data, ...typedRef.current }, toc, editable); });
 
   const editHandlers = editable ? {
+    // One click edits: focus the field ourselves and put the caret where clicked (or clear the placeholder).
+    onMouseDown: (e) => {
+      const el = e.target.closest?.("[data-f]");
+      if (!el || el === document.activeElement || e.button !== 0) return;
+      e.preventDefault();
+      const empty = el.dataset.empty === "1";
+      el.focus({ preventScroll: true });
+      if (empty) return; // onFocus cleared it; caret sits in the empty field
+      const range = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+      const sel = window.getSelection();
+      if (range && el.contains(range.startContainer)) { sel.removeAllRanges(); sel.addRange(range); }
+      else { sel.selectAllChildren(el); sel.collapseToEnd(); }
+    },
     onFocus: (e) => {
       const el = e.target.closest?.("[data-f]");
       if (!el) return;
