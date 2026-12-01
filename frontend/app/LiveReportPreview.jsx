@@ -64,8 +64,9 @@ function Tbl({ b }) {
     return color;
   };
   return (
-    <table style={{ borderCollapse: "collapse", tableLayout: "fixed", width: pt(b.widths.reduce((a, w) => a + w, 0)) }}>
-      <colgroup>{b.widths.map((w, i) => <col key={i} style={{ width: pt(w) }} />)}</colgroup>
+    // Collapsed borders paint half outside the table; inset by the border so the frame's clip doesn't cut the outer line.
+    <table style={{ borderCollapse: "collapse", tableLayout: "fixed", width: `calc(${pt(b.widths.reduce((a, w) => a + w, 0))} - 0.6pt)`, marginLeft: "0.3pt" }}>
+      <colgroup>{b.widths.map((w, i) => <col key={i} style={{ width: `${(100 * w) / b.widths.reduce((a, x) => a + x, 0)}%` }} />)}</colgroup>
       <tbody>
         {b.rows.map((row, r) => (
           <tr key={r}>
@@ -226,9 +227,41 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [imgTick, setImgTick] = useState(0);
   const [box, setBox] = useState({ w: 800, h: 600 });
   const [view, setViewState] = useState("width");
-  useEffect(() => { const v = localStorage.getItem("rg-view"); if (VIEWS[v]) setViewState(v); }, []);
-  const setView = (v) => { setViewState(v); localStorage.setItem("rg-view", v); };
-  const zoom = VIEWS[view].zoom(box.w - 24, box.h - 24);
+  const [custom, setCustom] = useState(null); // manual zoom (1 = actual size); null = follow the view
+  useEffect(() => {
+    const v = localStorage.getItem("rg-view"), z = Number(localStorage.getItem("rg-zoom"));
+    if (VIEWS[v]) setViewState(v);
+    if (z) setCustom(z);
+  }, []);
+  const setView = (v) => { setViewState(v); setCustom(null); localStorage.setItem("rg-view", v); localStorage.removeItem("rg-zoom"); };
+  const zoom = custom ?? VIEWS[view].zoom(box.w - 24, box.h - 24);
+  const zoomRef = useRef(zoom); zoomRef.current = zoom;
+  const zoomBy = (factor) => {
+    const z = Math.min(4, Math.max(0.25, Math.round(zoomRef.current * factor * 20) / 20));
+    setCustom(z); localStorage.setItem("rg-zoom", String(z));
+  };
+  const zoomByRef = useRef(zoomBy); zoomByRef.current = zoomBy;
+  // Keep the same spot of the report in view when the zoom changes.
+  const scrollRatio = useRef(0);
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (el && scrollRatio.current) el.scrollTop = scrollRatio.current * el.scrollHeight;
+    scrollRatio.current = 0;
+  }, [zoom]);
+  const noteScroll = () => { const el = boxRef.current; if (el) scrollRatio.current = el.scrollTop / el.scrollHeight; };
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    // Ctrl/Cmd + wheel (and trackpad pinch) zooms the template instead of the browser.
+    const onWheel = (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      noteScroll();
+      zoomByRef.current(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true);
   const data = payload?.data || {};
 
@@ -333,7 +366,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "",
     }) || []));
     if (items.length) items.push({ divider: true });
-    items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: `${view === key ? "✓ " : ""}${v.label}`, onClick: () => setView(key) })) });
+    items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: `${view === key ? "✓ " : ""}${v.label}`, onClick: () => { noteScroll(); setView(key); } })) });
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
@@ -411,14 +444,17 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   return (
     <div ref={boxRef} className="rg-live relative h-full overflow-y-auto overflow-x-hidden rounded-xl border border-[#2a5068] bg-[#061d31]">
       <style>{FONT_CSS}</style>
-      {(actions || error) && (
-        <div className="sticky top-0 z-10 flex h-0 justify-end gap-2 overflow-visible px-3">
-          <div className="mt-3 flex items-center gap-2">
-            {error && <span className="rounded-md bg-[#0b2b47] px-2 py-1 text-[11px] text-[#ff8e9c]" role="alert">{error}</span>}
-            {actions}
+      <div className="sticky top-0 z-10 flex h-0 justify-end gap-2 overflow-visible px-3">
+        <div className="mt-3 flex items-center gap-2">
+          {error && <span className="rounded-md bg-[#0b2b47] px-2 py-1 text-[11px] text-[#ff8e9c]" role="alert">{error}</span>}
+          <div className="flex items-center overflow-hidden rounded-md border border-[#2f5b75] bg-[#0b2b47]/95 text-xs font-semibold text-[#c8dfe1] shadow-lg" role="group" aria-label="Zoom">
+            <button type="button" onClick={() => { noteScroll(); zoomBy(1 / 1.1); }} className="px-2.5 py-1 hover:bg-[#16415f]" aria-label="Zoom out" title="Zoom out (Ctrl/⌘ + scroll)">−</button>
+            <button type="button" onClick={() => { noteScroll(); setView("width"); }} className="min-w-[52px] border-x border-[#2f5b75] px-2 py-1 tabular-nums hover:bg-[#16415f]" title="Reset to fit width" aria-label={`Zoom ${Math.round(zoom * 100)}%, reset to fit width`}>{Math.round(zoom * 100)}%</button>
+            <button type="button" onClick={() => { noteScroll(); zoomBy(1.1); }} className="px-2.5 py-1 hover:bg-[#16415f]" aria-label="Zoom in" title="Zoom in (Ctrl/⌘ + scroll)">+</button>
           </div>
+          {actions}
         </div>
-      )}
+      </div>
       {blocks && (
         <div ref={measureRef} aria-hidden="true" style={{ position: "absolute", left: -20000, top: 0, width: pt(FW), visibility: "hidden" }}>
           {blocks.map((b, i) => <div key={i}><Block b={b} urls={urls} onImg={onImg} /></div>)}
