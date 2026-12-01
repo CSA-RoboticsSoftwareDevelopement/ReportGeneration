@@ -21,7 +21,9 @@ const FONT_CSS =
   // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
   ".rg-edit [data-f]{cursor:text;border-radius:2px;background:#e8f0fa;box-shadow:inset 0 -1.5px 0 #4F81BD;-webkit-box-decoration-break:clone;box-decoration-break:clone}" +
   ".rg-edit [data-f]:hover{background:#d4e3f5}" +
-  ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}";
+  ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
+  // empty while focused: show the field name as a hint so the box keeps its size
+  ".rg-edit [data-f]:focus:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic}";
 const FOOTER = [["rae_no", "RAE No."], ["applicant", "Applicant"], ["project_name", "Project name"]];
 const pt = (v) => `${v}pt`;
 
@@ -271,6 +273,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       const el = e.target.closest?.("[data-f]");
       if (!el) return;
       const key = el.dataset.f, value = el.innerText.replace(/ /g, " ").replace(/\n$/, "");
+      if (!value.trim()) el.replaceChildren(); // drop the stray <br> so :empty shows the hint again
       typedRef.current[key] = value;
       patch(viewRef.current, { [key]: value }, toc, editable, key);
       clearTimeout(flushTimer.current);
