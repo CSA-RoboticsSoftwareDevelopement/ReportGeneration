@@ -222,7 +222,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setZoom(Math.min(1.25, (entry.contentRect.width - 24) / (PAGE_W * PX))));
+    const ro = new ResizeObserver(([entry]) => setZoom((entry.contentRect.width - 24) / (PAGE_W * PX)));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
