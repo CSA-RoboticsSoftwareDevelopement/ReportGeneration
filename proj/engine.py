@@ -400,8 +400,15 @@ class Ctx:
         want = [k for k in str(self.raw("chapter_order") or "").split(",") if k in keys]
         return list(dict.fromkeys(want)) + [k for k in keys if k not in want]
 
+    def hidden(self):
+        """Block ids (and toc:<key> index entries) of pages deleted in the live template."""
+        return set(str(self.d.get("hidden_blocks") or "").split(",")) - {""}
+
     def chap(self, key):
-        return str(self.chapters().index(key) + 1)
+        """Chapter number: position among chapters whose heading page wasn't deleted (no gaps)."""
+        gone = self.hidden()
+        shown = [k for k in self.chapters() if "toc:" + k not in gone]
+        return str((shown.index(key) if key in shown else self.chapters().index(key)) + 1)
 
     def raw(self, k):
         k = self._dynamic_key(k)
@@ -616,7 +623,11 @@ def sec_index(c):
         for iid, kind, title in heads.get(key, []):
             st = ParagraphStyle(f"cell_{kind}", parent=s["cell"], leftIndent={"h1": 0, "h2": 10, "h3": 20}[kind])
             rows.append([Paragraph("", s["cellc"]), Paragraph(escape(title), st), Paragraph(str(t.get(iid, "")), s["cellc"])]); keys.append(iid)
+    gone = c.hidden()
     def add(no, title, key):
+        if "toc:" + key in gone:  # heading's page deleted: drop the entry (headings added after it stay listed)
+            extra(key)
+            return
         rows.append([Paragraph(no, s["cellc"]), Paragraph(escape(title), s["cell"]), Paragraph(str(t.get(key, "")), s["cellc"])]); keys.append(key)
         extra(key)
     extra(None)
@@ -1096,7 +1107,7 @@ def _para_overrides(c, sid, flowables, seen=None, done=None, defer=None):
     out = []
     seen = {} if seen is None else seen
     done = set() if done is None else done  # inserted ids already placed (guards against ins__ cycles)
-    hidden = set(str(c.d.get("hidden_blocks") or "").split(",")) - {""}  # blocks of pages deleted in the live template
+    hidden = c.hidden()  # blocks of pages deleted in the live template
 
     def uid(prefix, sig):
         sig = re.sub(r"^(<b>)?\d+(\.\d+)*\.?(</b>)?\s+", "", sig)  # chapter/analysis numbers change when reordered
@@ -1208,6 +1219,8 @@ def _para_overrides(c, sid, flowables, seen=None, done=None, defer=None):
             first = " ".join(getattr(x, "text", str(x or "")) for x in (f._cellvalues[0] if f._cellvalues else []))
             bid = uid("t", re.sub("\ue006[^\ue007]*\ue007|\ue000[^\ue002]*\ue002", "", first))
             out += ([] if bid in hidden else [_moved(c, bid, rows_of(bid, f))]) + inserted(bid)
+            continue
+        if isinstance(f, PageMarker) and f.toc and "toc:" + str(f.key) in hidden:  # its heading's page was deleted
             continue
         out.append(f)
     return out

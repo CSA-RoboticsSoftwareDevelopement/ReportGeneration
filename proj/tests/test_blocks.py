@@ -90,6 +90,13 @@ class Blocks(unittest.TestCase):
         self.assertEqual(len(no_cover), len(base) - 1)
         self.assertNotIn("CONFORMITY", no_cover[0])
 
+    def test_deleted_chapter_leaves_index_and_renumbers(self):
+        ids = [b["pid"] for b in flat(engine.build_html({})) if b.get("pid", "").startswith("summary__")]
+        blocks = list(flat(engine.build_html({"hidden_blocks": ",".join(ids + ["toc:summary"])})))
+        index = next(b for b in blocks if b.get("kind") == "index")
+        self.assertNotIn("summary", index["keys"])
+        self.assertTrue(any(b["html"].startswith("<b>2.</b> Requirements") for b in blocks if b.get("main")))
+
     def test_inline_markup_is_whitelisted(self):
         self.assertEqual(engine._inline_markup('a <b>b</b> <font color="#B00020" onload="x">c</font> <script>'),
                          'a <b>b</b> <font color="#B00020">c</font> &lt;script&gt;')

@@ -789,6 +789,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (b?.t === "p" && b.pid) return [b.pid];
     if (b?.t === "table" && b.bid) return [b.bid];
     if (b?.t === "keep") { const p = b.items.find((x) => x.pid); return p ? [p.pid] : []; }
+    if (b?.t === "mark" && b.toc) return [`toc:${b.key}`]; // its Index entry goes too; chapters renumber
     return [];
   });
   const removeInserted = (pid) => {
