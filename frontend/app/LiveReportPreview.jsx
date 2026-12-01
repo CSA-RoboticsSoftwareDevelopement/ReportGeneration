@@ -216,19 +216,24 @@ function patch(root, data, toc, editable, only = null) {
   });
 }
 
-function MenuList({ items, close, flip }) {
+// Named hover groups per depth, so hovering an item opens only its own submenu (not every nested one).
+const MENU_GROUP = ["group/m0", "group/m1", "group/m2", "group/m3"];
+const MENU_SHOW = ["group-hover/m0:block group-focus-within/m0:block", "group-hover/m1:block group-focus-within/m1:block",
+  "group-hover/m2:block group-focus-within/m2:block", "group-hover/m3:block group-focus-within/m3:block"];
+
+function MenuList({ items, close, flip, depth = 0 }) {
   return (
     <div role="menu" className="min-w-[220px] rounded-lg border border-[#2f5b75] bg-[#0b2b47] py-1 text-sm text-[#d8e8ea] shadow-2xl">
       {items.map((it, i) => it.divider ? <div key={i} className="my-1 border-t border-[#2a5068]" /> : (
-        <div key={i} className="group relative">
+        <div key={it.key ?? i} className={`${MENU_GROUP[depth]} relative`}>
           <button type="button" role="menuitem" disabled={it.disabled}
             onClick={() => { if (it.children) return; if (!it.keepOpen) close(); it.onClick?.(); }}
             className="flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-[#16415f] focus:bg-[#16415f] focus:outline-none disabled:opacity-40">
             <span>{it.label}</span>{it.children && <span aria-hidden="true">›</span>}
           </button>
           {it.children && (
-            <div className={`absolute top-0 hidden max-h-[60vh] overflow-y-auto group-hover:block group-focus-within:block ${flip ? "right-full" : "left-full"}`}>
-              <MenuList items={it.children} close={close} flip={flip} />
+            <div className={`absolute top-0 hidden ${MENU_SHOW[depth]} ${flip ? "right-full" : "left-full"}`}>
+              <MenuList items={it.children} close={close} flip={flip} depth={depth + 1} />
             </div>
           )}
         </div>

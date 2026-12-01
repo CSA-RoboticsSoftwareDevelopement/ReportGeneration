@@ -2263,7 +2263,8 @@ export default function ReportGenix() {
   const [tourOpen, setTourOpen] = useState(false);
   /* Image editor + section preview state */
   const [newMaterial, setNewMaterial] = useState(null); /* "New material" form opened from the right-click menu */
-  const [libOpen, setLibOpen] = useState(""); /* "materials" | "compliance": library panel beside the template (opened from right-click) */
+  const [newStandard, setNewStandard] = useState(null); /* "New standard" form opened from the right-click menu */
+  const [clauseCache, setClauseCache] = useState({}); /* library standard id -> clauses, for the right-click Compliance menu */
   const [editingImage, setEditingImage] = useState(null); /* { id, label, url, originalFile } */
   const [originals, setOriginals] = useState(() => navigationMedia.originals); /* { [imageId]: untouched original File } */
   const [editorStates, setEditorStates] = useState(() => navigationMedia.editorStates); /* { [imageId]: saved layers } */
@@ -3308,6 +3309,22 @@ export default function ReportGenix() {
     }
   };
 
+  // Clause lists for the library standards, loaded once so the Compliance menu can show them.
+  useEffect(() => {
+    if (!user || !standardsCatalog.length) return undefined;
+    let live = true;
+    standardsCatalog.filter((std) => !(std.id in clauseCache)).forEach(async (std) => {
+      try {
+        const result = await (await request(`/api/standards/${std.id}/clauses`)).json();
+        if (live) setClauseCache((cache) => ({ ...cache, [std.id]: result.clauses || [] }));
+      } catch {
+        if (live) setClauseCache((cache) => ({ ...cache, [std.id]: [] }));
+      }
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- clauseCache is the output, not a trigger
+  }, [standardsCatalog, user, request]);
+
   if (!ready) {
     return (
       <Shell>
@@ -3429,6 +3446,7 @@ export default function ReportGenix() {
       ? materialsCatalog.map((entry) => {
         const on = rows.some((row) => String(row.selectedId) === String(entry.id));
         return {
+          key: `mat-${entry.id}`,
           label: `${on ? "✓" : "  "}  ${entry.grade}${entry.material_type ? ` — ${entry.material_type}` : ""}`,
           keepOpen: true,
           onClick: () => setRows(on
@@ -3451,6 +3469,81 @@ export default function ReportGenix() {
       { id: newMaterialId(), mode: "manual", selectedId: "", ...values, meta: { material_type, category: "steel", source_standard_id: "", notes: "" } },
     ]));
     setNewMaterial(null);
+  };
+
+  const toggleClause = (std, clauses, clause, on) => setStandards((current) => {
+    const row = current.find((item) => item.source === "library" && String(item.standardId) === String(std.id));
+    const ids = new Set((row?.clauseIds || []).map(String));
+    if (on) ids.delete(String(clause.id)); else ids.add(String(clause.id));
+    const picked = clauses.filter((c) => ids.has(String(c.id))).map((c) => ({
+      id: c.id,
+      standard: c.summary_standard || `${std.code} - ${c.clause_no}`,
+      requirement: c.summary_requirement || [c.title, c.requirement_text].filter(Boolean).join("\n"),
+    }));
+    if (!row) return [...current, { ...newComplianceRow(), standardId: std.id, clauses, clauseIds: [...ids], picked }];
+    if (!ids.size) return current.filter((item) => item.id !== row.id);
+    return current.map((item) => (item.id === row.id ? { ...item, clauses, clauseIds: [...ids], picked, standard: "", requirement: "" } : item));
+  });
+
+  // Right-click > Compliance: set conformity / remove report rows, tick library clauses, or add a new standard.
+  const complianceMenu = () => {
+    const conformities = ["Full Compliant", "Partial Compliant", "Client Scope"];
+    const short = (text) => String(text || "").split("\n")[0].slice(0, 52) || "Untitled standard";
+    const items = [];
+    if (standardsCatalog.length) {
+      items.push({ label: "Standards library", disabled: true });
+      standardsCatalog.forEach((std) => {
+        const clauses = clauseCache[std.id];
+        const row = standards.find((item) => item.source === "library" && String(item.standardId) === String(std.id));
+        const ids = new Set((row?.clauseIds || []).map(String));
+        items.push({
+          key: `std-${std.id}`,
+          label: `${row ? "✓ " : ""}${std.code}${std.edition_year ? ` (${std.edition_year})` : ""} — ${std.title}`,
+          children: !clauses ? [{ label: "Loading clauses…", disabled: true }]
+            : clauses.length ? clauses.map((clause) => {
+              const on = ids.has(String(clause.id));
+              return { key: `cl-${clause.id}`, label: `${on ? "✓" : "  "}  ${clause.clause_no}${clause.title ? ` ${clause.title}` : ""}`, keepOpen: true, onClick: () => toggleClause(std, clauses, clause, on) };
+            }) : [{ label: "No clauses", disabled: true }],
+        });
+      });
+    } else {
+      items.push({ label: "Standards library is empty", disabled: true });
+    }
+    items.push({ divider: true });
+    const inReport = standards.filter((row) => row.standard || row.requirement || row.picked?.length);
+    if (inReport.length) {
+      items.push({ label: "In this report", disabled: true });
+      inReport.forEach((row) => items.push({
+        key: `row-${row.id}`,
+        label: row.picked?.length ? `${short(row.picked[0].standard)}${row.picked.length > 1 ? ` (+${row.picked.length - 1})` : ""}` : short(row.standard || row.requirement),
+        children: [
+          ...conformities.map((c) => ({ label: `${row.conformity === c ? "✓" : "  "}  ${c}`, keepOpen: true,
+            onClick: () => setStandards((current) => current.map((item) => (item.id === row.id ? { ...item, conformity: c } : item))) })),
+          { divider: true },
+          { label: "Remove from report", onClick: () => setStandards((current) => current.filter((item) => item.id !== row.id)) },
+        ],
+      }));
+    }
+    items.push({ divider: true }, { label: "New standard…", onClick: () => setNewStandard({ code: "", edition_year: "", standard_title: "", clause_no: "", clause_title: "", requirement_text: "", conformity: "Full Compliant" }) });
+    return items;
+  };
+
+  // Adds the new standard to the report and saves it to the standards library (as the compliance editor did).
+  const addNewStandard = async ({ conformity, ...manual }) => {
+    const id = newId();
+    const ref = [manual.code && manual.clause_no ? `${manual.code} - ${manual.clause_no}` : manual.code || manual.clause_no, manual.standard_title].filter(Boolean).join("\n");
+    setStandards((current) => [...current, { ...newComplianceRow(), id, source: "manual", conformity, manual, standard: ref,
+      requirement: [manual.clause_title, manual.requirement_text].filter(Boolean).join("\n") }]);
+    setNewStandard(null);
+    try {
+      const payload = await (await request("/api/standards/manual", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(manual) })).json();
+      const standardRef = payload.clause.summary_standard || [manual.code, manual.clause_no].filter(Boolean).join(" - ");
+      setStandards((current) => current.map((item) => (item.id === id ? { ...item, standardId: payload.standard.id, clauseId: payload.clause.id,
+        standard: [standardRef, manual.standard_title].filter(Boolean).join("\n"),
+        requirement: payload.clause.summary_requirement || item.requirement } : item)));
+    } catch (error) {
+      console.error("Saving the standard to the library failed", error); // the row stays in this report
+    }
   };
 
   // Right-click menu on the template: everything that isn't typing a value.
@@ -3482,7 +3575,7 @@ export default function ReportGenix() {
     if (items.length) items.push({ divider: true });
     items.push(
       { label: "Materials", children: materialsMenu() },
-      { label: "Compliance library…", onClick: () => setLibOpen("compliance") },
+      { label: "Compliance", children: complianceMenu() },
       { divider: true },
       { label: "Undo", disabled: !changeHistory.length, onClick: undoChange },
       { label: "Redo", disabled: !changeRedo.length, onClick: redoChange },
@@ -3691,23 +3784,39 @@ export default function ReportGenix() {
                   </form>
                 </div>
               )}
-              {libOpen && (
-                <aside id="rg-libraries" role="dialog" aria-label={libOpen === "materials" ? "Materials library" : "Compliance library"} onKeyDown={(e) => e.key === "Escape" && setLibOpen("")}
-                  className="fixed bottom-0 right-0 top-[52px] z-[60] flex w-full max-w-[560px] flex-col border-l border-[#2a5068] bg-[#0a2744] shadow-2xl">
-                  <div className="flex items-center justify-between border-b border-[#2a5068] px-4 py-3">
-                    <div>
-                      <h2 className="text-sm font-semibold text-white">{libOpen === "materials" ? "Materials library" : "Compliance library"}</h2>
-                      <p className="text-[11px] text-[#9bbcc0]">Changes show in the report as you make them.</p>
+              {newStandard && (
+                <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#03121f]/70 p-4" onMouseDown={(e) => e.target === e.currentTarget && setNewStandard(null)}>
+                  <form role="dialog" aria-label="New standard" onKeyDown={(e) => e.key === "Escape" && setNewStandard(null)}
+                    onSubmit={(e) => { e.preventDefault(); addNewStandard(newStandard); }}
+                    className="w-full max-w-lg rounded-xl border border-[#2f5b75] bg-[#0b2b47] p-5 shadow-2xl">
+                    <h2 className="text-sm font-semibold text-white">New standard</h2>
+                    <p className="mt-1 text-[11px] text-[#9bbcc0]">Added to this report's Summary of Compliance and saved to the standards library.</p>
+                    <div className="mt-4 grid grid-cols-2 gap-3">
+                      {[["code", "Standard code (e.g. ADR 62/02)", true], ["edition_year", "Edition / year", true], ["standard_title", "Standard title", true, 2],
+                        ["clause_no", "Clause number", true], ["clause_title", "Clause title", true]].map(([key, label, required, span], i) => (
+                        <label key={key} className={`block text-xs text-[#b9d0d8] ${span ? "col-span-2" : ""}`}>
+                          {label}{required && <span className="text-[#f84f63]"> *</span>}
+                          <input required={required} autoFocus={i === 0} value={newStandard[key]} onChange={(e) => setNewStandard((current) => ({ ...current, [key]: e.target.value }))}
+                            className="mt-1 w-full rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]" />
+                        </label>
+                      ))}
+                      <label className="col-span-2 block text-xs text-[#b9d0d8]">Requirement
+                        <textarea rows={3} value={newStandard.requirement_text} onChange={(e) => setNewStandard((current) => ({ ...current, requirement_text: e.target.value }))}
+                          className="mt-1 w-full resize-y rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]" />
+                      </label>
+                      <label className="col-span-2 block text-xs text-[#b9d0d8]">Conformity
+                        <select value={newStandard.conformity} onChange={(e) => setNewStandard((current) => ({ ...current, conformity: e.target.value }))}
+                          className="mt-1 w-full rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white">
+                          {["Full Compliant", "Partial Compliant", "Client Scope"].map((c) => <option key={c}>{c}</option>)}
+                        </select>
+                      </label>
                     </div>
-                    <button type="button" onClick={() => setLibOpen("")} aria-label="Close library" autoFocus
-                      className="rounded-md border border-[#2f5b75] px-2.5 py-1 text-xs text-[#c8dfe1] hover:border-[#f84f63]">Close ✕</button>
-                  </div>
-                  <div className={`flex-1 space-y-4 overflow-y-auto p-3 ${PANEL_COMPACT}`}>
-                    {libOpen === "materials"
-                      ? <MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} />
-                      : <ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} />}
-                  </div>
-                </aside>
+                    <div className="mt-5 flex justify-end gap-2">
+                      <button type="button" onClick={() => setNewStandard(null)} className="rounded-md border border-[#2f5b75] px-3 py-1.5 text-xs text-[#c8dfe1] hover:border-[#f84f63]">Cancel</button>
+                      <button type="submit" className="rounded-md bg-[#f84f63] px-3 py-1.5 text-xs font-semibold text-white">Add standard</button>
+                    </div>
+                  </form>
+                </div>
               )}
               {editingImage && (
                 <div className="fixed inset-0 z-[95] bg-[#03121f]/85 p-4">
