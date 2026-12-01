@@ -535,7 +535,7 @@ class Ctx:
         sty = [("GRID", (0, 0), (-1, -1), 0.6, NAVY), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                ("TOPPADDING", (0, 0), (-1, -1), pad), ("BOTTOMPADDING", (0, 0), (-1, -1), pad)]
         if head: sty.append(("BACKGROUND", (0, 0), (-1, 0), HEAD))
-        t.setStyle(TableStyle(sty)); t.rg_pad = pad; return t
+        t.setStyle(TableStyle(sty)); t.rg_pad, t.rg_cmds = pad, sty; return t  # rg_cmds: to rebuild with added rows
 
 
 # ----------------------------------------------------------------- shared text helpers
@@ -688,7 +688,7 @@ def sec_summary(c):
         rows.append([Paragraph("1", s["cellc"]), Paragraph(c.ph("add standards in the report builder"), s["cell"]), Paragraph("", s["cell"]), Paragraph("", s["cell"])])
     t = c.tbl(rows, widths, pad=8)
     t.rg_kind, t.rg_removable = "compliance", bool(standards) and not c.tpl  # live preview: add/remove row icons
-    if fills: t.setStyle(TableStyle(fills))
+    if fills: t.setStyle(TableStyle(fills)); t.rg_cmds = t.rg_cmds + fills
     return out + [t, PageBreak()]
 
 def sec_req(c):
@@ -1087,11 +1087,12 @@ INS_STYLES = {"h1": "h1", "h2": "h16", "h3": "h2", "p": "body"}
 INS_TEXT = {"h1": "New heading", "h2": "New heading", "h3": "New subheading", "p": "New paragraph"}
 
 
-def _para_overrides(c, sid, flowables, seen=None, done=None):
-    """Give a section's paragraphs (also inside image/caption groups) and tables stable ids; data["para__<id>"]
-    replaces a paragraph's text, para_align__/pstyle__<id> restyle it, move_x__/move_y__<id> move it.
-    A paragraph whose fixed wording changes (e.g. a verdict flipping) gets a new id, so its edits stop
-    applying rather than landing on another paragraph."""
+def _para_overrides(c, sid, flowables, seen=None, done=None, defer=None):
+    """Give a section's paragraphs (also inside image/caption groups), tables and table cells stable ids;
+    data["para__<id>"] replaces a paragraph's (or cell's) text, para_align__/pstyle__<id> restyle it,
+    move_x__/move_y__<id> move it, ins__<id> adds blocks after it, tblins__<table id> adds table rows.
+    Ids come from the default wording, so a paragraph whose fixed wording changes (e.g. a verdict flipping)
+    gets a new id and its edits stop applying rather than landing on another paragraph."""
     out = []
     seen = {} if seen is None else seen
     done = set() if done is None else done  # inserted ids already placed (guards against ins__ cycles)
@@ -1120,17 +1121,72 @@ def _para_overrides(c, sid, flowables, seen=None, done=None):
         f.rg_pid = pid
         return f
 
-    def finish(pid, f):
-        f = restyle(pid, f)
-        res = [_moved(c, pid, f)]
+    def inserted(pid):
+        res = []
         for item in str(c.d.get("ins__" + pid) or "").split(","):
             kind, _, iid = item.strip().partition(":")
-            if kind in INS_STYLES and re.fullmatch(r"ins_[a-z0-9]{4,12}", iid) and iid not in done:
+            if (kind in INS_STYLES or kind == "pg") and re.fullmatch(r"ins_[a-z0-9]{4,12}", iid) and iid not in done:
                 done.add(iid)
-                g = Paragraph(INS_TEXT[kind], c.s[INS_STYLES[kind]])
+                g = Paragraph("&nbsp;" if kind == "pg" else INS_TEXT[kind], c.s[INS_STYLES.get(kind, "body")])
                 g.rg_ins = kind
-                res += ([PageMarker(iid, toc=True)] if kind != "p" else []) + finish(iid, g)
+                if kind == "pg":  # blank page: type on it, or add headings/paragraphs after its first line
+                    res += [PageBreak()] + finish(iid, g) + [PageBreak()]
+                else:
+                    res += ([PageMarker(iid, toc=True)] if kind != "p" else []) + finish(iid, g)
         return res
+
+    def finish(pid, f):
+        res = [_moved(c, pid, restyle(pid, f))]
+        if defer is not None:  # inside an image/caption group: added blocks go after the whole group
+            defer.extend(inserted(pid))
+            return res
+        return res + inserted(pid)
+
+    def rows_of(bid, f):
+        """Stable ids for every cell (header: <table>__0_<col>, body: <table>__<row key>.<col>, the row key
+        hashing the row's default wording), plus rows added from the menu (tblins__<table> = "after:newId,…")."""
+        index = getattr(f, "rg_kind", None) == "index"  # generated from the report: page numbers, reorder arrows
+        ins = {}
+        if not index and hasattr(f, "rg_cmds"):
+            for item in str(c.d.get("tblins__" + bid) or "").split(","):
+                after, _, iid = item.strip().partition(":")
+                if re.fullmatch(r"ins_[a-z0-9]{4,12}", iid):
+                    ins.setdefault(after, []).append(iid)
+        src = f._cellvalues
+        tmpl = [x.style if isinstance(x, Paragraph) else c.s["cell"] for x in (src[-1] if len(src) > 1 else [None] * len(src[0]))]
+        tmpl = [c.s["cell"] if len(src) <= 1 else st for st in tmpl]
+        rows, keys, where, rowseen, placed = [], [], {}, {}, set()
+
+        def emit(key, row):
+            rows.append(row); keys.append(key)
+            for iid in ins.get(key, []):
+                if iid not in placed:
+                    placed.add(iid)
+                    emit(iid, [restyle(f"{bid}__{iid}.{k}", Paragraph("&nbsp;", st)) for k, st in enumerate(tmpl)])
+
+        for r, row in enumerate(src):
+            if r == 0:
+                key, cell = "h", lambda k, x: f"{bid}__0_{k}"
+            else:
+                sig = re.sub("\ue006[^\ue007]*\ue007|\ue000[^\ue002]*\ue002", "", "|".join(t for t in (getattr(x, "text", str(x or "")) for x in row) if not re.fullmatch(r"\s*\d+\.?\s*", t)))  # serial numbers renumber
+                h = hashlib.md5(sig.encode()).hexdigest()[:8]
+                rowseen[h] = rowseen.get(h, 0) + 1
+                key = "r" + h + (f"-{rowseen[h]}" if rowseen[h] > 1 else "")
+                cell = lambda k, x, key=key: f"{bid}__{key}.{k}"
+            where[r] = len(rows)
+            emit(key, [restyle(cell(k, x), x) if isinstance(x, Paragraph) and (r == 0 or not index) else x for k, x in enumerate(row)])
+        if len(rows) != len(src):  # rebuild with the added rows; style rows after them shift down
+            m = lambda i: i if i < 0 else where.get(i, i)
+            g = Table(rows, colWidths=f._argW, repeatRows=f.repeatRows)
+            g.setStyle(TableStyle([(cmd, (sc, m(sr)), (ec, m(er)), *rest) for cmd, (sc, sr), (ec, er), *rest in f.rg_cmds]))
+            for k in ("rg_pad", "rg_kind", "rg_removable", "rg_cmds", "hAlign"):
+                if hasattr(f, k):
+                    setattr(g, k, getattr(f, k))
+            f = g
+        else:
+            f._cellvalues = rows
+        f.rg_bid, f.rg_rowkeys = bid, keys
+        return f
 
     for f in flowables:
         if isinstance(f, Paragraph):
@@ -1140,17 +1196,15 @@ def _para_overrides(c, sid, flowables, seen=None, done=None):
             out += finish(uid("", sig), f)
             continue
         if isinstance(f, KeepTogether):
-            f._content = _para_overrides(c, sid, f._content, seen, done)
-        elif isinstance(f, Table):
+            later = []
+            f._content = _para_overrides(c, sid, f._content, seen, done, later)
+            out += [f] + later
+            continue
+        if isinstance(f, Table):
             first = " ".join(getattr(x, "text", str(x or "")) for x in (f._cellvalues[0] if f._cellvalues else []))
             bid = uid("t", re.sub("\ue006[^\ue007]*\ue007|\ue000[^\ue002]*\ue002", "", first))
-            f.rg_bid = bid
-            # header cells, and every cell of fixed tables, edit like paragraphs (para__<table id>__<row>_<col>);
-            # rows of data tables (compliance, materials) and the index come from the report data instead
-            fixed = not getattr(f, "rg_removable", False) and getattr(f, "rg_kind", None) != "index"
-            f._cellvalues = [[restyle(f"{bid}__{r}_{k}", x) if isinstance(x, Paragraph) and (r == 0 or fixed) else x
-                              for k, x in enumerate(row)] for r, row in enumerate(f._cellvalues)]
-            f = _moved(c, bid, f)
+            out += [_moved(c, bid, rows_of(bid, f))] + inserted(bid)
+            continue
         out.append(f)
     return out
 
@@ -1349,7 +1403,7 @@ def _html_block(f):
         cell = lambda x: _html_block(x) if isinstance(x, Paragraph) else dict(t="p", html=escape(str(x or "")) if isinstance(x, str) else "", st=None)
         return dict(t="table", rows=[[cell(x) for x in row] for row in f._cellvalues], widths=list(f._argW),
                     pad=getattr(f, "rg_pad", 3), grid=hasattr(f, "rg_pad"), fills=fills,
-                    kind=getattr(f, "rg_kind", None), removable=getattr(f, "rg_removable", False), bid=getattr(f, "rg_bid", None), keys=getattr(f, "rg_keys", None))
+                    kind=getattr(f, "rg_kind", None), removable=getattr(f, "rg_removable", False), bid=getattr(f, "rg_bid", None), keys=getattr(f, "rg_keys", None), rowkeys=getattr(f, "rg_rowkeys", None))
     if isinstance(f, KeepTogether):
         return dict(t="keep", items=[b for b in map(_html_block, f._content) if b])
     if isinstance(f, Slot):

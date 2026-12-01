@@ -150,19 +150,21 @@ function Tbl({ b }) {
   const ctx = useContext(ImgCtx); // present only on the visible, editable pages
   const live = Boolean(ctx?.editable && b.kind);
   const noun = b.kind === "materials" ? "material" : "standard";
+  const isIns = (r) => String(b.rowkeys?.[r] || "").startsWith("ins_"); // row added from the menu
+  const dataIndex = (r) => (b.rowkeys ? b.rowkeys.slice(1, r).filter((k) => !k.startsWith("ins_")).length : r - 1); // nth report row
   const fillAt = (c, r) => {
     let color;
     for (const [sc, sr, ec, er, fill] of b.fills) if (c >= sc && c <= ec && r >= sr && r <= er) color = fill;
     return color;
   };
   return (
-    <div className={live ? "rg-tbl" : undefined} style={{ position: "relative" }}>
+    <div className={live ? "rg-tbl" : undefined} data-bid={b.bid || undefined} data-kind={b.kind || undefined} style={{ position: "relative" }}>
     {/* Collapsed borders paint half outside the table; inset by the border so the frame's clip doesn't cut the outer line. */}
     <table style={{ borderCollapse: "collapse", tableLayout: "fixed", width: `calc(${pt(b.widths.reduce((a, w) => a + w, 0))} - 0.6pt)`, marginLeft: "0.3pt" }}>
       <colgroup>{b.widths.map((w, i) => <col key={i} style={{ width: `${(100 * w) / b.widths.reduce((a, x) => a + x, 0)}%` }} />)}</colgroup>
       <tbody>
         {b.rows.map((row, r) => (
-          <tr key={r} className={live && (b.removable || b.kind === "index") && r > 0 ? "rg-row" : undefined}>
+          <tr key={r} data-rk={b.rowkeys?.[r]} className={ctx?.editable && r > 0 && ((live && (b.removable || b.kind === "index")) || isIns(r)) ? "rg-row" : undefined}>
             {row.map((cell, c) => {
               const last = c === row.length - 1;
               return (
@@ -187,9 +189,13 @@ function Tbl({ b }) {
                       </span>
                     );
                   })()}
-                  {live && b.removable && r > 0 && last && (
+                  {live && b.removable && r > 0 && last && !isIns(r) && (
                     <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${r}`}
-                      onClick={() => ctx.table("remove", b.kind, r - 1)}>✕</button>
+                      onClick={() => ctx.table("remove", b.kind, dataIndex(r))}>✕</button>
+                  )}
+                  {ctx?.editable && last && isIns(r) && (
+                    <button type="button" className="rg-row-x" title="Remove this added row" aria-label={`Remove added row ${r}`}
+                      onClick={() => ctx.removeRow(b.bid, b.rowkeys[r])}>✕</button>
                   )}
                 </td>
               );
@@ -579,6 +585,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   }, []);
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true);
   const data = payload?.data || {};
+  const dataRef = useRef(data); dataRef.current = data; // latest values for handlers kept in memoised context
 
   const imageIds = useMemo(() => Object.keys(files || {}).filter((k) => files[k]).sort(), [files]);
   const urls = useMemo(() => Object.fromEntries(imageIds.map((id) => [id, URL.createObjectURL(files[id])])), [files, imageIds]);
@@ -754,6 +761,28 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const id = `ins_${Math.random().toString(36).slice(2, 10)}`;
     onFieldChange(`ins__${pid}`, [`${kind}:${id}`, ...String(data[`ins__${pid}`] || "").split(",").filter(Boolean)].join(","));
   };
+  // Rows added to a table: tblins__<table> lists "rowKey:newId" (newId sits right below rowKey).
+  const insertTableRow = (bid, after) => {
+    const id = `ins_${Math.random().toString(36).slice(2, 10)}`;
+    onFieldChange(`tblins__${bid}`, [`${after}:${id}`, ...String(dataRef.current[`tblins__${bid}`] || "").split(",").filter(Boolean)].join(","));
+  };
+  const removeTableRowIns = (bid, rk) => {
+    const entries = String(dataRef.current[`tblins__${bid}`] || "").split(",").filter(Boolean);
+    const gone = entries.find((e) => e.endsWith(`:${rk}`));
+    if (!gone) return;
+    const after = gone.split(":")[0]; // rows added below it move up into its place
+    onFieldChange(`tblins__${bid}`, entries.filter((e) => e !== gone).map((e) => (e.startsWith(`${rk}:`) ? `${after}:${e.split(":")[1]}` : e)).join(","));
+  };
+  // Last block on page k that blocks can be added after (paragraph, table, or an image group's caption).
+  const pageAnchor = (k) => {
+    for (const i of [...(pages[k] || [])].reverse()) {
+      const b = blocks?.[i];
+      if (b?.t === "p" && b.pid) return b.pid;
+      if (b?.t === "table" && b.bid) return b.bid;
+      if (b?.t === "keep") { const p = [...b.items].reverse().find((x) => x.pid); if (p) return p.pid; }
+    }
+    return "";
+  };
   const removeInserted = (pid) => {
     const key = Object.keys(data).find((k) => k.startsWith("ins__") && String(data[k]).split(",").some((e) => e.endsWith(`:${pid}`)));
     if (!key) return;
@@ -769,10 +798,22 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (editable && ctx.pid) {
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
       if (data[`para__${ctx.pid}`] && !ctx.pid.startsWith("ins_")) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${ctx.pid}`, "") });
-      if (!ctx.inCell) items.push({ label: "Insert below", children: [["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3 (subheading)"], ["p", "Paragraph"]]
+      if (!ctx.inCell) items.push({ label: "Insert below", children: [["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3 (subheading)"], ["p", "Paragraph"], ["pg", "Blank page"]]
         .map(([k, label]) => ({ key: k, label, onClick: () => insertAfter(ctx.pid, k) })) });
-      if (ctx.pid.startsWith("ins_")) items.push({ label: "Remove this block", onClick: () => removeInserted(ctx.pid) });
+      if (ctx.pid.startsWith("ins_") && !ctx.inCell) items.push({ label: "Remove this block", onClick: () => removeInserted(ctx.pid) });
       if (data[`move_x__${ctx.pid}`] || data[`move_y__${ctx.pid}`]) items.push({ label: "Reset position", onClick: () => { onFieldChange(`move_x__${ctx.pid}`, ""); onFieldChange(`move_y__${ctx.pid}`, ""); } });
+    }
+    if (editable && ctx.bid && ctx.rowKey && ctx.tableKind !== "index") {
+      items.push({ label: "Insert row below", onClick: () => insertTableRow(ctx.bid, ctx.rowKey) });
+      if (ctx.rowKey !== "h" && ctx.prevRowKey) items.push({ label: "Insert row above", onClick: () => insertTableRow(ctx.bid, ctx.prevRowKey) });
+      if (ctx.rowKey.startsWith("ins_")) items.push({ label: "Remove this row", onClick: () => removeTableRowIns(ctx.bid, ctx.rowKey) });
+    }
+    if (editable && ctx.pageK != null) {
+      const after = pageAnchor(ctx.pageK), before = ctx.pageK > 0 ? pageAnchor(ctx.pageK - 1) : "";
+      const pageItems = [];
+      if (before) pageItems.push({ key: "before", label: "Before this page", onClick: () => insertAfter(before, "pg") });
+      if (after) pageItems.push({ key: "after", label: "After this page", onClick: () => insertAfter(after, "pg") });
+      if (pageItems.length) items.push({ label: "Add blank page", children: pageItems });
     }
     if (editable && ctx.field === "cover_title") {
       const cur = ["left", "center"].includes(data.cover_title_align) ? data.cover_title_align : "right";
@@ -791,6 +832,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, ctx: {
       paraEl, pid: paraEl?.dataset.pid || "", inCell: Boolean(paraEl?.closest("td")),
+      rowKey: e.target.closest?.("tr")?.dataset.rk || "", prevRowKey: e.target.closest?.("tr")?.previousElementSibling?.dataset.rk || "",
+      bid: e.target.closest?.("[data-bid]")?.dataset.bid || "", tableKind: e.target.closest?.("[data-bid]")?.dataset.kind || "",
+      pageK: pageEl ? Number(pageEl.dataset.page) : null,
       field: e.target.closest?.("[data-f]")?.dataset.f || "",
       image: e.target.closest?.("[data-img]")?.dataset.img || "",
       section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "",
@@ -895,6 +939,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       return el ? pageSection[Number(el.dataset.page)] || "" : "";
     },
     align: (id, a) => { onFieldChange(`img_align__${id}`, a); onFieldChange(`img_offset_x__${id}`, "0"); },
+    removeRow: (bid, rk) => removeTableRowIns(bid, rk),
     free: (id, dy) => freeBelow(viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`), dy),
     valign: (id, f, dy) => {
       const free = freeBelow(viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`), dy);

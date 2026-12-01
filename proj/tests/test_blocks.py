@@ -61,6 +61,25 @@ class Blocks(unittest.TestCase):
         out = next(b for b in flat(engine.build_html({"para__" + cid: "Rev. No."})) if b.get("bid") == table["bid"])
         self.assertIn("Rev. No.", out["rows"][0][0]["html"])
 
+    def test_table_rows_edit_and_insert_keep_colours(self):
+        st = [{"standard": f"S{i}", "requirement": f"Req {i}", "conformity": "Full Compliant"} for i in (1, 2)]
+        t = next(b for b in flat(engine.build_html({"standards": st})) if b.get("kind") == "compliance")
+        bid, (_, r1, r2) = t["bid"], t["rowkeys"]
+        d = {"standards": st, "tblins__" + bid: f"{r1}:ins_row1", f"para__{bid}__ins_row1.2": "Added", f"para__{bid}__{r2}.2": "Edited"}
+        out = next(b for b in flat(engine.build_html(d)) if b.get("kind") == "compliance")
+        self.assertEqual(out["rowkeys"], ["h", r1, "ins_row1", r2])
+        self.assertIn("Added", out["rows"][2][2]["html"])
+        self.assertIn("Edited", out["rows"][3][2]["html"])
+        self.assertIn([3, 3, 3, 3, "#32cd32"], out["fills"])  # row 2's colour moved down with it
+        # removing row 1 keeps row 2's edit (ids come from the row's wording, not its position)
+        alone = next(b for b in flat(engine.build_html({"standards": st[1:], f"para__{bid}__{r2}.2": "Edited"})) if b.get("kind") == "compliance")
+        self.assertIn("Edited", alone["rows"][1][2]["html"])
+
+    def test_blank_page(self):
+        n = lambda d: len(__import__("pymupdf").open(stream=engine.build(d)[0], filetype="pdf"))
+        tid = next(b["bid"] for b in flat(engine.build_html({})) if b.get("bid"))  # cover's last block
+        self.assertEqual(n({"ins__" + tid: "pg:ins_page1"}), n({}) + 1)
+
     def test_inline_markup_is_whitelisted(self):
         self.assertEqual(engine._inline_markup('a <b>b</b> <font color="#B00020" onload="x">c</font> <script>'),
                          'a <b>b</b> <font color="#B00020">c</font> &lt;script&gt;')
