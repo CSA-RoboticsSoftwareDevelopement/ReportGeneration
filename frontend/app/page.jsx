@@ -3026,19 +3026,6 @@ export default function ReportGenix() {
   };
 
 
-  const downloadTemplate = async (format) => {
-    try {
-      const response = await request(format === "word" ? "/api/template/word" : "/api/template");
-      const blob = await response.blob();
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = format === "word" ? "Trailer_Report_TEMPLATE.docx" : "Trailer_Report_TEMPLATE_v2.pdf";
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    } catch (error) {
-      window.alert(error.message);
-    }
-  };
 
     /* ---------------- Dashboard: report records ---------------- */
 
@@ -3435,6 +3422,54 @@ export default function ReportGenix() {
   "[&_input]:!py-1.5 [&_input]:!text-xs [&_select]:!py-1.5 [&_select]:!text-xs [&_textarea]:!text-xs " +
   "[&_label]:!text-[10px] [&_span]:!text-[10px] [&_h2]:!text-base [&_h3]:!text-sm [&_section]:!p-3 [&_section]:!rounded-xl";
 
+  // Right-click menu on the template: everything that isn't typing a value.
+  const templateMenu = ({ field, image, section }) => {
+    const sec = reportSections.find((item) => item.id === section);
+    const pick = (onFile) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/*";
+      input.onchange = () => input.files?.[0] && onFile(input.files[0]);
+      input.click();
+    };
+    const isSchemaImage = (sid, id) => (reportSections.find((item) => item.id === sid)?.images || []).some((img) => img.id === id);
+    const items = [];
+    if (field) items.push({ label: "Clear field", onClick: () => setData((current) => ({ ...current, [field]: "" })) });
+    if (image && image !== "fatigue") {
+      items.push(
+        { label: "Replace image…", onClick: () => pick((file) => handleFileChange(image, file)) },
+        { label: "Remove image", onClick: () => {
+          handleFileChange(image, null);
+          if (isSchemaImage(section, image)) setRemovedSchemaImages((current) => ({ ...current, [`${section}:${image}`]: true }));
+          else setExtraImages((current) => ({ ...current, [section]: (current[section] || []).filter((item) => item.id !== image) }));
+        } },
+      );
+    }
+    (sec?.images || []).filter((img) => !files[img.id]).forEach((img) => items.push({
+      label: `Add image: ${img.label}`,
+      onClick: () => pick((file) => {
+        setRemovedSchemaImages((current) => ({ ...current, [`${sec.id}:${img.id}`]: false }));
+        handleFileChange(img.id, file);
+      }),
+    }));
+    if (sec?.images?.length) items.push({ label: "Add extra figure…", onClick: () => pick((file) => {
+      const id = `extra_${sec.id}_${Date.now()}`;
+      setExtraImages((current) => ({ ...current, [sec.id]: [...(current[sec.id] || []), { id, label: "", h: 60 }] }));
+      setData((current) => ({ ...current, [`cap__${id}`]: "" }));
+      setFiles((current) => ({ ...current, [id]: file }));
+    }) });
+    if (items.length) items.push({ divider: true });
+    items.push(
+      { label: "Undo", disabled: !changeHistory.length, onClick: undoChange },
+      { label: "Redo", disabled: !changeRedo.length, onClick: redoChange },
+      { divider: true },
+      { label: "Go to section", children: reportSections.map((item) => ({ label: item.title, onClick: () => router.push(`/${encodeURIComponent(item.id)}`) })) },
+      { label: "Download PDF", onClick: () => generate("pdf") },
+      { label: "Download Word", onClick: () => generate("word") },
+    );
+    return items;
+  };
+
   const sectionFieldsPanel = (
     <div className="space-y-3">
       <details open className="rounded-xl border border-[#234b63] bg-[#0a2744]/60">
@@ -3507,7 +3542,6 @@ export default function ReportGenix() {
                 )}
                 <span className="hidden max-w-[160px] truncate sm:inline">{user.full_name || user.email}</span>
               </button>
-              <ActionButton variant="ghost" onClick={() => downloadTemplate("pdf")} className="hidden !px-4 !py-2 sm:inline-flex">Blank PDF</ActionButton>
               <ActionButton variant="ghost" onClick={logout} className="shrink-0 !px-3 !py-2 sm:!px-4">Sign out</ActionButton>
             </div>
           </div>
@@ -3600,6 +3634,7 @@ export default function ReportGenix() {
                   files={files}
                   request={request}
                   focusSection={activeSection.id}
+                  contextMenu={templateMenu}
                   onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}
                   actions={
                     <button type="button" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="rounded-md bg-[#f84f63] px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">{busy === "pdf" ? "Creating PDF…" : "Download PDF"}</button>

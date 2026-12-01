@@ -931,6 +931,30 @@ def _squash(story):
         out.pop()
     return out
 
+def _para_overrides(c, sid, flowables):
+    """Number a section's top-level paragraphs; data["para__<sid>__<n>"] replaces that paragraph's text.
+
+    shortcut: numbering is positional, so a conditional paragraph (e.g. a pass/fail verdict) appearing
+    earlier shifts later numbers; upgrade to explicit paragraph ids if that becomes a problem.
+    """
+    out, n = [], 0
+    for f in flowables:
+        if isinstance(f, Paragraph):
+            n += 1
+            pid = f"{sid}__{n}"
+            text = c.d.get("para__" + pid)
+            if isinstance(text, str) and text.strip():
+                # {field} tokens stay live: they are filled from the report data like the default wording
+                body = re.sub(r"\{([A-Za-z0-9_-]+)\}", lambda m: c.v(m[1]) if m[1] in c.labels or m[1] in c.d else m[0],
+                              escape(text.strip()).replace("\n", "<br/>"))
+                g = Paragraph(body, f.style, bulletText=f.bulletText)
+                g.rg_main = getattr(f, "rg_main", False)
+                f = g
+            f.rg_pid = pid
+        out.append(f)
+    return out
+
+
 def _story(c, ids, template):
     story = []
     analysis_ids = {s["id"] for s in SECTIONS if re.fullmatch(r"a\d+", str(s["id"]), re.I)}
@@ -960,7 +984,7 @@ def _story(c, ids, template):
             sub = _subsection_story(c, did, n)
             if sub:
                 sec = _add_tail(sec, sub + [PageBreak()])
-            out += sec
+            out += _para_overrides(c, did, sec)
         return out
 
     inserted = False
@@ -980,7 +1004,7 @@ def _story(c, ids, template):
             sec.append(PageBreak())
         else:
             sec = [PageMarker(s["id"])] + BUILD[s["id"]](c)
-        story += _add_tail(sec, c.extra_slots(s["id"]))
+        story += _para_overrides(c, s["id"], _add_tail(sec, c.extra_slots(s["id"])))
     if dyn and not inserted:
         story += analysis_story()
     return _squash(story) or [Spacer(1, 1)]
@@ -1050,7 +1074,7 @@ def _html_style(st):
 
 def _html_block(f):
     if isinstance(f, Paragraph):
-        out = dict(t="p", html=_html_markup(f.text), st=_html_style(f.style))
+        out = dict(t="p", html=_html_markup(f.text), st=_html_style(f.style), pid=getattr(f, "rg_pid", None))
         if f.bulletText:
             out.update(bullet=f.bulletText, bi=f.style.bulletIndent, bmono=f.style.bulletFontName == "Courier")
         return out

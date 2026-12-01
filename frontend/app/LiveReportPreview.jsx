@@ -23,9 +23,18 @@ const FONT_CSS =
   ".rg-edit [data-f]:hover{background:#d4e3f5}" +
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
   // empty while focused: show the field name as a hint so the box keeps its size
+  ".rg-edit [data-pid]:hover{outline:1px dashed #b8c4d4;outline-offset:2px}" +
+  ".rg-edit [data-pid][contenteditable]:focus{outline:1.5px solid #4F81BD;outline-offset:2px;background:#fffbe0}" +
   ".rg-edit [data-f]:focus:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic}";
 const FOOTER = [["rae_no", "RAE No."], ["applicant", "Applicant"], ["project_name", "Project name"]];
 const pt = (v) => `${v}pt`;
+// Page views: zoom from the visible area (w, h in px). "spread" lays pages out two across.
+const VIEWS = {
+  width: { label: "Fit width", zoom: (w) => w / (PAGE_W * PX) },
+  page: { label: "Fit page", zoom: (w, h) => Math.min(w / (PAGE_W * PX), h / (PAGE_H * PX)) },
+  actual: { label: "Actual size (100%)", zoom: () => 1 },
+  spread: { label: "Two pages", zoom: (w) => (w - 12) / (2 * PAGE_W * PX) },
+};
 
 function Para({ b }) {
   const s = b.st;
@@ -40,6 +49,7 @@ function Para({ b }) {
         <span style={{ ...font, position: "absolute", top: pt(s.sb), left: pt(b.bi), fontFamily: b.bmono ? "Courier, monospace" : font.fontFamily }}>{b.bullet}</span>
       )}
       <div
+        data-pid={b.pid || undefined}
         style={{ ...font, color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal" }}
         dangerouslySetInnerHTML={html}
       />
@@ -83,7 +93,7 @@ const Block = memo(function Block({ b, urls, onImg }) {
     return (
       <div style={{ display: "flex", justifyContent: justify }}>
         {src
-          ? <img src={src} alt="" onLoad={onImg} style={{ display: "block", maxWidth: "100%", maxHeight: pt(b.h) }} />
+          ? <img data-img={b.id} src={src} alt="" onLoad={onImg} style={{ display: "block", maxWidth: "100%", maxHeight: pt(b.h) }} />
           : <div style={{ width: "100%", height: pt(b.h), border: "0.8pt dashed #9AA5B5" }} />}
       </div>
     );
@@ -138,6 +148,27 @@ function patch(root, data, toc, editable, only = null) {
   });
 }
 
+function MenuList({ items, close, flip }) {
+  return (
+    <div role="menu" className="min-w-[220px] rounded-lg border border-[#2f5b75] bg-[#0b2b47] py-1 text-sm text-[#d8e8ea] shadow-2xl">
+      {items.map((it, i) => it.divider ? <div key={i} className="my-1 border-t border-[#2a5068]" /> : (
+        <div key={i} className="group relative">
+          <button type="button" role="menuitem" disabled={it.disabled}
+            onClick={() => { if (it.children) return; close(); it.onClick?.(); }}
+            className="flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-[#16415f] focus:bg-[#16415f] focus:outline-none disabled:opacity-40">
+            <span>{it.label}</span>{it.children && <span aria-hidden="true">›</span>}
+          </button>
+          {it.children && (
+            <div className={`absolute top-0 hidden max-h-[60vh] overflow-y-auto group-hover:block group-focus-within:block ${flip ? "right-full" : "left-full"}`}>
+              <MenuList items={it.children} close={close} flip={flip} />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Chrome({ n, total, cover, data, qr }) {
   const abs = (style) => ({ position: "absolute", ...style });
   const helv = (size) => ({ fontFamily: FAMILY.h, fontSize: pt(size) });
@@ -182,16 +213,22 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "" }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null }) {
   const editable = Boolean(onFieldChange);
   const pendingRef = useRef(null), scrolledRef = useRef("");
-  const editing = () => document.activeElement?.closest?.(".rg-live [data-f]");
+  const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]");
+  const [menu, setMenu] = useState(null);
+  const paraHtml = useRef("");
   const [blocks, setBlocks] = useState(null);
   const [error, setError] = useState("");
   const [pages, setPages] = useState([]);
   const [fontsReady, setFontsReady] = useState(false);
   const [imgTick, setImgTick] = useState(0);
-  const [zoom, setZoom] = useState(0.6);
+  const [box, setBox] = useState({ w: 800, h: 600 });
+  const [view, setViewState] = useState("width");
+  useEffect(() => { const v = localStorage.getItem("rg-view"); if (VIEWS[v]) setViewState(v); }, []);
+  const setView = (v) => { setViewState(v); localStorage.setItem("rg-view", v); };
+  const zoom = VIEWS[view].zoom(box.w - 24, box.h - 24);
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true);
   const data = payload?.data || {};
 
@@ -226,7 +263,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setZoom((entry.contentRect.width - 24) / (PAGE_W * PX)));
+    const ro = new ResizeObserver(([entry]) => setBox({ w: entry.contentRect.width, h: entry.contentRect.height }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -244,9 +281,66 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   }, [pages, blocks]);
 
 
+  const pageSection = useMemo(() => {
+    let cur = "";
+    return pages.map((page) => { page.forEach((i) => { const b = blocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
+  }, [pages, blocks]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const box = boxRef.current;
+    window.addEventListener("mousedown", close); window.addEventListener("keydown", close); window.addEventListener("resize", close);
+    box?.addEventListener("scroll", close);
+    return () => {
+      window.removeEventListener("mousedown", close); window.removeEventListener("keydown", close); window.removeEventListener("resize", close);
+      box?.removeEventListener("scroll", close);
+    };
+  }, [menu]);
+
+  // Default wording: edit as plain text; values become {field} tokens so they stay live after the edit.
+  const startParaEdit = (el, x, y) => {
+    if (!el || el.isContentEditable) return;
+    paraHtml.current = el.innerHTML;
+    el.querySelectorAll("[data-f]").forEach((f) => f.replaceWith(`{${f.dataset.f}}`));
+    el.dataset.orig = el.innerText;
+    el.contentEditable = "plaintext-only";
+    el.focus({ preventScroll: true });
+    const r = x != null && document.caretRangeFromPoint?.(x, y), sel = window.getSelection();
+    if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
+    else { sel.selectAllChildren(el); sel.collapseToEnd(); }
+  };
+  const endParaEdit = (el) => {
+    el.removeAttribute("contenteditable");
+    const text = el.innerText.replace(/\u00a0/g, " ").trim();
+    if (text !== (el.dataset.orig || "").trim()) onFieldChange(`para__${el.dataset.pid}`, text); // "" restores the default
+    else el.innerHTML = paraHtml.current; // unchanged: put the live value spans back
+    delete el.dataset.orig;
+  };
+
+  const onContextMenu = (e) => {
+    const paraEl = e.target.closest?.("[data-pid]");
+    const pid = paraEl?.dataset.pid;
+    const pageEl = e.target.closest?.("[data-page]");
+    const items = [];
+    if (editable && pid) {
+      items.push({ label: "Edit text", onClick: () => startParaEdit(paraEl) });
+      if (data[`para__${pid}`]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${pid}`, "") });
+    }
+    items.push(...(contextMenu?.({
+      field: e.target.closest?.("[data-f]")?.dataset.f || "",
+      image: e.target.closest?.("[data-img]")?.dataset.img || "",
+      section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "",
+    }) || []));
+    if (items.length) items.push({ divider: true });
+    items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: `${view === key ? "✓ " : ""}${v.label}`, onClick: () => setView(key) })) });
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
   useEffect(() => {
     if (!focusSection || scrolledRef.current === focusSection || !blocks || !pages.length) return;
-    const k = pages.findIndex((page) => page.some((i) => blocks[i].t === "mark" && blocks[i].key === focusSection));
+    const k = pages.findIndex((page) => page.some((i) => blocks[i]?.t === "mark" && blocks[i].key === focusSection));
     if (k >= 0) { viewRef.current?.children[k]?.scrollIntoView({ block: "start" }); scrolledRef.current = focusSection; }
   }, [focusSection, pages, blocks]);
 
@@ -276,6 +370,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       if (range && el.contains(range.startContainer)) { sel.removeAllRanges(); sel.addRange(range); }
       else { sel.selectAllChildren(el); sel.collapseToEnd(); }
     },
+    onDoubleClick: (e) => {
+      if (e.target.closest?.("[data-f]")) return; // values are single-click
+      startParaEdit(e.target.closest?.("[data-pid]"), e.clientX, e.clientY);
+    },
     onFocus: (e) => {
       const el = e.target.closest?.("[data-f]");
       if (!el) return;
@@ -292,8 +390,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       clearTimeout(flushTimer.current);
       flushTimer.current = setTimeout(flush, 250);
     },
-    onKeyDown: (e) => { if (e.key === "Enter" && !e.shiftKey && e.target.closest?.("[data-f]")) { e.preventDefault(); e.target.blur(); } },
-    onBlur: () => {
+    onKeyDown: (e) => { if (e.key === "Enter" && !e.shiftKey && e.target.closest?.("[data-f], [data-pid][contenteditable]")) { e.preventDefault(); e.target.blur(); } },
+    onBlur: (e) => {
+      const p = e.target.closest?.("[data-pid][contenteditable]");
+      if (p && !e.target.closest("[data-f]")) endParaEdit(p);
       flush();
       requestAnimationFrame(() => {
         if (editing()) return;
@@ -306,7 +406,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const removed = payload?.removed_images || [];
   const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png`;
   const onImg = useCallback(() => setImgTick((t) => t + 1), []);
-  const cover = Boolean(blocks && pages[0]?.some((i) => blocks[i].t === "mark" && blocks[i].key === "cert"));
+  const cover = Boolean(blocks && pages[0]?.some((i) => blocks[i]?.t === "mark" && blocks[i].key === "cert"));
 
   return (
     <div ref={boxRef} className="rg-live relative h-full overflow-y-auto overflow-x-hidden rounded-xl border border-[#2a5068] bg-[#061d31]">
@@ -324,16 +424,25 @@ export default function LiveReportPreview({ payload, files, request, actions = n
           {blocks.map((b, i) => <div key={i}><Block b={b} urls={urls} onImg={onImg} /></div>)}
         </div>
       )}
-      <div ref={viewRef} {...editHandlers} className={editable ? "rg-edit" : undefined} style={{ zoom, padding: `${12 / zoom}px`, display: "flex", flexDirection: "column", alignItems: "center", gap: `${12 / zoom}px` }}>
+      <div ref={viewRef} {...editHandlers} onContextMenu={onContextMenu} className={editable ? "rg-edit" : undefined} style={{ zoom, padding: `${12 / zoom}px`, display: "flex", gap: `${12 / zoom}px`, ...(view === "spread"
+          ? { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignContent: "flex-start" }
+          : { flexDirection: "column", alignItems: "center" }) }}>
         {blocks && pages.map((page, k) => (
-          <div key={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)" }}>
+          <div key={k} data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)" }}>
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} />
             <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), overflow: "hidden" }}>
-              {page.map((i) => <div key={i}><Block b={blocks[i]} urls={urls} onImg={onImg} /></div>)}
+              {/* pages can lag one render behind new blocks (re-paginated before paint): skip stale indices */}
+              {page.map((i) => blocks[i] && <div key={i}><Block b={blocks[i]} urls={urls} onImg={onImg} /></div>)}
             </div>
           </div>
         ))}
       </div>
+      {menu && (
+        <div style={{ position: "fixed", left: Math.min(menu.x, window.innerWidth - 240), top: Math.min(menu.y, window.innerHeight - 32 * menu.items.length - 16), zIndex: 100 }}
+          onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+          <MenuList items={menu.items} close={() => setMenu(null)} flip={menu.x > window.innerWidth - 480} />
+        </div>
+      )}
     </div>
   );
 }
