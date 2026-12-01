@@ -3546,8 +3546,31 @@ export default function ReportGenix() {
     }
   };
 
+  // Row ✕ in the template's compliance / materials tables: index is the table's body row (same order the engine uses).
+  const removeTableRow = (kind, index) => {
+    if (kind === "materials") {
+      const MATERIAL_KEYS = ["material", "fu", "fy", "young", "nu", "rho"];
+      const target = materialRows(data).filter((row) => MATERIAL_KEYS.some((key) => String(row[key] ?? "").trim()))[index];
+      if (target) setData((current) => withMaterialRows(current, materialRows(current).filter((row) => row.id !== target.id)));
+      return;
+    }
+    const refs = standards.flatMap((row) => (row.picked?.length
+      ? row.picked.map((picked) => ({ rowId: row.id, pickedId: picked.id }))
+      : row.standard || row.requirement ? [{ rowId: row.id }] : []));
+    const ref = refs[index];
+    if (!ref) return;
+    setStandards((current) => current.flatMap((row) => {
+      if (row.id !== ref.rowId) return [row];
+      if (ref.pickedId === undefined) return [];
+      const picked = row.picked.filter((item) => item.id !== ref.pickedId);
+      return picked.length ? [{ ...row, picked, clauseIds: (row.clauseIds || []).filter((id) => String(id) !== String(ref.pickedId)) }] : [];
+    }));
+  };
+
   // Right-click menu on the template: everything that isn't typing a value.
-  const templateMenu = ({ field, image, section }) => {
+  const templateMenu = ({ field, image, section, only }) => {
+    if (only === "compliance") return complianceMenu();
+    if (only === "materials") return materialsMenu();
     const sec = reportSections.find((item) => item.id === section);
     const pick = pickImageFile;
     const items = [];
@@ -3753,6 +3776,7 @@ export default function ReportGenix() {
                   focusSection={activeSection.id}
                   contextMenu={templateMenu}
                   onImageAction={templateImageAction}
+                  onTableRemove={removeTableRow}
                   onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}
                   actions={<>
                     <button type="button" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="rounded-md bg-[#f84f63] px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">{busy === "pdf" ? "Creating PDF…" : "Download PDF"}</button>

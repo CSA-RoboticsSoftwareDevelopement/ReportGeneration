@@ -640,6 +640,7 @@ def sec_summary(c):
     else:
         rows.append([Paragraph("1", s["cellc"]), Paragraph(c.ph("add standards in the report builder"), s["cell"]), Paragraph("", s["cell"]), Paragraph("", s["cell"])])
     t = c.tbl(rows, widths, pad=8)
+    t.rg_kind, t.rg_removable = "compliance", bool(standards) and not c.tpl  # live preview: add/remove row icons
     if fills: t.setStyle(TableStyle(fills))
     return out + [t, PageBreak()]
 
@@ -670,6 +671,10 @@ def sec_geometry(c):
     out.append(Spacer(1, 8))
     return out + c.slot("geo_iso", "3D Isometric Model", 90) + c.slot("geo_top", "Top View showing the length and width of the trailer", 85) \
         + c.slot("geo_side", "Side View showing the distance of suspension from coupling", 85) + [PageBreak()]
+
+def _tagged(t, kind, removable):
+    t.rg_kind, t.rg_removable = kind, removable  # live preview: add/remove row icons
+    return t
 
 def sec_methodology(c):
     s = c.s
@@ -707,7 +712,7 @@ def sec_methodology(c):
         mat.append([Paragraph(c.v(k), s["cellc"]) for k in ("material", "fu", "fy", "young", "nu", "rho")])
     out += [PageMarker("mat", toc=True), Spacer(1, 10), c.P("4.3 Material", "h16"),
             c.P("The material properties used in the analysis are assumed to be linear, elastic, isotropic, and homogeneous as per the requirements of the Australian Standard AS 4100-2020 for structural steel design."),
-            c.tbl(mat, [84, 77, 77, 77, 77, 76], pad=6)]
+            _tagged(c.tbl(mat, [84, 77, 77, 77, 77, 76], pad=6), "materials", bool(material_rows) and not c.tpl)]
     return out + [PageBreak()]
 
 def sec_meshing(c):
@@ -1129,7 +1134,8 @@ def _html_block(f):
                 fills.append([sc % nc, sr % nr, ec % nc, er % nr, "#" + color.hexval()[2:]])
         cell = lambda x: _html_block(x) if isinstance(x, Paragraph) else dict(t="p", html=escape(str(x or "")) if isinstance(x, str) else "", st=None)
         return dict(t="table", rows=[[cell(x) for x in row] for row in f._cellvalues], widths=list(f._argW),
-                    pad=getattr(f, "rg_pad", 3), grid=hasattr(f, "rg_pad"), fills=fills)
+                    pad=getattr(f, "rg_pad", 3), grid=hasattr(f, "rg_pad"), fills=fills,
+                    kind=getattr(f, "rg_kind", None), removable=getattr(f, "rg_removable", False))
     if isinstance(f, KeepTogether):
         return dict(t="keep", items=[b for b in map(_html_block, f._content) if b])
     if isinstance(f, Slot):

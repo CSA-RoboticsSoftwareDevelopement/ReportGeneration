@@ -25,6 +25,11 @@ const FONT_CSS =
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
   // empty while focused: show the field name as a hint so the box keeps its size
   ".rg-edit [data-pid]:hover{outline:1px dashed #b8c4d4;outline-offset:2px}" +
+  // table row remove (on hover) and add icons for the compliance / materials tables
+  ".rg-row-x{position:absolute;top:2pt;right:2pt;width:13pt;height:13pt;border-radius:50%;border:0;background:#B00020;color:#fff;font:700 7.5pt/13pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:0;transition:opacity .15s;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
+  ".rg-row:hover .rg-row-x,.rg-row-x:focus-visible{opacity:1}" +
+  ".rg-tbl-add{position:absolute;left:-7pt;bottom:-7pt;width:15pt;height:15pt;border-radius:50%;border:0;background:#4F81BD;color:#fff;font:700 11pt/15pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:.45;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
+  ".rg-tbl:hover .rg-tbl-add,.rg-tbl-add:focus-visible{opacity:1}" +
   ".rg-edit [data-pid][contenteditable]:focus{outline:1.5px solid #4F81BD;outline-offset:2px;background:#fffbe0}" +
   ".rg-edit [data-f]:focus:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic}";
 const FOOTER = [["rae_no", "RAE No."], ["applicant", "Applicant"], ["project_name", "Project name"]];
@@ -59,32 +64,48 @@ function Para({ b }) {
 }
 
 function Tbl({ b }) {
+  const ctx = useContext(ImgCtx); // present only on the visible, editable pages
+  const live = Boolean(ctx?.editable && b.kind);
+  const noun = b.kind === "materials" ? "material" : "standard";
   const fillAt = (c, r) => {
     let color;
     for (const [sc, sr, ec, er, fill] of b.fills) if (c >= sc && c <= ec && r >= sr && r <= er) color = fill;
     return color;
   };
   return (
-    // Collapsed borders paint half outside the table; inset by the border so the frame's clip doesn't cut the outer line.
+    <div className={live ? "rg-tbl" : undefined} style={{ position: "relative" }}>
+    {/* Collapsed borders paint half outside the table; inset by the border so the frame's clip doesn't cut the outer line. */}
     <table style={{ borderCollapse: "collapse", tableLayout: "fixed", width: `calc(${pt(b.widths.reduce((a, w) => a + w, 0))} - 0.6pt)`, marginLeft: "0.3pt" }}>
       <colgroup>{b.widths.map((w, i) => <col key={i} style={{ width: `${(100 * w) / b.widths.reduce((a, x) => a + x, 0)}%` }} />)}</colgroup>
       <tbody>
         {b.rows.map((row, r) => (
-          <tr key={r}>
-            {row.map((cell, c) => (
-              <td key={c} style={{ border: b.grid ? `0.6pt solid ${NAVY}` : "none", padding: `${pt(b.pad)} 6pt`, verticalAlign: "middle", background: fillAt(c, r) }}>
-                <Para b={cell} />
-              </td>
-            ))}
+          <tr key={r} className={live && b.removable && r > 0 ? "rg-row" : undefined}>
+            {row.map((cell, c) => {
+              const last = c === row.length - 1;
+              return (
+                <td key={c} style={{ border: b.grid ? `0.6pt solid ${NAVY}` : "none", padding: `${pt(b.pad)} 6pt`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
+                  <Para b={cell} />
+                  {live && b.removable && r > 0 && last && (
+                    <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${r}`}
+                      onClick={() => ctx.table("remove", b.kind, r - 1)}>✕</button>
+                  )}
+                </td>
+              );
+            })}
           </tr>
         ))}
       </tbody>
     </table>
+    {live && (
+      <button type="button" className="rg-tbl-add" title={`Add ${noun}`} aria-label={`Add ${noun}`}
+        onClick={(e) => ctx.table("add", b.kind, -1, e.clientX, e.clientY)}>+</button>
+    )}
+    </div>
   );
 }
 
 const MM = 72 / 25.4; // pt per mm (engine image sizes/offsets are stored in mm)
-// Image interaction state for the visible pages (absent in the hidden measuring copy).
+// Interaction state for the visible pages (absent in the hidden measuring copy).
 const ImgCtx = createContext(null);
 
 /* An image placed exactly like engine.Slot: fitted into (frame width x height), aligned, then shifted by dx. */
@@ -286,7 +307,7 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null, onImageAction = null }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null }) {
   const editable = Boolean(onFieldChange);
   const pendingRef = useRef(null), scrolledRef = useRef("");
   const toolbarRef = useRef(null);
@@ -472,6 +493,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
 
   // Items are rebuilt from the click context on every render, so toggles (e.g. materials) show current state.
   const menuItemsFor = (ctx) => {
+    if (ctx.only) return contextMenu?.({ only: ctx.only }) || []; // a table's + opens just its picker
     const items = [];
     if (editable && ctx.pid) {
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
@@ -567,13 +589,14 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const imgCtx = useMemo(() => editable ? {
     editable: true, selected: selImg, drag, setDrag, select: setSelImg, zoom: () => zoomRef.current,
     commit: (k, v) => onFieldChange(k, v),
+    table: (act, kind, index, x, y) => (act === "add" ? setMenu({ x, y, ctx: { only: kind } }) : onTableRemove?.(kind, index)),
     align: (id, a) => { onFieldChange(`img_align__${id}`, a); onFieldChange(`img_offset_x__${id}`, "0"); },
     action: (act, id) => {
       const el = viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`)?.closest("[data-page]");
       if (act !== "edit") setSelImg(null);
       onImageAction?.(act, id, el ? pageSection[Number(el.dataset.page)] || "" : "");
     },
-  } : null, [editable, selImg, drag, onFieldChange, onImageAction, pageSection]);
+  } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, pageSection]);
 
   const removed = payload?.removed_images || [];
   const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png`;
