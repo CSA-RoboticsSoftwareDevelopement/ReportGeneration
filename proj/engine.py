@@ -329,6 +329,11 @@ class NumCanvas(rl_canvas.Canvas):
         room = COVER_TITLE_W - title_width * k  # band from x=190 (right of the logo) to the right margin
         x = W - right_margin - COVER_TITLE_W + room * {"left": 0, "center": .5}.get(self.meta.get("title_align"), 1)
         base = H - 82
+        try:  # dragged in the live template (pt); same clamps as the template
+            x += max(-300, min(float(self.meta.get("title_dx") or 0), 300))
+            base -= max(-40, min(float(self.meta.get("title_dy") or 0), 120))
+        except (TypeError, ValueError):
+            pass
         for i, ch in enumerate(title):
             size = (36 if i == 0 else 22) * k
             c.setFont(COVER_TITLE_FONT, size)
@@ -1270,7 +1275,8 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
     qr = None if "qr" in c.removed else (images.get("qr") or make_qr_png("https://csaengineering.com.au/verify", 22))
     meta = {"footer": [part("rae_no", "RAE No."), part("applicant", "Applicant"), part("project_name", "Project name"), ("Certification Report", True)],
             "cover": cover, "qr": qr, "title": str(c.raw("cover_title") or "").strip().upper()[:60],
-            "title_align": str(c.raw("cover_title_align") or "right")}
+            "title_align": str(c.raw("cover_title_align") or "right"),
+            "title_dx": c.raw("cover_title_dx"), "title_dy": c.raw("cover_title_dy")}
     canvas = functools.partial(NumCanvas, meta=meta, section_pages=section_pages, toc_pages=toc_pages)
     doc.build(story, canvasmaker=canvas)
     return buf.getvalue(), c.warn, section_pages, toc_pages

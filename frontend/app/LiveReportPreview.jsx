@@ -40,9 +40,13 @@ const FONT_CSS =
   ".rg-mv:hover>.rg-handle,.rg-handle:focus-visible{opacity:1}" +
   ".rg-edit [data-f]:focus:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic}";
 /* Cover title: an editable field (cover_title). Typed in any case, shown in capitals; a long title shrinks to fit
-   beside the logo like engine COVER_TITLE_W. */
-function CoverTitle({ align }) {
-  const ref = useRef(null), [k, setK] = useState(1);
+   beside the logo like engine COVER_TITLE_W. Its ⠿ handle drags it (cover_title_dx/dy in pt, same clamps as the
+   engine), snapping to the page centre, the text column's edges/centre and its original height. */
+const TITLE_BAND = { left: 612 - 32 - 390, width: 390 }; // pt, engine COVER_TITLE_W band
+const clampTitle = (dx, dy) => [Math.min(Math.max(dx, -300), 300), Math.min(Math.max(dy, -40), 120)];
+function CoverTitle({ align, dx0, dy0 }) {
+  const ctx = useContext(ImgCtx);
+  const ref = useRef(null), [k, setK] = useState(1), [live, setLive] = useState(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -50,10 +54,44 @@ function CoverTitle({ align }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  useEffect(() => setLive(null), [dx0, dy0]); // the saved position arrived
+  const [dx, dy] = clampTitle(live?.dx ?? (Number(dx0) || 0), live?.dy ?? (Number(dy0) || 0));
+  const startDrag = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const scale = ctx.zoom() * PX, x0 = e.clientX, y0 = e.clientY;
+    const w = ref.current.offsetWidth / PX * k; // title width in pt
+    const f = { left: 0, center: 0.5 }[align] ?? 1, left0 = TITLE_BAND.left + (TITLE_BAND.width - w) * f; // left edge at dx=0
+    const targets = [[PAGE_W / 2 - w / 2, PAGE_W / 2], [FX + FW / 2 - w / 2, FX + FW / 2], [FX, FX], [FX + FW - w, FX + FW]];
+    let last = null;
+    const move = (ev) => {
+      let [nx, ny] = clampTitle(dx + (ev.clientX - x0) / scale, dy + (ev.clientY - y0) / scale), gx = null, gy = null;
+      for (const [l, g] of targets) if (Math.abs(left0 + nx - l) < SNAP) { nx = l - left0; gx = g; }
+      if (Math.abs(ny) < SNAP) { ny = 0; gy = true; }
+      last = { dx: nx, dy: ny, gx, gy };
+      setLive(last);
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      if (!last) return;
+      setLive({ ...last, gx: null, gy: null });
+      ctx.commit("cover_title_dx", last.dx.toFixed(1));
+      ctx.commit("cover_title_dy", last.dy.toFixed(1));
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  };
   return (
-    <span style={{ display: "inline-block", transform: `scale(${k})`, transformOrigin: `${["left", "center"].includes(align) ? align : "right"} bottom` }}>
-      <span ref={ref} className="rg-cover" data-f="cover_title" data-l="Cover title" data-d="CERTIFICATE OF CONFORMITY" style={{ display: "inline-block", fontSize: pt(22), textTransform: "uppercase" }}>CERTIFICATE OF CONFORMITY</span>
-    </span>
+    <>
+      {live?.gx != null && <span style={{ position: "absolute", left: pt(live.gx - TITLE_BAND.left), top: "-200pt", height: "400pt", borderLeft: "0.8pt dashed #E0007A", pointerEvents: "none", zIndex: 5 }} />}
+      {live?.gy && <span style={{ position: "absolute", left: pt(-TITLE_BAND.left), width: pt(PAGE_W), bottom: 0, borderTop: "0.8pt dashed #E0007A", pointerEvents: "none", zIndex: 5 }} />}
+      <span className={ctx?.editable ? "rg-mv" : undefined} style={{ display: "inline-block", transform: `translate(${pt(dx)}, ${pt(dy)})` }}>
+        {ctx?.editable && <button type="button" className="rg-handle" style={{ top: "50%", marginTop: "-7pt", fontFamily: "Helvetica, Arial, sans-serif", fontWeight: 400 }}
+          title="Drag to move the title (snaps to guides)" aria-label="Move cover title" onMouseDown={startDrag}>⠿</button>}
+        <span style={{ display: "inline-block", transform: `scale(${k})`, transformOrigin: `${["left", "center"].includes(align) ? align : "right"} bottom` }}>
+          <span ref={ref} className="rg-cover" data-f="cover_title" data-l="Cover title" data-d="CERTIFICATE OF CONFORMITY" style={{ display: "inline-block", fontSize: pt(22), textTransform: "uppercase" }}>CERTIFICATE OF CONFORMITY</span>
+        </span>
+      </span>
+    </>
   );
 }
 
@@ -456,7 +494,7 @@ function Chrome({ n, total, cover, data, qr }) {
           <img src={`${ASSET}watermark.png`} alt="" style={abs({ left: pt(125), top: pt(206), width: pt(414), height: pt(334), objectFit: "contain", opacity: 0.26 })} />
           <img src={`${ASSET}logo.png`} alt="CSA Engineering" style={abs({ left: pt(76), top: pt(42), width: pt(106), height: pt(58), objectFit: "contain", objectPosition: "left center" })} />
           <div style={abs({ left: pt(PAGE_W - 32 - 390), width: pt(390), bottom: pt(PAGE_H - 82 - 7.5), textAlign: ["left", "center"].includes(data.cover_title_align) ? data.cover_title_align : "right", fontFamily: "Verdana, sans-serif", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" })}>
-            <CoverTitle align={data.cover_title_align} />
+            <CoverTitle align={data.cover_title_align} dx0={data.cover_title_dx} dy0={data.cover_title_dy} />
           </div>
           <div style={abs({ left: pt(90), top: pt(636), ...carl(10.6, 12.75) })}>
             {["Composite Structures Australia Pty Ltd", "www.csaengineering.com.au", "info@csaengineering.com.au", "8/8 Christensen Road, Stapylton Qld 4207.", "P: +61 452 292 355"].map((t) => <div key={t}>{t}</div>)}
@@ -738,6 +776,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     }
     if (editable && ctx.field === "cover_title") {
       const cur = ["left", "center"].includes(data.cover_title_align) ? data.cover_title_align : "right";
+      if (Number(data.cover_title_dx) || Number(data.cover_title_dy)) items.push({ label: "Reset title position", onClick: () => { onFieldChange("cover_title_dx", ""); onFieldChange("cover_title_dy", ""); } });
       items.push({ label: "Align title", children: [["left", "Left"], ["center", "Centre"], ["right", "Right"]]
         .map(([k, label]) => ({ key: k, label: `${cur === k ? "✓ " : ""}${label}`, onClick: () => onFieldChange("cover_title_align", k) })) });
     }
