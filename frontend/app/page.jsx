@@ -597,6 +597,29 @@ function LoginScreen({ authMode, setAuthMode, authForm, setAuthForm, submit, sta
 /* ------------------------------------------------------------------ */
 
 
+// Report materials (data.materials rows, mirrored into the legacy root fields) shared by the
+// material editor and the template's right-click Materials menu.
+const newMaterialId = () => (typeof crypto !== "undefined" && crypto.randomUUID
+  ? crypto.randomUUID()
+  : `material-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+const materialRows = (data) => (Array.isArray(data.materials)
+  ? data.materials
+  : data.material
+    ? [{ id: "legacy-material", mode: "library", selectedId: "", material: data.material, fu: data.fu ?? "", fy: data.fy ?? "",
+        young: data.young ?? "", nu: data.nu ?? "", rho: data.rho ?? "", meta: { material_type: "", category: "steel", source_standard_id: "", notes: "" } }]
+    : []);
+const withMaterialRows = (current, next) => {
+  const first = next[0] || {};
+  // Keep legacy root fields populated so existing templates, placeholders and older backend code still work.
+  return { ...current, materials: next, material: first.material || "", fu: first.fu ?? "", fy: first.fy ?? "",
+    young: first.young ?? "", nu: first.nu ?? "", rho: first.rho ?? "" };
+};
+const libraryMaterialFields = (entry) => ({
+  mode: "library", selectedId: entry.id, material: entry.grade || "", fu: entry.tensile_mpa ?? "", fy: entry.yield_mpa ?? "",
+  young: entry.youngs_modulus_gpa ?? "", nu: entry.poisson_ratio ?? "", rho: entry.density_kg_m3 ?? "",
+  meta: { material_type: entry.material_type || "", category: entry.category || "steel", source_standard_id: entry.source_standard_id || "", notes: entry.notes || "" },
+});
+
 function MaterialEditor({ catalog = [], data, setData, status }) {
   const fields = [
     { id: "material", label: "Material", type: "text" },
@@ -609,43 +632,8 @@ function MaterialEditor({ catalog = [], data, setData, status }) {
 
   // Read the new multi-material structure, while migrating older reports
   // that only stored material/fu/fy/young/nu/rho at the root of data.
-  const materials = Array.isArray(data.materials)
-    ? data.materials
-    : data.material
-      ? [{
-          id: "legacy-material",
-          mode: "library",
-          selectedId: "",
-          material: data.material,
-          fu: data.fu ?? "",
-          fy: data.fy ?? "",
-          young: data.young ?? "",
-          nu: data.nu ?? "",
-          rho: data.rho ?? "",
-          meta: {
-            material_type: "",
-            category: "steel",
-            source_standard_id: "",
-            notes: "",
-          },
-        }]
-      : [];
-
-  const syncMaterials = (next) => {
-    const first = next[0] || {};
-    setData((current) => ({
-      ...current,
-      materials: next,
-      // Keep legacy root fields populated so existing report templates,
-      // narrative placeholders and older backend code continue to work.
-      material: first.material || "",
-      fu: first.fu ?? "",
-      fy: first.fy ?? "",
-      young: first.young ?? "",
-      nu: first.nu ?? "",
-      rho: first.rho ?? "",
-    }));
-  };
+  const materials = materialRows(data);
+  const syncMaterials = (next) => setData((current) => withMaterialRows(current, next));
 
   const updateMaterial = (id, patch) => {
     syncMaterials(materials.map((item) =>
@@ -654,29 +642,10 @@ function MaterialEditor({ catalog = [], data, setData, status }) {
   };
 
   const addMaterial = () => {
-    const id = typeof crypto !== "undefined" && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `material-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
     syncMaterials([
       ...materials,
-      {
-        id,
-        mode: "library",
-        selectedId: "",
-        material: "",
-        fu: "",
-        fy: "",
-        young: "",
-        nu: "",
-        rho: "",
-        meta: {
-          material_type: "",
-          category: "steel",
-          source_standard_id: "",
-          notes: "",
-        },
-      },
+      { id: newMaterialId(), mode: "library", selectedId: "", material: "", fu: "", fy: "", young: "", nu: "", rho: "",
+        meta: { material_type: "", category: "steel", source_standard_id: "", notes: "" } },
     ]);
   };
 
@@ -693,22 +662,7 @@ function MaterialEditor({ catalog = [], data, setData, status }) {
       return;
     }
 
-    updateMaterial(id, {
-      mode: "library",
-      selectedId: material.id,
-      material: material.grade || "",
-      fu: material.tensile_mpa ?? "",
-      fy: material.yield_mpa ?? "",
-      young: material.youngs_modulus_gpa ?? "",
-      nu: material.poisson_ratio ?? "",
-      rho: material.density_kg_m3 ?? "",
-      meta: {
-        material_type: material.material_type || "",
-        category: material.category || "steel",
-        source_standard_id: material.source_standard_id || "",
-        notes: material.notes || "",
-      },
-    });
+    updateMaterial(id, libraryMaterialFields(material));
   };
 
   return (
@@ -2308,6 +2262,7 @@ export default function ReportGenix() {
   }, [pathname]);
   const [tourOpen, setTourOpen] = useState(false);
   /* Image editor + section preview state */
+  const [newMaterial, setNewMaterial] = useState(null); /* "New material" form opened from the right-click menu */
   const [libOpen, setLibOpen] = useState(""); /* "materials" | "compliance": library panel beside the template (opened from right-click) */
   const [editingImage, setEditingImage] = useState(null); /* { id, label, url, originalFile } */
   const [originals, setOriginals] = useState(() => navigationMedia.originals); /* { [imageId]: untouched original File } */
@@ -3466,6 +3421,38 @@ export default function ReportGenix() {
     }
   };
 
+  // Right-click > Materials: tick library grades (menu stays open for several), add a new one, or remove one.
+  const materialsMenu = () => {
+    const rows = materialRows(data);
+    const setRows = (next) => setData((current) => withMaterialRows(current, next));
+    const items = materialsCatalog.length
+      ? materialsCatalog.map((entry) => {
+        const on = rows.some((row) => String(row.selectedId) === String(entry.id));
+        return {
+          label: `${on ? "✓" : "  "}  ${entry.grade}${entry.material_type ? ` — ${entry.material_type}` : ""}`,
+          keepOpen: true,
+          onClick: () => setRows(on
+            ? rows.filter((row) => String(row.selectedId) !== String(entry.id))
+            : [...rows.filter((row) => row.material || row.selectedId), { id: newMaterialId(), ...libraryMaterialFields(entry) }]),
+        };
+      })
+      : [{ label: "Material library is empty", disabled: true }];
+    items.push({ divider: true }, { label: "New material…", onClick: () => setNewMaterial({ material: "", material_type: "", fu: "", fy: "", young: "", nu: "", rho: "" }) });
+    const own = rows.filter((row) => !materialsCatalog.some((entry) => String(entry.id) === String(row.selectedId)) && (row.material || row.fu));
+    if (own.length) {
+      items.push({ divider: true }, ...own.map((row) => ({ label: `Remove ${row.material || "unnamed material"}`, onClick: () => setRows(rows.filter((r) => r.id !== row.id)) })));
+    }
+    return items;
+  };
+  const addNewMaterial = (form) => {
+    const { material_type, ...values } = form;
+    setData((current) => withMaterialRows(current, [
+      ...materialRows(current).filter((row) => row.material || row.selectedId),
+      { id: newMaterialId(), mode: "manual", selectedId: "", ...values, meta: { material_type, category: "steel", source_standard_id: "", notes: "" } },
+    ]));
+    setNewMaterial(null);
+  };
+
   // Right-click menu on the template: everything that isn't typing a value.
   const templateMenu = ({ field, image, section }) => {
     const sec = reportSections.find((item) => item.id === section);
@@ -3494,7 +3481,7 @@ export default function ReportGenix() {
     }) });
     if (items.length) items.push({ divider: true });
     items.push(
-      { label: "Materials library…", onClick: () => setLibOpen("materials") },
+      { label: "Materials", children: materialsMenu() },
       { label: "Compliance library…", onClick: () => setLibOpen("compliance") },
       { divider: true },
       { label: "Undo", disabled: !changeHistory.length, onClick: undoChange },
@@ -3678,6 +3665,31 @@ export default function ReportGenix() {
                     <button type="button" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="rounded-md bg-[#f84f63] px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">{busy === "pdf" ? "Creating PDF…" : "Download PDF"}</button>
                   </>}
                 />
+              )}
+              {newMaterial && (
+                <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#03121f]/70 p-4" onMouseDown={(e) => e.target === e.currentTarget && setNewMaterial(null)}>
+                  <form role="dialog" aria-label="New material" onKeyDown={(e) => e.key === "Escape" && setNewMaterial(null)}
+                    onSubmit={(e) => { e.preventDefault(); if (newMaterial.material.trim()) addNewMaterial(newMaterial); }}
+                    className="w-full max-w-md rounded-xl border border-[#2f5b75] bg-[#0b2b47] p-5 shadow-2xl">
+                    <h2 className="text-sm font-semibold text-white">New material</h2>
+                    <p className="mt-1 text-[11px] text-[#9bbcc0]">Added to this report. With a type and tensile strength it is also saved to the material library.</p>
+                    <div className="mt-4 grid grid-cols-2 gap-3">
+                      {[["material", "Material / grade", "text", true], ["material_type", "Type (e.g. Structural steel)", "text"], ["fu", "Tensile strength (MPa)", "number"], ["fy", "Yield strength (MPa)", "number"],
+                        ["young", "Young's modulus (GPa)", "number"], ["nu", "Poisson's ratio", "number"], ["rho", "Density (kg/m3)", "number"]].map(([key, label, type, required], i) => (
+                        <label key={key} className={`block text-xs text-[#b9d0d8] ${i === 0 ? "col-span-2" : ""}`}>
+                          {label}{required && <span className="text-[#f84f63]"> *</span>}
+                          <input type={type} step="any" required={required} autoFocus={i === 0} value={newMaterial[key]}
+                            onChange={(e) => setNewMaterial((current) => ({ ...current, [key]: e.target.value }))}
+                            className="mt-1 w-full rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]" />
+                        </label>
+                      ))}
+                    </div>
+                    <div className="mt-5 flex justify-end gap-2">
+                      <button type="button" onClick={() => setNewMaterial(null)} className="rounded-md border border-[#2f5b75] px-3 py-1.5 text-xs text-[#c8dfe1] hover:border-[#f84f63]">Cancel</button>
+                      <button type="submit" className="rounded-md bg-[#f84f63] px-3 py-1.5 text-xs font-semibold text-white">Add material</button>
+                    </div>
+                  </form>
+                </div>
               )}
               {libOpen && (
                 <aside id="rg-libraries" role="dialog" aria-label={libOpen === "materials" ? "Materials library" : "Compliance library"} onKeyDown={(e) => e.key === "Escape" && setLibOpen("")}

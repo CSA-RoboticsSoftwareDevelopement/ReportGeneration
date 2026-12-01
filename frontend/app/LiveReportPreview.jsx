@@ -222,7 +222,7 @@ function MenuList({ items, close, flip }) {
       {items.map((it, i) => it.divider ? <div key={i} className="my-1 border-t border-[#2a5068]" /> : (
         <div key={i} className="group relative">
           <button type="button" role="menuitem" disabled={it.disabled}
-            onClick={() => { if (it.children) return; close(); it.onClick?.(); }}
+            onClick={() => { if (it.children) return; if (!it.keepOpen) close(); it.onClick?.(); }}
             className="flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-[#16415f] focus:bg-[#16415f] focus:outline-none disabled:opacity-40">
             <span>{it.label}</span>{it.children && <span aria-hidden="true">›</span>}
           </button>
@@ -465,24 +465,28 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     onFieldChange(`para_align__${paraTool.pid}`, align);
   };
 
+  // Items are rebuilt from the click context on every render, so toggles (e.g. materials) show current state.
+  const menuItemsFor = (ctx) => {
+    const items = [];
+    if (editable && ctx.pid) {
+      items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
+      if (data[`para__${ctx.pid}`]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${ctx.pid}`, "") });
+    }
+    items.push(...(contextMenu?.({ field: ctx.field, image: ctx.image, section: ctx.section }) || []));
+    if (items.length) items.push({ divider: true });
+    items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: `${view === key ? "✓ " : ""}${v.label}`, onClick: () => { noteScroll(); setView(key); } })) });
+    return items;
+  };
   const onContextMenu = (e) => {
     const paraEl = e.target.closest?.("[data-pid]");
-    const pid = paraEl?.dataset.pid;
     const pageEl = e.target.closest?.("[data-page]");
-    const items = [];
-    if (editable && pid) {
-      items.push({ label: "Edit text", onClick: () => startParaEdit(paraEl) });
-      if (data[`para__${pid}`]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${pid}`, "") });
-    }
-    items.push(...(contextMenu?.({
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, ctx: {
+      paraEl, pid: paraEl?.dataset.pid || "",
       field: e.target.closest?.("[data-f]")?.dataset.f || "",
       image: e.target.closest?.("[data-img]")?.dataset.img || "",
       section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "",
-    }) || []));
-    if (items.length) items.push({ divider: true });
-    items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: `${view === key ? "✓ " : ""}${v.label}`, onClick: () => { noteScroll(); setView(key); } })) });
-    e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, items });
+    } });
   };
 
   useEffect(() => {
@@ -639,12 +643,15 @@ export default function LiveReportPreview({ payload, files, request, actions = n
           <button type="button" onClick={resetParaStyle} title="Clear formatting" aria-label="Clear formatting" className="rounded px-2 py-1 hover:bg-[#16415f]">Clear</button>
         </div>
       )}
-      {menu && (
-        <div style={{ position: "fixed", left: Math.min(menu.x, window.innerWidth - 240), top: Math.min(menu.y, window.innerHeight - 32 * menu.items.length - 16), zIndex: 100 }}
-          onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
-          <MenuList items={menu.items} close={() => setMenu(null)} flip={menu.x > window.innerWidth - 480} />
-        </div>
-      )}
+      {menu && (() => {
+        const items = menuItemsFor(menu.ctx);
+        return (
+          <div style={{ position: "fixed", left: Math.min(menu.x, window.innerWidth - 240), top: Math.max(8, Math.min(menu.y, window.innerHeight - 32 * items.length - 16)), zIndex: 100 }}
+            onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+            <MenuList items={items} close={() => setMenu(null)} flip={menu.x > window.innerWidth - 480} />
+          </div>
+        );
+      })()}
     </div>
   );
 }
