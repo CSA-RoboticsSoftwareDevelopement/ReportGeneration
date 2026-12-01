@@ -30,6 +30,10 @@ const FONT_CSS =
   ".rg-row:hover .rg-row-x,.rg-row-x:focus-visible{opacity:1}" +
   ".rg-tbl-add{position:absolute;left:-7pt;bottom:-7pt;width:15pt;height:15pt;border-radius:50%;border:0;background:#4F81BD;color:#fff;font:700 11pt/15pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:.45;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-tbl:hover .rg-tbl-add,.rg-tbl-add:focus-visible{opacity:1}" +
+  ".rg-ico{width:15pt;height:15pt;border-radius:50%;border:0;color:#fff;font:700 9pt/15pt Helvetica,Arial,sans-serif;cursor:pointer;box-shadow:0 1pt 3pt rgba(0,0,0,.3);padding:0}" +
+  ".rg-ico-add{background:#4F81BD}.rg-ico-del{background:#B00020;font-size:7.5pt}" +
+  ".rg-tools{position:absolute;display:flex;gap:3pt;opacity:0;transition:opacity .15s;z-index:4}" +
+  ".rg-head:hover .rg-tools,.rg-imgwrap:hover .rg-tools,.rg-tools:focus-within{opacity:1}" +
   ".rg-edit [data-pid][contenteditable]:focus{outline:1.5px solid #4F81BD;outline-offset:2px;background:#fffbe0}" +
   ".rg-edit [data-f]:focus:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic}";
 const FOOTER = [["rae_no", "RAE No."], ["applicant", "Applicant"], ["project_name", "Project name"]];
@@ -42,6 +46,23 @@ const VIEWS = {
   spread: { label: "Two pages", zoom: (w) => (w - 12) / (2 * PAGE_W * PX) },
 };
 
+function HeadTools({ b }) {
+  const ctx = useContext(ImgCtx);
+  const m = /^(?:a|analysis-)(\d+)$/i.exec(b.sec || "");
+  if (!ctx?.editable || (!m && !b.imgs)) return null;
+  const at = (e) => [e.clientX, e.clientY];
+  return (
+    <span className="rg-tools" style={{ right: 0, top: 0 }} onMouseDown={(e) => e.stopPropagation()}>
+      {b.imgs && <button type="button" className="rg-ico rg-ico-add" title="Add an image to this section" aria-label="Add image to this section"
+        onClick={(e) => ctx.table("add", "images", -1, ...at(e), b.sec)}>🖼</button>}
+      {m && <button type="button" className="rg-ico rg-ico-add" title="Add an analysis (choose a standard)" aria-label="Add analysis"
+        onClick={(e) => ctx.table("add", "compliance", -1, ...at(e))}>+</button>}
+      {m && <button type="button" className="rg-ico rg-ico-del" title="Remove this analysis (and its compliance row)" aria-label={`Remove analysis ${m[1]}`}
+        onClick={() => ctx.table("remove", "compliance", Number(m[1]) - 1)}>✕</button>}
+    </span>
+  );
+}
+
 function Para({ b }) {
   const s = b.st;
   // React 19 diffs dangerouslySetInnerHTML by object identity: reuse one object per block so a
@@ -50,7 +71,8 @@ function Para({ b }) {
   if (!s) return <div dangerouslySetInnerHTML={html} />;
   const font = { fontFamily: FAMILY[s.fam], fontSize: pt(s.size), lineHeight: pt(s.lead) };
   return (
-    <div style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}` }}>
+    <div className={b.main ? "rg-head" : undefined} style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}` }}>
+      {b.main && <HeadTools b={b} />}
       {b.bullet && (
         <span style={{ ...font, position: "absolute", top: pt(s.sb), left: pt(b.bi), fontFamily: b.bmono ? "Courier, monospace" : font.fontFamily }}>{b.bullet}</span>
       )}
@@ -156,7 +178,18 @@ function ImgBlock({ b, src, onImg }) {
 
   if (!src) return <div style={{ width: "100%", height: pt(b.h), border: "0.8pt dashed #9AA5B5" }} />;
   return (
-    <div style={{ position: "relative", height: pt(dh), zIndex: selected ? 3 : undefined }}>
+    <div className={interactive ? "rg-imgwrap" : undefined} style={{ position: "relative", height: pt(dh), zIndex: selected ? 3 : undefined }}>
+      {interactive && (
+        <span className="rg-tools" style={{ left: pt(left + dw - 18), top: "-6pt" }} onMouseDown={(e) => e.stopPropagation()}>
+          <button type="button" className="rg-ico rg-ico-del" title="Remove image" aria-label="Remove image" onClick={() => ctx.action("remove", b.id)}>✕</button>
+        </span>
+      )}
+      {interactive && (
+        <span className="rg-tools" style={{ left: pt(left - 7), top: pt(dh - 8) }} onMouseDown={(e) => e.stopPropagation()}>
+          <button type="button" className="rg-ico rg-ico-add" title="Add another image to this section" aria-label="Add image"
+            onClick={(e) => ctx.table("add", "images", -1, e.clientX, e.clientY, ctx.sectionOf(b.id))}>+</button>
+        </span>
+      )}
       <img data-img={b.id} src={src} alt="" draggable={false}
         onLoad={(e) => { setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }); onImg(); }}
         onMouseDown={(e) => startDrag(e, "move")}
@@ -307,7 +340,7 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {} }) {
   const editable = Boolean(onFieldChange);
   const pendingRef = useRef(null), scrolledRef = useRef("");
   const toolbarRef = useRef(null);
@@ -421,9 +454,13 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (!menu) return;
     const close = () => setMenu(null);
     const box = boxRef.current;
-    window.addEventListener("mousedown", close); window.addEventListener("keydown", close); window.addEventListener("resize", close);
-    box?.addEventListener("scroll", close);
+    // Attach after the current event: a menu opened on mousedown would otherwise close on that same mousedown.
+    const timer = setTimeout(() => {
+      window.addEventListener("mousedown", close); window.addEventListener("keydown", close); window.addEventListener("resize", close);
+      box?.addEventListener("scroll", close);
+    }, 0);
     return () => {
+      clearTimeout(timer);
       window.removeEventListener("mousedown", close); window.removeEventListener("keydown", close); window.removeEventListener("resize", close);
       box?.removeEventListener("scroll", close);
     };
@@ -493,7 +530,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
 
   // Items are rebuilt from the click context on every render, so toggles (e.g. materials) show current state.
   const menuItemsFor = (ctx) => {
-    if (ctx.only) return contextMenu?.({ only: ctx.only }) || []; // a table's + opens just its picker
+    if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "✓" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
+    if (ctx.only) return contextMenu?.({ only: ctx.only, section: ctx.section }) || []; // a + icon opens just its picker
     const items = [];
     if (editable && ctx.pid) {
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
@@ -534,6 +572,21 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useEffect(() => () => clearTimeout(flushTimer.current), []);
   useLayoutEffect(() => { if (viewRef.current) patch(viewRef.current, { ...data, ...typedRef.current }, toc, editable); });
 
+  // Date fields: the browser's own calendar, anchored on the clicked value (stored as yyyy-mm-dd).
+  const pickDate = (el) => {
+    const r = el.getBoundingClientRect(), input = document.createElement("input");
+    input.type = "date";
+    input.value = /^\d{4}-\d{2}-\d{2}$/.test(String(data[el.dataset.f] ?? "")) ? data[el.dataset.f] : "";
+    Object.assign(input.style, { position: "fixed", left: `${r.left}px`, top: `${r.bottom}px`, width: `${Math.max(r.width, 1)}px`, height: "1px", opacity: "0", border: "0", padding: "0" });
+    let ended = false;
+    const done = () => { if (ended) return; ended = true; input.remove(); }; // change and blur (fired by remove) both end it
+    input.addEventListener("change", () => { if (input.value) onFieldChange(el.dataset.f, input.value); done(); });
+    input.addEventListener("blur", done);
+    document.body.appendChild(input);
+    input.focus();
+    try { input.showPicker(); } catch { /* older browsers: the focused input still accepts typing */ }
+  };
+
   const editHandlers = editable ? {
     // One click edits: focus the field ourselves and put the caret where clicked (or clear the placeholder).
     onMouseDown: (e) => {
@@ -547,6 +600,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
         return;
       }
       if (el === document.activeElement) return;
+      const type = fieldTypes[el.dataset.f];
+      if (type?.type === "date") { e.preventDefault(); pickDate(el); return; }
+      if (type?.type === "select" && type.opts?.length) { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, ctx: { key: el.dataset.f, options: type.opts } }); return; }
       e.preventDefault();
       const empty = el.dataset.empty === "1";
       el.focus({ preventScroll: true });
@@ -589,7 +645,11 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const imgCtx = useMemo(() => editable ? {
     editable: true, selected: selImg, drag, setDrag, select: setSelImg, zoom: () => zoomRef.current,
     commit: (k, v) => onFieldChange(k, v),
-    table: (act, kind, index, x, y) => (act === "add" ? setMenu({ x, y, ctx: { only: kind } }) : onTableRemove?.(kind, index)),
+    table: (act, kind, index, x, y, section) => (act === "add" ? setMenu({ x, y, ctx: { only: kind, section } }) : onTableRemove?.(kind, index)),
+    sectionOf: (id) => {
+      const el = viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`)?.closest("[data-page]");
+      return el ? pageSection[Number(el.dataset.page)] || "" : "";
+    },
     align: (id, a) => { onFieldChange(`img_align__${id}`, a); onFieldChange(`img_offset_x__${id}`, "0"); },
     action: (act, id) => {
       const el = viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`)?.closest("[data-page]");

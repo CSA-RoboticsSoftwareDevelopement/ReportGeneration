@@ -1693,6 +1693,8 @@ const initials = (name) => {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
+// "Prepared by": the profile's saved initials, else the same initials shown in the avatar (from the name).
+const profileInitials = (user) => user?.initials || (user?.full_name ? initials(user.full_name) : "");
 
 /* ------------------------------------------------------------------ */
 /*  Dashboard                                                          */
@@ -2361,8 +2363,8 @@ export default function ReportGenix() {
         if (meResponse.ok) {
           const mePayload = await meResponse.json();
           setUser(mePayload.user);
-          if (mePayload.user.initials) {
-            setData((current) => ({ ...current, prepared_by: mePayload.user.initials }));
+          if (profileInitials(mePayload.user)) {
+            setData((current) => ({ ...current, prepared_by: profileInitials(mePayload.user) }));
           }
           setCsrf(mePayload.csrf_token || csrfPayload.csrf_token || "");
         }
@@ -2415,8 +2417,8 @@ export default function ReportGenix() {
   useEffect(() => {
     if (user && csrf) {
       loadStudio().then(() => {
-        if (user.initials) {
-          setData((current) => ({ ...current, prepared_by: user.initials }));
+        if (profileInitials(user)) {
+          setData((current) => ({ ...current, prepared_by: profileInitials(user) }));
         }
       }).catch((error) => setAuthStatus(error.message));
     }
@@ -2629,10 +2631,10 @@ export default function ReportGenix() {
 
       setUser(result.user);
 
-      if (result.user.initials) {
+      if (profileInitials(result.user)) {
         setData((current) => ({
           ...current,
-          prepared_by: result.user.initials,
+          prepared_by: profileInitials(result.user),
         }));
       }
 
@@ -2664,8 +2666,8 @@ export default function ReportGenix() {
       if (!response.ok) throw new Error(await response.text());
       const result = await response.json();
       setUser(result.user);
-      if (result.user.initials) {
-        setData((current) => ({ ...current, prepared_by: result.user.initials }));
+      if (profileInitials(result.user)) {
+        setData((current) => ({ ...current, prepared_by: profileInitials(result.user) }));
       }
       setCsrf(result.csrf_token || csrf);
       setAvatarPreview(result.user.avatar_url || null);
@@ -2687,8 +2689,8 @@ export default function ReportGenix() {
       });
       const result = await response.json();
       setUser(result.user);
-      if (result.user.initials) {
-        setData((current) => ({ ...current, prepared_by: result.user.initials }));
+      if (profileInitials(result.user)) {
+        setData((current) => ({ ...current, prepared_by: profileInitials(result.user) }));
       }
       setCsrf(result.csrf_token || csrf);
       setResetMode(false);
@@ -3181,7 +3183,7 @@ export default function ReportGenix() {
     const blank = Object.fromEntries(
       schema.general.map((f) => [f.id, f.default || (f.type === "date" ? new Date().toISOString().slice(0, 10) : "")])
     );
-    if (user?.initials) blank.prepared_by = user.initials;
+    if (profileInitials(user)) blank.prepared_by = profileInitials(user);
     pendingId.current = "";
     setActiveReportId("");
     setData(blank);
@@ -3211,7 +3213,7 @@ export default function ReportGenix() {
     const blank = Object.fromEntries(
       schema.general.map((f) => [f.id, f.default || (f.type === "date" ? new Date().toISOString().slice(0, 10) : "")])
     );
-    if (user?.initials) blank.prepared_by = user.initials;
+    if (profileInitials(user)) blank.prepared_by = profileInitials(user);
     writeDraft({
       data: blank, standards: initialStandards, selected: schema.sections.map((s) => s.id), layout,
       materialMode: "library", selectedMaterialId: "", materialMeta: { material_type: "", category: "steel", source_standard_id: "", notes: "" },
@@ -3546,6 +3548,10 @@ export default function ReportGenix() {
     }
   };
 
+  // Field types for the template's click behaviour (calendar for dates, option list for selects).
+  const fieldTypes = Object.fromEntries([...(schema?.general || []), ...(schema?.sections || []).flatMap((section) => section.fields || [])]
+    .map((field) => [field.id, { type: field.type, opts: field.opts }]));
+
   // Row ✕ in the template's compliance / materials tables: index is the table's body row (same order the engine uses).
   const removeTableRow = (kind, index) => {
     if (kind === "materials") {
@@ -3568,11 +3574,29 @@ export default function ReportGenix() {
   };
 
   // Right-click menu on the template: everything that isn't typing a value.
+  const imageAddItems = (sectionId) => {
+    const sec = reportSections.find((item) => item.id === sectionId);
+    const items = (sec?.images || []).filter((img) => !files[img.id]).map((img) => ({
+      label: `Add image: ${img.label}`,
+      onClick: () => pickImageFile((file) => {
+        setRemovedSchemaImages((current) => ({ ...current, [`${sec.id}:${img.id}`]: false }));
+        handleFileChange(img.id, file);
+      }),
+    }));
+    if (sec?.images?.length) items.push({ label: "Add extra figure…", onClick: () => pickImageFile((file) => {
+      const id = `extra_${sec.id}_${Date.now()}`;
+      setExtraImages((current) => ({ ...current, [sec.id]: [...(current[sec.id] || []), { id, label: "", h: 60 }] }));
+      setData((current) => ({ ...current, [`cap__${id}`]: "" }));
+      setFiles((current) => ({ ...current, [id]: file }));
+    }) });
+    return items.length ? items : [{ label: "This section has no image slots", disabled: true }];
+  };
+
   const templateMenu = ({ field, image, section, only }) => {
     if (only === "compliance") return complianceMenu();
     if (only === "materials") return materialsMenu();
+    if (only === "images") return imageAddItems(section);
     const sec = reportSections.find((item) => item.id === section);
-    const pick = pickImageFile;
     const items = [];
     if (field) items.push({ label: "Clear field", onClick: () => setData((current) => ({ ...current, [field]: "" })) });
     if (image && image !== "fatigue") {
@@ -3582,19 +3606,7 @@ export default function ReportGenix() {
         { label: "Remove image", onClick: () => templateImageAction("remove", image, section) },
       );
     }
-    (sec?.images || []).filter((img) => !files[img.id]).forEach((img) => items.push({
-      label: `Add image: ${img.label}`,
-      onClick: () => pick((file) => {
-        setRemovedSchemaImages((current) => ({ ...current, [`${sec.id}:${img.id}`]: false }));
-        handleFileChange(img.id, file);
-      }),
-    }));
-    if (sec?.images?.length) items.push({ label: "Add extra figure…", onClick: () => pick((file) => {
-      const id = `extra_${sec.id}_${Date.now()}`;
-      setExtraImages((current) => ({ ...current, [sec.id]: [...(current[sec.id] || []), { id, label: "", h: 60 }] }));
-      setData((current) => ({ ...current, [`cap__${id}`]: "" }));
-      setFiles((current) => ({ ...current, [id]: file }));
-    }) });
+    if (sec?.images?.length) items.push(...imageAddItems(sec.id));
     if (items.length) items.push({ divider: true });
     items.push(
       { label: "Materials", children: materialsMenu() },
@@ -3627,7 +3639,7 @@ export default function ReportGenix() {
           )}
           {preparedByField && (
             <Labeled label={preparedByField.label + (preparedByField.unit ? " (" + preparedByField.unit + ")" : "")}>
-              <input className="w-full cursor-not-allowed rounded border border-[#2f5b75] bg-[#0a2744]/50 px-3 py-2 text-sm text-[#8fbcc0] focus:outline-none" type="text" value={data.prepared_by ?? user.initials ?? ""} readOnly />
+              <input className="w-full cursor-not-allowed rounded border border-[#2f5b75] bg-[#0a2744]/50 px-3 py-2 text-sm text-[#8fbcc0] focus:outline-none" type="text" value={data.prepared_by || profileInitials(user)} readOnly />
               <span className="text-xs text-[#6b7c86]">Auto-filled from your profile initials</span>
             </Labeled>
           )}
@@ -3750,7 +3762,7 @@ export default function ReportGenix() {
                       <input
                         className="w-full rounded border border-[#2f5b75] bg-[#0a2744]/50 px-3 py-2 text-sm text-[#8fbcc0] focus:outline-none cursor-not-allowed"
                         type="text"
-                        value={data.prepared_by ?? user.initials ?? ""}
+                        value={data.prepared_by || profileInitials(user)}
                         readOnly
                       />
                       <span className="text-xs text-[#6b7c86]">Auto-filled from your profile initials</span>
@@ -3777,6 +3789,7 @@ export default function ReportGenix() {
                   contextMenu={templateMenu}
                   onImageAction={templateImageAction}
                   onTableRemove={removeTableRow}
+                  fieldTypes={fieldTypes}
                   onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}
                   actions={<>
                     <button type="button" onClick={() => generate("pdf")} disabled={Boolean(busy)} className="rounded-md bg-[#f84f63] px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">{busy === "pdf" ? "Creating PDF…" : "Download PDF"}</button>

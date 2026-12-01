@@ -1,5 +1,5 @@
 """CSA trailer certification report engine - reproduces the v2 template layout (US Letter)."""
-import io, os, re, json, functools
+import io, os, re, json, functools, hashlib
 from xml.sax.saxutils import escape
 import qrcode
 from reportlab.lib.pagesizes import letter
@@ -366,9 +366,10 @@ class Ctx:
         self.defs = {f["id"]: f["default"] for f in GENERAL + [x for s in SECTIONS for x in s["fields"]]}
         self.toc, self.dyn_heading = {}, ""
         self.html = False  # build_html(): tag field values so the browser can patch them per keystroke
+        self.mark = False  # tag values in both builds so paragraph ids can ignore them (stripped before PDF render)
 
     def _tag(self, k, out):
-        if not self.html:
+        if not (self.html or self.mark):
             return out
         return f"{self._dynamic_key(k)}{self.labels.get(k, k)}{out}"
 
@@ -435,7 +436,9 @@ class Ctx:
         try: return float(self.raw(k))
         except ValueError: return None
     def num(self, x, fmt="{:,.2f}", label="calc"):
-        return fmt.format(x) if x is not None else self.ph(label)
+        out = fmt.format(x) if x is not None else self.ph(label)
+        # calculated values are marked (not editable) so a paragraph keeps its id when they change
+        return f"\ue006{out}\ue007" if (self.html or self.mark) else out
     def nv(self, k, fmt="{:g}", label="calc"):
         """A numeric field shown as typed (tagged so the live preview can edit it in place)."""
         return self._tag(k, self.num(self.n(k), fmt, label))
@@ -453,6 +456,9 @@ class Ctx:
         if pos and pos != "inherit":
             style = style.clone(f"{st}_{self.active}"); style.alignment = _align(pos, style.alignment)
         p = Paragraph(t, style); p.rg_main = True
+        # live preview: section heading tools (add image / add-remove analysis)
+        p.rg_sec = str(self.active or "")
+        p.rg_imgs = bool(re.fullmatch(r"(?:a|analysis-)\d+", p.rg_sec)) or any(s["id"] == p.rg_sec and s["images"] for s in SECTIONS)
         return p
 
     def slot(self, sid, label, h):
@@ -936,6 +942,14 @@ def _squash(story):
         out.pop()
     return out
 
+def _keep_marks(old, new):
+    """Carry the live-preview markers (main heading, section, image slots) onto a rebuilt paragraph."""
+    for k in ("rg_main", "rg_sec", "rg_imgs"):
+        if hasattr(old, k):
+            setattr(new, k, getattr(old, k))
+    return new
+
+
 _FAMILIES = {  # (regular, bold, italic, bold-italic)
     "carlito": (FONT, FONT_B, FONT_I, FONT_BI),
     "helvetica": ("Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique"),
@@ -967,36 +981,34 @@ def _para_style(c, pid, f):
     if isinstance(st.get("bg"), str) and _HEX.fullmatch(st["bg"]):
         kw["backColor"] = colors.HexColor(st["bg"])
     text = f"<u>{f.text}</u>" if st.get("underline") is True else f.text
-    g = Paragraph(text, f.style.clone(f"{f.style.name}_s_{pid}", **kw), bulletText=f.bulletText)
-    g.rg_main = getattr(f, "rg_main", False)
-    return g
+    return _keep_marks(f, Paragraph(text, f.style.clone(f"{f.style.name}_s_{pid}", **kw), bulletText=f.bulletText))
 
 
 def _para_overrides(c, sid, flowables):
-    """Number a section's top-level paragraphs; data["para__<sid>__<n>"] replaces that paragraph's text.
-
-    shortcut: numbering is positional, so a conditional paragraph (e.g. a pass/fail verdict) appearing
-    earlier shifts later numbers; upgrade to explicit paragraph ids if that becomes a problem.
-    """
-    out, n = [], 0
+    """Give a section's top-level paragraphs stable ids; data["para__<id>"] replaces that paragraph's text,
+    para_align__/pstyle__<id> restyle it. A paragraph whose fixed wording changes (e.g. a verdict flipping)
+    gets a new id, so its edits stop applying rather than landing on another paragraph."""
+    out, seen = [], {}
     for f in flowables:
         if isinstance(f, Paragraph):
-            n += 1
-            pid = f"{sid}__{n}"
+            # id from the default wording with values reduced to {field}/{#}: stays with its paragraph when
+            # others are added/removed (e.g. compliance rows) or when values change
+            sig = re.sub("\ue006[^\ue007]*\ue007", "{#}", re.sub("\ue000([^\ue003]*)\ue003[^\ue001]*\ue001[^\ue002]*\ue002", r"{\1}", f.text))
+            h = hashlib.md5(sig.encode()).hexdigest()[:8]
+            seen[h] = seen.get(h, 0) + 1
+            pid = f"{sid}__{h}" + (f"_{seen[h]}" if seen[h] > 1 else "")
             text = c.d.get("para__" + pid)
             if isinstance(text, str) and text.strip():
                 # {field} tokens stay live: they are filled from the report data like the default wording
                 body = re.sub(r"\{([A-Za-z0-9_-]+)\}", lambda m: c.v(m[1]) if m[1] in c.labels or m[1] in c.d else m[0],
                               escape(text.strip()).replace("\n", "<br/>"))
                 g = Paragraph(body, f.style, bulletText=f.bulletText)
-                g.rg_main = getattr(f, "rg_main", False)
-                f = g
+                f = _keep_marks(f, g)
             f = _para_style(c, pid, f)
             align = str(c.d.get("para_align__" + pid) or "").lower()
             if align in ("left", "center", "right", "justify"):
                 g = Paragraph(f.text, f.style.clone(f"{f.style.name}_{pid}", alignment=_align(align)), bulletText=f.bulletText)
-                g.rg_main = getattr(f, "rg_main", False)
-                f = g
+                f = _keep_marks(f, g)
             f.rg_pid = pid
         out.append(f)
     return out
@@ -1057,10 +1069,26 @@ def _story(c, ids, template):
     return _squash(story) or [Spacer(1, 1)]
 
 
+_MARKS = re.compile("\ue000[^\ue003]*\ue003[^\ue001]*\ue001|[\ue002\ue006\ue007]")
+
+
+def _unmark(f):
+    """Remove the value markers (used only for paragraph ids) before the PDF is drawn."""
+    if isinstance(f, Paragraph):
+        if _MARKS.search(f.text):
+            return _keep_marks(f, Paragraph(_MARKS.sub("", f.text), f.style, bulletText=f.bulletText))
+    elif isinstance(f, Table):
+        f._cellvalues = [[_unmark(x) for x in row] for row in f._cellvalues]
+    elif isinstance(f, KeepTogether):
+        f._content = [_unmark(x) for x in f._content]
+    return f
+
+
 def _render(data, images, ids, template, layout, extras, removed, toc):
     c = Ctx(data, images, template, layout, extras, removed); c.toc = toc
+    c.mark = True
     section_pages, toc_pages = {}, {}
-    story = _story(c, ids, template)
+    story = [_unmark(f) for f in _story(c, ids, template)]
     cover = "cert" in ids
     buf = io.BytesIO()
     doc = BaseDocTemplate(buf, pagesize=letter, title=c.raw("project_name") or "Trailer Certification Report", author="CSA Engineering")
@@ -1107,7 +1135,7 @@ def _html_markup(text):
     t = t.replace("<super>", "<sup>").replace("</super>", "</sup>")
     t = re.sub("([^]*)([^]*)",
                lambda m: f'<span data-f="{escape(m[1], {chr(34): "&quot;"})}" data-l="{escape(m[2], {chr(34): "&quot;"})}">', t)
-    t = t.replace("", "</span>")
+    t = t.replace("", "</span>").replace("\ue006", "").replace("\ue007", "")
     return re.sub("([^]*)", r'<span data-toc="\1"></span>', t)
 
 
@@ -1123,6 +1151,8 @@ def _html_style(st):
 def _html_block(f):
     if isinstance(f, Paragraph):
         out = dict(t="p", html=_html_markup(f.text), st=_html_style(f.style), pid=getattr(f, "rg_pid", None))
+        if getattr(f, "rg_main", False):
+            out.update(main=True, sec=getattr(f, "rg_sec", ""), imgs=getattr(f, "rg_imgs", False))
         if f.bulletText:
             out.update(bullet=f.bulletText, bi=f.style.bulletIndent, bmono=f.style.bulletFontName == "Courier")
         return out
