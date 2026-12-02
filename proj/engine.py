@@ -393,9 +393,13 @@ class NumCanvas(rl_canvas.Canvas):
         c.setFillColor(NAVY); c.rect(0, 0, BAR, H, stroke=0, fill=1)
         c.saveState(); c.translate(BAR / 2 + 4, H / 2); c.rotate(90); c.setFillColor(colors.white)
         c.setFont("Helvetica", 10.4); c.drawCentredString(0, 0, "CSA Engineering"); c.restoreState()
-        c.setFillColor(BLUE); c.setStrokeColor(colors.white); c.setLineWidth(1)
-        c.roundRect(8, 120, 58, 34, 10, stroke=1, fill=1)
-        c.setFillColor(colors.white); c.setFont("Helvetica", 14.5); c.drawCentredString(37, 130, f"{i + 1}/{n}")
+        # Shared page badge: inset, rounded, and deliberately independent from
+        # the sidebar width so its geometry stays identical on every page.
+        badge_x, badge_y, badge_w, badge_h, badge_r = 5, 98, 44, 48, 8
+        c.setFillColor(BLUE); c.setStrokeColor(colors.white); c.setLineWidth(.75)
+        c.roundRect(badge_x, badge_y, badge_w, badge_h, badge_r, stroke=1, fill=1)
+        c.setFillColor(colors.white); c.setFont("Helvetica", 11.5)
+        c.drawCentredString(badge_x + badge_w / 2, badge_y + (badge_h - 11.5) / 2 + .5, f"{i + 1}/{n}")
         if i == 0 and self.meta.get("cover"):
             self._draw_cover()
         else:
@@ -672,7 +676,8 @@ def sec_index(c):
     index_cell = ParagraphStyle("index_cell", parent=s["cell"], fontSize=8.5, leading=10)
     index_cellc = ParagraphStyle("index_cellc", parent=s["cellc"], fontSize=8.5, leading=10)
     index_celb = ParagraphStyle("index_celb", parent=s["celb"], fontSize=8.5, leading=10)
-    rows = [[Paragraph(x, index_celb) for x in ["Sr. No.", "Section", "Page No."]]]
+    index_head_section = ParagraphStyle("index_head_section", parent=index_celb, alignment=TA_LEFT)
+    rows = [[Paragraph("Sr. No.", index_celb), Paragraph("Section", index_head_section), Paragraph("Page No.", index_celb)]]
     def add(no, title, key):
         title = re.sub(r"\s+For trailers\b.*$", "", title, flags=re.I)
         title = re.sub(r"\s+Points\s+Longitudinal tension\b.*$", "", title, flags=re.I)
@@ -693,7 +698,35 @@ def sec_index(c):
         for j, sub in enumerate(_subsections(c, a["id"]), 1):
             add(f"5.{i}.{j}", sub["title"], f"sub{i}.{j}")
     add("6.", "Conclusion", "concl"); add("7.", "References", "ref")
-    return [c.main("Index:"), c.tbl(rows, [50, 330, 88], pad=2.2), PageBreak()]
+    # The controlled template has a deliberately compact Index table.  Keep
+    # the page references dynamic, while fixing its geometry to the approved
+    # CSA layout rather than letting ReportLab infer row heights from content.
+    # Preserve Table's normal drawing state and suppress only its centring
+    # adjustment, so the controlled three-column table starts at the frame's
+    # left edge without affecting the page chrome.
+    widths = [42, 298, 68]
+    heights = [52] + [22] * (len(rows) - 1)
+    table = Table(rows, colWidths=widths, rowHeights=heights, repeatRows=1)
+    table._hAlignAdjust = lambda x, _sW=0: x - 12
+    table.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), .6, colors.black),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("BACKGROUND", (0, 0), (-1, 0), HEAD),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        # Bring the Section heading and entries closer to their left border.
+        ("LEFTPADDING", (1, 1), (1, -1), 2),
+    ]))
+    # These attributes are also read by build_html(), keeping the live preview
+    # aligned with the controlled PDF instead of maintaining a second layout.
+    table.rg_pad = 0
+    table.rg_row_heights = heights
+    table.rg_border_color = "#000000"
+    table.rg_border_width = .6
+    table.rg_section_cell_padding = 2
+    return [Spacer(1, 10), c.main("Index:"), table, PageBreak()]
 
 def sec_background(c):
     ax = f"{c.v('axle_type')} Trailer"
@@ -1293,6 +1326,10 @@ def _html_block(f):
         cell = lambda x: _html_block(x) if isinstance(x, Paragraph) else dict(t="p", html=escape(str(x or "")) if isinstance(x, str) else "", st=None)
         return dict(t="table", rows=[[cell(x) for x in row] for row in f._cellvalues], widths=list(f._argW),
                     pad=getattr(f, "rg_pad", 3), grid=hasattr(f, "rg_pad"), fills=fills,
+                    rowHeights=getattr(f, "rg_row_heights", None),
+                    border=getattr(f, "rg_border_color", "#00205B"),
+                    borderW=getattr(f, "rg_border_width", .6),
+                    sectionCellPadding=getattr(f, "rg_section_cell_padding", None),
                     kind=getattr(f, "rg_kind", None), removable=getattr(f, "rg_removable", False))
     if isinstance(f, KeepTogether):
         return dict(t="keep", items=[b for b in map(_html_block, f._content) if b])

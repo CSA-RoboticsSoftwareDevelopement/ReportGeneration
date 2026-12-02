@@ -13,7 +13,7 @@ const ASSET = "/api/report-assets/";
 const PX = 4 / 3; // CSS px per pt
 const PAGE_W = 612, PAGE_H = 792, BAR = 54, FX = 90, FW = 468, FRAME_TOP = 138, FRAME_H = 584;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-const NAVY = "#00205B", HEAD = "#95B3D7", GREY = "#9A9A9A";
+const NAVY = "#00205B", BLUE = "#4F81BD", HEAD = "#95B3D7", GREY = "#9A9A9A";
 const FAMILY = { c: "Carlito, Calibri, sans-serif", h: "Helvetica, Arial, sans-serif", t: "'Times New Roman', Times, serif", m: "'Courier New', Courier, monospace" };
 const FONT_CHOICES = [["carlito", "Calibri (Carlito)", "c"], ["helvetica", "Helvetica", "h"], ["times", "Times", "t"], ["courier", "Courier", "m"]];
 const FONT_CSS =
@@ -162,11 +162,13 @@ function Tbl({ b }) {
       <colgroup>{b.widths.map((w, i) => <col key={i} style={{ width: `${(100 * w) / b.widths.reduce((a, x) => a + x, 0)}%` }} />)}</colgroup>
       <tbody>
         {b.rows.map((row, r) => (
-          <tr key={r} className={live && b.removable && r > 0 ? "rg-row" : undefined}>
+          <tr key={r} className={live && b.removable && r > 0 ? "rg-row" : undefined}
+            style={b.rowHeights?.[r] ? { height: pt(b.rowHeights[r]) } : undefined}>
             {row.map((cell, c) => {
               const last = c === row.length - 1;
+              const horizontalPadding = c === 1 && b.sectionCellPadding != null ? b.sectionCellPadding : 6;
               return (
-                <td key={c} style={{ border: b.grid ? `0.6pt solid ${NAVY}` : "none", padding: `${pt(b.pad)} 6pt`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
+                <td key={c} style={{ border: b.grid ? `${b.borderW ?? 0.6}pt solid ${b.border || NAVY}` : "none", padding: `${pt(b.pad)} ${pt(horizontalPadding)}`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
                   <Para b={cell} />
                   {live && b.removable && r > 0 && last && (
                     <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${r}`}
@@ -377,11 +379,12 @@ function Chrome({ n, total, cover, data, qr }) {
   const abs = (style) => ({ position: "absolute", ...style });
   const helv = (size) => ({ fontFamily: FAMILY.h, fontSize: pt(size) });
   const carl = (size, lead) => ({ fontFamily: FAMILY.c, fontSize: pt(size), lineHeight: pt(lead), whiteSpace: "nowrap" });
+  const pageBadge = { left: pt(5), bottom: pt(98), width: pt(44), height: pt(48), borderRadius: pt(8), background: BLUE, border: "0.75pt solid #fff", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", ...helv(11.5) };
   return (
     <>
       <div style={abs({ left: 0, top: 0, bottom: 0, width: pt(BAR), background: NAVY })}>
         <div style={abs({ left: pt(BAR / 2 - 4), top: "50%", transform: "translate(-50%,-50%) rotate(-90deg)", whiteSpace: "nowrap", color: "#fff", ...helv(10.4) })}>CSA Engineering</div>
-        <div style={abs({ left: pt(8), bottom: pt(120), width: pt(40), height: pt(45), boxSizing: "border-box", border: "1.5pt solid #fff", borderTop: "none", borderBottom: "none", borderRadius: pt(10), background: "#4F81BD", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", ...helv(12) })}>{n}/{total}</div>
+        <div style={abs(pageBadge)}>{n}/{total}</div>
       </div>
       {cover ? (
         <>
