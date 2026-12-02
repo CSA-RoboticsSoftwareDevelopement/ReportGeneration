@@ -176,8 +176,6 @@ const readSubsections = (v) => { try { const o = JSON.parse(String(v || "[]")); 
 const r1 = (v) => Math.round(v * 10) / 10;
 
 const TOOLS = [
-  { id: "select", label: "Select (V)", icon: "cursor", hint: "" },
-  { id: "edit-text", label: "Edit text (T)", icon: "textCursor", hint: "Click a line of text to rewrite it. Values update their linked field." },
   { id: "textbox", label: "Add text (A)", icon: "text", hint: "Click where the text should go, then type. It uses the report's own font, size and margins." },
   { id: "table", label: "Add table (G)", icon: "table", hint: "Drag on the page to size a table. Click any cell to type; Tab moves to the next cell and adds a row at the end." },
 ];
@@ -408,6 +406,7 @@ export default function SectionPdfEditor({
   csrfRef.current = csrf;
   const [imgDlg, setImgDlg] = useState(null); /* { id, title } - "add a title" prompt after an image is added */
   const addRef = useRef(null);
+  const liveEditorApi = useRef(null);
   const replaceRef = useRef(null);
   const pickTarget = useRef(null);
   const focusImage = useRef(null);
@@ -839,8 +838,8 @@ export default function SectionPdfEditor({
       const prev = dlg.id ? readTb(data[`txt__${dlg.id}`]) : null;
       const startPage = sectionPages[sectionOfPage(dlg.page)];
       const box = {
-        ...(prev || {}), sec: sectionOfPage(dlg.page), rel: typeof startPage === "number" ? dlg.page - startPage : null, page: dlg.page,
-        top: prev ? prev.top : r1(dlg.top), x: prev ? prev.x : null, w: prev ? prev.w : null,
+        ...(prev || {}), sec: dlg.sec || sectionOfPage(dlg.page), rel: dlg.rel ?? (typeof startPage === "number" ? dlg.page - startPage : null), page: dlg.page,
+        top: prev ? prev.top : r1(dlg.top), x: prev ? prev.x : (dlg.x ?? null), w: prev ? prev.w : (dlg.w ?? null),
         text: dlg.text, size: dlg.size ? Number(dlg.size) : null, bold: !!dlg.bold, italic: !!dlg.italic,
       };
       setData((c) => ({ ...c, [`txt__${id}`]: JSON.stringify(box) }));
@@ -856,8 +855,8 @@ export default function SectionPdfEditor({
       const id = `tbl${Date.now().toString(36)}`;
       const startPage = sectionPages[sectionOfPage(dlg.page)];
       const box = {
-        sec: sectionOfPage(dlg.page), rel: typeof startPage === "number" ? dlg.page - startPage : null, page: dlg.page,
-        top: r1(dlg.top), x: r1(dlg.x), w: r1(dlg.w), h: r1(rows * TABLE_ROW_PT),
+        sec: dlg.sec || sectionOfPage(dlg.page), rel: dlg.rel ?? (typeof startPage === "number" ? dlg.page - startPage : null), page: dlg.page,
+        top: r1(dlg.top), x: r1(dlg.x), w: r1(dlg.w), h: r1(dlg.h ?? rows * TABLE_ROW_PT),
         rows, cols, headerRow: !!dlg.headerRow,
         cellText: Array.from({ length: rows }, () => new Array(cols).fill("")),
         title: String(dlg.title || "").trim(),
@@ -868,7 +867,7 @@ export default function SectionPdfEditor({
       setCell({ id, r: 0, c: 0 });
       setTool("select");
       setDlg(null);
-      requestRebuild();
+      if (!isLivePreview) requestRebuild();
       notify("Table added. Type in any cell; Tab moves to the next cell and adds a row after the last one.", "info");
       return;
     }
@@ -1251,7 +1250,8 @@ export default function SectionPdfEditor({
   const langName = (l) => (typeof l === "string" ? l : l?.name ?? l?.label ?? langCode(l));
   const openOcr = async () => {
     if (ocr) { setOcr(null); return; }
-    if (!docRef.current) return;
+    if (!docRef.current && isLivePreview) await rebuildRef.current?.();
+    if (!docRef.current) { notify("The report preview is still being prepared. Try OCR again in a moment.", "info"); return; }
     setOcr({ languages: [], available: true, lang: "eng", force: false, text: null, loading: false });
     try {
       const d = await get("/ocr/languages");
@@ -1357,12 +1357,26 @@ export default function SectionPdfEditor({
     : sectionHeading;
   const liveContent = isLivePreview ? cloneElement(livePreview, {
     embedded: true,
+    onImageAction: (action, id, sectionId) => {
+      if (action === "ai") {
+        if (aiFor === id) { setAiFor(null); return; }
+        setAiFor(id);
+        if (!aiSuggestions[id]?.result && aiSuggestions[id]?.status !== "loading") requestAiSuggestion(id);
+        return;
+      }
+      livePreview.props.onImageAction?.(action, id, sectionId);
+    },
+    toolMode: tool === "textbox" || tool === "table" ? tool : null,
+    onToolPlace: ({ kind, page: targetPage, sec, rel, x, y, w, h }) => {
+      if (kind === "table") setDlg({ mode: "tbl", id: null, page: targetPage, sec, rel, top: y, x, w, h, rows: 3, cols: 4, headerRow: true, title: "" });
+      else setDlg({ mode: "tb", id: null, page: targetPage, sec, rel, top: y, x, w, text: "", size: "", bold: false, italic: false });
+    },
     externalZoom: liveZoomControlled ? zoom : null,
     onZoomChange: (next) => { setLiveZoomControlled(true); setZoom(next); },
     onZoomValue: setZoom,
     onPageCount: onLivePageCount,
     onActivePage: onLiveActivePage,
-    onRegisterApi: onLiveRegisterApi,
+    onRegisterApi: (api) => { liveEditorApi.current = api; onLiveRegisterApi?.(api); },
   }) : null;
 
   /* completion rate: how many of the project fields and this section's fields have a value */
@@ -1503,11 +1517,13 @@ export default function SectionPdfEditor({
           <div className="flex min-h-0 flex-1 gap-4">
             <div className="flex min-h-0 min-w-0 flex-1 gap-3">
               <div data-tour="editor-tools" className="relative z-30 flex w-[68px] shrink-0 flex-col items-center gap-1.5 self-start rounded-[30px] border border-[#16324c] bg-[#0b1d33] px-2 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
-                <button type="button" title="Select (V)" aria-label="Select (V)" aria-pressed={tool === "select"} onClick={() => setTool("select")} className={toolBtn(tool === "select")}><ToolbarSelectIcon className="h-6 w-6" /></button>
-                <button type="button" title="Edit text (T)" aria-label="Edit text (T)" aria-pressed={tool === "edit-text"} onClick={() => setTool("edit-text")} className={toolBtn(tool === "edit-text")}><ToolbarPencilIcon className="h-6 w-6" /></button>
                 {imageApi ? (
                   <>
-                    <button type="button" title="Add image" aria-label="Add image" onClick={() => addRef.current?.click()} className={toolBtn(false)}><ToolbarImagePlusIcon className="h-6 w-6" /></button>
+                    <button type="button" title="Add image" aria-label="Add image" onClick={(e) => {
+                      if (!isLivePreview) { addRef.current?.click(); return; }
+                      const r = e.currentTarget.getBoundingClientRect();
+                      liveEditorApi.current?.openImagePicker(r.right + 10, r.top);
+                    }} className={toolBtn(false)}><ToolbarImagePlusIcon className="h-6 w-6" /></button>
                     <input ref={addRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} onChange={onAddFile} />
                     <input ref={replaceRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} onChange={onReplaceFile} />
                   </>
@@ -1515,7 +1531,7 @@ export default function SectionPdfEditor({
                 <button type="button" title="Add table (G)" aria-label="Add table (G)" aria-pressed={tool === "table"} onClick={() => setTool("table")} className={toolBtn(tool === "table")}><ToolbarTableIcon className="h-6 w-6" /></button>
                 <button type="button" title="Add text (A)" aria-label="Add text (A)" aria-pressed={tool === "textbox"} onClick={() => setTool("textbox")} className={toolBtn(tool === "textbox")}><ToolbarTextPlusIcon className="h-6 w-6" /></button>
                 <span className="my-1 h-px w-7 shrink-0 rounded-full bg-[#21445f]" />
-                <button type="button" onClick={openOcr} disabled={!info || !!busy} aria-expanded={!!ocr} title="Recognise text in scanned pages (OCR)" aria-label="OCR" className={toolBtn(!!ocr)}><OcrIcon className="h-6 w-6" /></button>
+                <button type="button" onClick={openOcr} disabled={(!info && !isLivePreview) || !!busy} aria-expanded={!!ocr} title="Recognise text in scanned pages (OCR)" aria-label="OCR" className={toolBtn(!!ocr)}><OcrIcon className="h-6 w-6" /></button>
                 {ocr ? (
                   <div className="absolute left-full top-0 z-[80] ml-3 w-[340px] rounded-xl border border-[#2f5b75] bg-[#0e3250] p-3 text-white shadow-2xl">
                     <div className="mb-2 flex items-center justify-between">

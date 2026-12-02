@@ -3774,12 +3774,13 @@ export default function ReportGenix() {
       label: `Add image: ${img.label}`,
       onClick: () => pickImageFile((file) => {
         setRemovedSchemaImages((current) => ({ ...current, [`${sec.id}:${img.id}`]: false }));
+        setData((current) => ({ ...current, [`img_height__${img.id}`]: 65 }));
         handleFileChange(img.id, file);
       }),
     }));
     if (sec?.images?.length) items.push({ label: "Add extra figure…", onClick: () => pickImageFile((file) => {
       const id = `extra_${sec.id}_${Date.now()}`;
-      setExtraImages((current) => ({ ...current, [sec.id]: [...(current[sec.id] || []), { id, label: "", h: 60 }] }));
+      setExtraImages((current) => ({ ...current, [sec.id]: [...(current[sec.id] || []), { id, label: "", h: 65 }] }));
       setData((current) => ({ ...current, [`cap__${id}`]: "" }));
       setFiles((current) => ({ ...current, [id]: file }));
     }) });
@@ -4029,7 +4030,7 @@ export default function ReportGenix() {
                   imageApi={{
                     add: (file) => {
                       const id = `extra_${activeSection.id}_${Date.now()}`;
-                      setExtraImages((current) => ({ ...current, [activeSection.id]: [...(current[activeSection.id] || []), { id, label: "", h: 60 }] }));
+                      setExtraImages((current) => ({ ...current, [activeSection.id]: [...(current[activeSection.id] || []), { id, label: "", h: 65 }] }));
                       setData((current) => ({ ...current, [`cap__${id}`]: "" }));
                       setFiles((current) => ({ ...current, [id]: file }));
                       return id;
@@ -4057,12 +4058,7 @@ export default function ReportGenix() {
                       request={request}
                       focusSection={activeSection.id}
                       contextMenu={templateMenu}
-                      onImageAction={(action, id, sectionId) => {
-                        if (action === "ai") {
-                          setAiFor(id);
-                          if (!aiSuggestions[id]?.result && aiSuggestions[id]?.status !== "loading") requestAiSuggestion(id);
-                        } else templateImageAction(action, id, sectionId);
-                      }}
+                      onImageAction={templateImageAction}
                       onTableRemove={removeTableRow}
                       fieldTypes={fieldTypes}
                       onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}

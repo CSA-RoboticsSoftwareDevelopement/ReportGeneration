@@ -12,6 +12,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 const ASSET = "/api/report-assets/";
 const PX = 4 / 3; // CSS px per pt
 const PAGE_W = 612, PAGE_H = 792, BAR = 54, FX = 90, FW = 468, FRAME_TOP = 138, FRAME_H = 584;
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const NAVY = "#00205B", HEAD = "#95B3D7", GREY = "#9A9A9A";
 const FAMILY = { c: "Carlito, Calibri, sans-serif", h: "Helvetica, Arial, sans-serif", t: "'Times New Roman', Times, serif", m: "'Courier New', Courier, monospace" };
 const FONT_CHOICES = [["carlito", "Calibri (Carlito)", "c"], ["helvetica", "Helvetica", "h"], ["times", "Times", "t"], ["courier", "Courier", "m"]];
@@ -351,7 +352,7 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null }) {
   const editable = Boolean(onFieldChange);
   const pendingRef = useRef(null), scrolledRef = useRef("");
   const toolbarRef = useRef(null);
@@ -380,6 +381,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [drag, setDrag] = useState(null); // live move/resize until the refreshed story arrives
   useEffect(() => setDrag(null), [blocks]);
   const [paraTool, setParaTool] = useState(null); // { pid, top, left, align } while a paragraph is edited
+  const [placementDrag, setPlacementDrag] = useState(null);
   const zoomBy = (factor) => {
     const z = Math.min(4, Math.max(0.25, Math.round(zoomRef.current * factor * 20) / 20));
     if (onZoomChange) onZoomChange(z);
@@ -408,7 +410,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
-  const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null);
+  const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
+  const pageSectionRef = useRef([]);
   const data = payload?.data || {};
 
   useEffect(() => {
@@ -417,6 +420,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       scrollToPage: (number) => viewRef.current?.querySelector(`[data-page="${Math.max(0, number - 1)}"]`)?.scrollIntoView({ block: "start" }),
       renderThumbnail: (number) => thumbnailRenderRef.current?.(number),
       fitToWidth: () => setView("width"),
+      openImagePicker: (x, y, section) => setMenu({ x, y, ctx: { only: "images", section: section || pageSectionRef.current[activePageRef.current - 1] || "" } }),
     });
   }, [pages.length, onPageCount, onRegisterApi]);
 
@@ -431,6 +435,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       const distance = Math.abs(el.getBoundingClientRect().top - rootTop);
       if (distance < closest) { closest = distance; active = index + 1; }
     });
+    activePageRef.current = active;
     onActivePage?.(active);
   };
 
@@ -487,6 +492,67 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     let cur = "";
     return pages.map((page) => { page.forEach((i) => { const b = blocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
   }, [pages, blocks]);
+  pageSectionRef.current = pageSection;
+
+  const editorOverlays = useMemo(() => {
+    const result = pages.map(() => []);
+    Object.entries(data).forEach(([key, raw]) => {
+      const kind = key.startsWith("txt__") ? "text" : key.startsWith("tbl__") ? "table" : "";
+      if (!kind) return;
+      let value;
+      try { value = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
+      if (!value || typeof value !== "object") return;
+      let index = Math.max(0, Math.floor(Number(value.page || 1)) - 1);
+      if (value.sec && value.rel != null) {
+        const start = pageSection.indexOf(value.sec);
+        if (start >= 0) index = start + Math.max(0, Math.floor(Number(value.rel) || 0));
+      }
+      if (result[index]) result[index].push({ id: key.slice(5), kind, value });
+    });
+    return result;
+  }, [data, pages.length, pageSection]);
+
+  const placementPoint = (event, pageEl) => {
+    const r = pageEl.getBoundingClientRect();
+    return { x: clamp((event.clientX - r.left) / r.width, 0, 1) * PAGE_W,
+      y: clamp((event.clientY - r.top) / r.height, 0, 1) * PAGE_H };
+  };
+  const beginPlacement = (event) => {
+    if (!toolMode || !embedded || event.button !== 0 || event.target.closest?.("[data-tool-overlay]") ) return;
+    const pageEl = event.target.closest?.("[data-page]");
+    if (!pageEl || !viewRef.current?.contains(pageEl)) return;
+    event.preventDefault(); event.stopPropagation();
+    const index = Number(pageEl.dataset.page), start = placementPoint(event, pageEl), sec = pageSection[index] || "";
+    const first = pageSection.indexOf(sec);
+    const common = { page: index + 1, sec, rel: first < 0 ? 0 : index - first };
+    if (toolMode === "textbox") {
+      onToolPlace?.({ kind: "text", ...common, x: start.x, y: start.y, w: Math.min(300, PAGE_W - start.x) });
+      return;
+    }
+    setPlacementDrag({ pageEl, common, start, end: start });
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* capture is optional */ }
+  };
+  const movePlacement = (event) => {
+    if (!placementDrag) return;
+    event.preventDefault();
+    setPlacementDrag((current) => current ? { ...current, end: placementPoint(event, current.pageEl) } : current);
+  };
+  const finishPlacement = (event) => {
+    if (!placementDrag) return;
+    event.preventDefault();
+    const { start, common } = placementDrag, end = placementPoint(event, placementDrag.pageEl);
+    const x = Math.min(start.x, end.x), y = Math.min(start.y, end.y);
+    const w = Math.abs(end.x - start.x), h = Math.abs(end.y - start.y);
+    setPlacementDrag(null);
+    if (w < 40 || h < 32) return;
+    onToolPlace?.({ kind: "table", ...common, x, y, w, h });
+  };
+  const updateOverlayCell = (id, table, row, col, text) => {
+    const cellText = (table.cellText || []).map((cells) => [...cells]);
+    if (!cellText[row]) cellText[row] = [];
+    cellText[row][col] = text;
+    onFieldChange?.(`tbl__${id}`, JSON.stringify({ ...table, cellText }));
+  };
 
   useEffect(() => {
     if (!menu) return;
@@ -630,6 +696,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     onMouseDown: (e) => {
       if (!e.target.closest?.("[data-img]")) setSelImg(null);
       if (e.button !== 0) return;
+      if (toolMode && e.target.closest?.("[data-page]") && !e.target.closest?.("[data-tool-overlay]")) { e.preventDefault(); return; }
       const el = e.target.closest?.("[data-f]");
       if (!el) {
         // Click on default wording edits it (values inside become {field} tokens).
@@ -743,7 +810,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
           {blocks.map((b, i) => <div key={i}><Block b={b} urls={urls} onImg={onImg} /></div>)}
         </div>
       )}
-      <div ref={viewRef} {...editHandlers} onContextMenu={onContextMenu} className={editable ? "rg-edit" : undefined} style={{ zoom, padding: `${12 / zoom}px`, display: "flex", gap: `${12 / zoom}px`, ...(view === "spread"
+      <div ref={viewRef} {...editHandlers} onPointerDown={beginPlacement} onPointerMove={movePlacement} onPointerUp={finishPlacement} onPointerCancel={() => setPlacementDrag(null)} onContextMenu={onContextMenu} className={editable ? "rg-edit" : undefined} style={{ zoom, padding: `${12 / zoom}px`, display: "flex", gap: `${12 / zoom}px`, ...(view === "spread"
           ? { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignContent: "flex-start" }
           : { flexDirection: "column", alignItems: "center" }) }}>
         <ImgCtx.Provider value={imgCtx}>
@@ -755,6 +822,24 @@ export default function LiveReportPreview({ payload, files, request, actions = n
               {/* pages can lag one render behind new blocks (re-paginated before paint): skip stale indices */}
               {page.map((i) => blocks[i] && <div key={i}><Block b={blocks[i]} urls={urls} onImg={onImg} /></div>)}
             </div>
+            {(editorOverlays[k] || []).map(({ id, kind, value }) => kind === "text" ? (
+              <div key={`txt-${id}`} data-tool-overlay style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), minHeight: pt(18), zIndex: 5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: FAMILY[value.family] || FAMILY.c, fontSize: pt(Number(value.size) || 10), lineHeight: pt(Number(value.lead) || 13), fontWeight: value.bold ? 700 : 400, fontStyle: value.italic ? "italic" : "normal", color: value.color || "#000", textAlign: value.align || "left", pointerEvents: "auto" }}>
+                {value.text}
+              </div>
+            ) : (
+              <div key={`tbl-${id}`} data-tool-overlay style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), zIndex: 5, background: value.style?.bodyFill || "#fff", pointerEvents: "auto" }}>
+                {value.title ? <div className="px-1 py-0.5 text-center text-xs font-semibold text-black">{value.title}</div> : null}
+                <table className="w-full border-collapse text-black" style={{ tableLayout: "fixed", fontSize: pt(Number(value.style?.fontSize) || 10), fontFamily: FAMILY[value.style?.fontFamily] || FAMILY.c }}>
+                  <tbody>{Array.from({ length: Number(value.rows) || 1 }, (_, r) => <tr key={r} style={{ height: pt((Number(value.h) || (Number(value.rows) || 1) * TABLE_ROW_PT) / (Number(value.rows) || 1)) }}>
+                    {Array.from({ length: Number(value.cols) || 1 }, (_, c) => <td key={c} contentEditable={editable} suppressContentEditableWarning onBlur={(e) => updateOverlayCell(id, value, r, c, e.currentTarget.textContent || "")} style={{ border: `${Number(value.style?.borderW) || 0.5}pt solid ${value.style?.border || "#000"}`, background: r === 0 && value.headerRow ? value.style?.headerFill || "#fff" : value.style?.bodyFill || "#fff", padding: pt(3), textAlign: "center", verticalAlign: "middle", outline: "none" }}>{value.cellText?.[r]?.[c] || ""}</td>)}
+                  </tr>)}</tbody>
+                </table>
+              </div>
+            ))}
+            {placementDrag?.pageEl === viewRef.current?.querySelector(`[data-page="${k}"]`) ? (() => {
+              const { start, end } = placementDrag;
+              return <div className="pointer-events-none absolute z-10 border-2 border-dashed border-[#f84f63] bg-[#f84f63]/10" style={{ left: pt(Math.min(start.x, end.x)), top: pt(Math.min(start.y, end.y)), width: pt(Math.abs(end.x - start.x)), height: pt(Math.abs(end.y - start.y)) }} />;
+            })() : null}
           </div>
         ))}
         </ImgCtx.Provider>

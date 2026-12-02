@@ -245,7 +245,12 @@ def _apply_tables(fitz, doc, sp, data):
     lead = size * look["lead"]
     out = {}
     for tid, t in items:
-        pno = int(_clamp(int(_f(t.get("page", 1))) - 1, 0, len(doc) - 1))
+        start = sp.get(t.get("sec")) if t.get("sec") else None
+        if isinstance(start, (int, float)) and t.get("rel") is not None:
+            pno = int(start) - 1 + int(_f(t.get("rel")))
+        else:
+            pno = int(_f(t.get("page", 1))) - 1
+        pno = int(_clamp(pno, 0, len(doc) - 1))
         page = doc[pno]
         pw, ph = page.rect.width, page.rect.height
         x = _clamp(_f(t.get("x"), 0), 0, pw)
