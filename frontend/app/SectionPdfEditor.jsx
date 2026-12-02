@@ -1307,17 +1307,22 @@ export default function SectionPdfEditor({
   const idx = sections.findIndex((x) => x.id === section?.id);
   const pageSection = sections.find((x) => x.id === sectionOfPage(page)) || section;
 
-  const analysisNumber = sections.filter((item) => item.dynamicAnalysis).findIndex((item) => item.id === pageSection?.id) + 1;
+    const analysisNumber = sections.filter((item) => item.dynamicAnalysis).findIndex((item) => item.id === pageSection?.id) + 1;
   const subsectionKey = `subsections__${pageSection?.id || ""}`;
+  // the dialog may target the analysis whose heading button was clicked, not the section being edited
+  const subSec = subDlg?.sec || pageSection?.id;
+  const subNumber = sections.filter((item) => item.dynamicAnalysis).findIndex((item) => item.id === subSec) + 1;
+  const subKey = `subsections__${subSec || ""}`;
   const saveSubsection = () => {
     const title = String(subDlg?.title || "").trim();
     if (!title) { notify("Enter a subsection title.", "error"); return; }
+    const count = readSubsections(data[subKey]).length;
     setData((current) => ({
       ...current,
-      [subsectionKey]: JSON.stringify([...readSubsections(current[subsectionKey]), { title, body: String(subDlg?.body || "").trim() }]),
+      [subKey]: JSON.stringify([...readSubsections(current[subKey]), { title, body: String(subDlg?.body || "").trim() }]),
     }));
     setSubDlg(null);
-    notify(`Added subsection 5.${analysisNumber}.${readSubsections(data[subsectionKey]).length + 1}.`, "success");
+    notify(`Added subsection 5.${subNumber}.${count + 1}.`, "success");
   };
   const removeSubsection = (i) => setData((c) => ({
     ...c,
@@ -1419,6 +1424,7 @@ export default function SectionPdfEditor({
       setTool("select");
     },
     focusTextId,
+    onAddSubsection: (sec) => setSubDlg({ title: "", body: "", sec }),
     externalZoom: liveZoomControlled ? zoom : null,
     onZoomChange: (next) => { setLiveZoomControlled(true); setZoom(next); },
     onZoomValue: setZoom,
@@ -1557,7 +1563,7 @@ export default function SectionPdfEditor({
                 <button type="button" onClick={() => setRenaming(true)} title="Edit section name" aria-label="Edit section name" className="rounded-md p-1 text-[#c8dfe1] hover:bg-white/10 hover:text-white"><PencilIcon className="h-4 w-4" /></button>
               ) : null}
             </div>
-            {pageSection?.dynamicAnalysis ? <button type="button" onClick={() => setSubDlg({ title: "", body: "" })} className="rounded-lg border border-[#2f5b75] px-2.5 py-1.5 text-[11px] font-semibold text-[#c8dfe1] hover:border-[#f84f63] hover:bg-white/5">+ Add subsection {`5.${analysisNumber}.${readSubsections(data[subsectionKey]).length + 1}`}</button> : null}
+            {pageSection?.dynamicAnalysis ? <button type="button" onClick={() => setSubDlg({ title: "", body: "", sec: pageSection?.id })} className="rounded-lg border border-[#2f5b75] px-2.5 py-1.5 text-[11px] font-semibold text-[#c8dfe1] hover:border-[#f84f63] hover:bg-white/5">+ Add subsection {`5.${analysisNumber}.${readSubsections(data[subsectionKey]).length + 1}`}</button> : null}
             <p className="ml-auto hidden max-w-[45%] truncate text-[11px] text-[#7f9dab] 2xl:block">{TOOLS.find((t) => t.id === tool)?.hint}</p>
           </div>
 
@@ -1952,7 +1958,7 @@ export default function SectionPdfEditor({
       {subDlg ? (
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[#03121f]/80 p-4">
           <div className="w-full max-w-lg rounded-2xl border border-[#2d5871] bg-[#0c2b44] p-5 shadow-2xl">
-            <h3 className="text-base font-semibold text-white">+ Add subsection {`5.${analysisNumber}.${readSubsections(data[subsectionKey]).length + 1}`}</h3>
+            <h3 className="text-base font-semibold text-white">{`+ Add subsection 5.${subNumber}.${readSubsections(data[subKey]).length + 1}`}</h3>
             <p className="mt-1 text-[11px] leading-4 text-[#8faebb]">This subsection is added under the current Analysis and appears automatically in the Report Index.</p>
             <label className="mt-4 block"><span className={LABEL}>Subsection title</span>
               <input autoFocus className={`${INPUT} mt-1`} value={subDlg.title} onChange={(e) => setSubDlg({ ...subDlg, title: e.target.value })} placeholder="e.g. Load case assumptions" />

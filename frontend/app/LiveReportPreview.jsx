@@ -35,10 +35,22 @@ const FONT_CSS =
   ".rg-ico-add{background:#4F81BD}.rg-ico-del{background:#B00020;font-size:7.5pt}" +
   ".rg-tools{position:absolute;display:flex;gap:3pt;opacity:0;transition:opacity .15s;z-index:4}" +
   ".rg-head:hover .rg-tools,.rg-imgwrap:hover .rg-tools,.rg-tools:focus-within{opacity:1}" +
+  ".rg-pgtools{position:absolute;right:24pt;top:122pt;display:flex;gap:4pt;opacity:0;transition:opacity .15s;z-index:6}" +
+  "[data-page]:hover .rg-pgtools,.rg-pgtools:focus-within{opacity:1}" +
+   ".rg-pgbtn{width:16pt;height:16pt;padding:0;border:0;border-radius:50%;background:#4F81BD;color:#fff;font:700 12pt/16pt Helvetica,Arial,sans-serif;text-align:center;cursor:pointer;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
+  ".rg-pgbtn:hover{filter:brightness(1.15)}" +
+  ".rg-pgbtn-del{background:#B00020}" +
   ".rg-edit [data-pid][contenteditable]:focus{outline:1.5px solid #4F81BD;outline-offset:2px;background:#fffbe0}" +
   ".rg-edit [data-f]:focus:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic}";
 const FOOTER = [["rae_no", "RAE No."], ["applicant", "Applicant"], ["project_name", "Project name"]];
 const pt = (v) => `${v}pt`;
+const TABLE_ROW_PT = 16;
+const parseOps = (s) => {
+  try {
+    const o = JSON.parse(s || "{}");
+    return { blank: Array.isArray(o.blank) ? o.blank : [], del: Array.isArray(o.del) ? o.del : [] };
+  } catch { return { blank: [], del: [] }; }
+};
 // Page views: zoom from the visible area (w, h in px). "spread" lays pages out two across.
 const VIEWS = {
   width: { label: "Fit width", zoom: (w) => w / (PAGE_W * PX) },
@@ -56,8 +68,10 @@ function HeadTools({ b }) {
     <span className="rg-tools" style={{ right: 0, top: 0 }} onMouseDown={(e) => e.stopPropagation()}>
       {b.imgs && <button type="button" className="rg-ico rg-ico-add" title="Add an image to this section" aria-label="Add image to this section"
         onClick={(e) => ctx.table("add", "images", -1, ...at(e), b.sec)}>🖼</button>}
-      {m && <button type="button" className="rg-ico rg-ico-add" title="Add an analysis (choose a standard)" aria-label="Add analysis"
-        onClick={(e) => ctx.table("add", "compliance", -1, ...at(e))}>+</button>}
+           {m && <button type="button" className="rg-ico rg-ico-add" title="Add an analysis or subsection" aria-label="Add analysis or subsection"
+        onClick={(e) => ctx.subMenu(...at(e), b.sec)}>+</button>}
+              {m && ctx.addSub && <button type="button" className="rg-ico rg-ico-add" title="Add a subsection (e.g. 5.1.1) to this analysis" aria-label="Add subsection"
+        onClick={() => ctx.addSub(b.sec)}>§</button>}
       {m && <button type="button" className="rg-ico rg-ico-del" title="Remove this analysis (and its compliance row)" aria-label={`Remove analysis ${m[1]}`}
         onClick={() => ctx.table("remove", "compliance", Number(m[1]) - 1)}>✕</button>}
     </span>
@@ -381,7 +395,7 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "" }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "" ,onAddSubsection = null}) {
   const editable = Boolean(onFieldChange);
   const pendingRef = useRef(null), scrolledRef = useRef("");
   const toolbarRef = useRef(null);
@@ -390,8 +404,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [menu, setMenu] = useState(null);
   const [blocks, setBlocks] = useState(null);
   const [error, setError] = useState("");
-  const [pages, setPages] = useState([]);
-  const [fontsReady, setFontsReady] = useState(false);
+  const [rawPages, setRawPages] = useState([]);
+    const [fontsReady, setFontsReady] = useState(false);
   const [imgTick, setImgTick] = useState(0);
   const [box, setBox] = useState({ w: 800, h: 600 });
   const [view, setViewState] = useState("width");
@@ -443,7 +457,37 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   }, []);
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
   const pageSectionRef = useRef([]);
-  const data = payload?.data || {};
+    const data = payload?.data || {};
+    // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
+  const { pages, pageMeta } = useMemo(() => {
+    let cur = "";
+    const secOf = rawPages.map((p) => { p.forEach((i) => { const b = blocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
+    const firstOf = {};
+    secOf.forEach((s, k) => { if (!(s in firstOf)) firstOf[s] = k; });
+    const ops = parseOps(data.pgops);
+    const out = [], meta = [];
+    let carry = [];
+    rawPages.forEach((p, k) => {
+      const sec = secOf[k], rel = k - firstOf[sec];
+      if (k > 0 && ops.del.some((o) => o.sec === sec && o.rel === rel)) {
+        carry.push(...p.filter((i) => blocks?.[i]?.t === "mark")); // keep section markers so the index entry survives
+      } else {
+        out.push([...carry, ...p]); meta.push({ sec, rel }); carry = [];
+      }
+      ops.blank.forEach((o, op) => { if (o.sec === sec && o.rel === rel) { out.push([]); meta.push({ sec, rel, blank: true, op }); } });
+    });
+    if (carry.length) { out.push(carry); meta.push({ sec: "", rel: 0 }); }
+    return { pages: out, pageMeta: meta };
+  }, [rawPages, blocks, data.pgops]);
+
+  const addBlankAfter = (m) => { const o = parseOps(data.pgops); o.blank.push({ sec: m.sec, rel: m.rel }); onFieldChange?.("pgops", JSON.stringify(o)); };
+  const deletePage = (m) => {
+    if (!window.confirm(m.blank ? "Remove this blank page?" : "Delete this page and its content?")) return;
+    const o = parseOps(data.pgops);
+    if (m.blank) o.blank.splice(m.op, 1); else o.del.push({ sec: m.sec, rel: m.rel });
+    onFieldChange?.("pgops", JSON.stringify(o));
+  };
+  
 
   useEffect(() => {
     onPageCount?.(pages.length);
@@ -509,7 +553,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useLayoutEffect(() => {
     if (!blocks || !fontsReady || !measureRef.current) return;
     const kids = measureRef.current.children;
-    setPages(paginate(blocks, blocks.map((_, i) => (kids[i]?.getBoundingClientRect().height || 0) / PX), FRAME_H));
+    setRawPages(paginate(blocks, blocks.map((_, i) => (kids[i]?.getBoundingClientRect().height || 0) / PX), FRAME_H));
   }, [blocks, fontsReady, imgTick]);
 
   const toc = useMemo(() => {
@@ -766,8 +810,15 @@ const tidyMenu = (list) => {
     // Items are rebuilt from the click context on every render, so toggles (e.g. materials) show current state.
   const menuItemsFor = (ctx) => {
     if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "✓" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
-    if (ctx.only) return tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section }) || []); // a + icon opens just its picker
-    const items = [];
+    if (ctx.only) {
+      const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section }) || []);
+      if (!ctx.subSec || !onAddSubsection) return list; // a + icon opens just its picker
+      const an = /^(?:a|analysis-)(\d+)$/i.exec(ctx.subSec)?.[1] || "";
+      let count = 0;
+      try { const arr = JSON.parse(data[`subsections__${ctx.subSec}`] || "[]"); count = Array.isArray(arr) ? arr.length : 0; } catch { /* none */ }
+      return [{ label: `Add subsection ${an ? `5.${an}.${count + 1}` : ""} to this analysis`.replace("  ", " "), onClick: () => onAddSubsection(ctx.subSec) }, { divider: true }, ...list];
+    }
+        const items = [];
     if (editable && ctx.pid) {
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
       if (data[`para__${ctx.pid}`]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${ctx.pid}`, "") });
@@ -904,6 +955,8 @@ const tidyMenu = (list) => {
   const imgCtx = useMemo(() => editable ? {
     editable: true, selected: selImg, drag, setDrag, select: setSelImg, zoom: () => zoomRef.current,
     commit: (k, v) => onFieldChange(k, v),
+   addSub: (sec) => onAddSubsection?.(sec),
+       subMenu: (x, y, sec) => setMenu({ x, y, ctx: { only: "compliance", subSec: sec } }),
     table: (act, kind, index, x, y, section) => (act === "add" ? setMenu({ x, y, ctx: { only: kind, section } }) : onTableRemove?.(kind, index)),
     sectionOf: (id) => {
       const el = viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`)?.closest("[data-page]");
@@ -915,7 +968,7 @@ const tidyMenu = (list) => {
       if (act !== "edit") setSelImg(null);
       onImageAction?.(act, id, el ? pageSection[Number(el.dataset.page)] || "" : "");
     },
-  } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, pageSection]);
+    } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, onAddSubsection, pageSection]);
 
   const removed = payload?.removed_images || [];
   const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png`;
@@ -962,6 +1015,12 @@ const tidyMenu = (list) => {
         {blocks && pages.map((page, k) => (
           <div key={k} data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)", cursor: toolMode === "textbox" ? "crosshair" : undefined }}>
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} />
+                        {editable && k > 0 && pageMeta[k] ? (
+              <span className="rg-pgtools" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
+                                <button type="button" className="rg-pgbtn" title="Add a blank page after this page" aria-label="Add blank page" onClick={() => addBlankAfter(pageMeta[k])}>+</button>
+                <button type="button" className="rg-pgbtn rg-pgbtn-del" title="Delete this page" aria-label="Delete page" onClick={() => deletePage(pageMeta[k])}>−</button>
+              </span>
+            ) : null}
             {/* clip only vertically (content past the page bottom); let field highlights/outlines spill a little sideways */}
             <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), clipPath: "inset(0 -8pt)" }}>
               {/* pages can lag one render behind new blocks (re-paginated before paint): skip stale indices */}

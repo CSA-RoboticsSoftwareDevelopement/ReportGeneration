@@ -295,18 +295,44 @@ def first_page_watermark(canv, doc):
 
 
 class NumCanvas(rl_canvas.Canvas):
-    def __init__(self, *a, meta=None, section_pages=None, toc_pages=None, **k):
+    def __init__(self, *a, meta=None, section_pages=None, toc_pages=None, ops=None, **k):
         super().__init__(*a, **k); self._st = []; self.meta = meta or {}
         self._section_pages = section_pages if section_pages is not None else {}
         self._toc_pages = toc_pages if toc_pages is not None else {}
+        self._ops = ops or {"blank": [], "del": []}
+        self._drop, self._seen, self._cur, self._first, self._lp = [], set(), [""], {}, [0]
     def showPage(self):
-        self._st.append(dict(self.__dict__)); self._startPage()
+        # logical page = layout page (blank pages inserted by the user are not counted)
+        p = self.getPageNumber()
+        for key, val in self._section_pages.items():
+            if isinstance(val, int) and key not in self._seen:
+                self._seen.add(key); self._cur[0] = key; self._first[key] = self._lp[0]
+        sec, rel = self._cur[0], self._lp[0] - self._first.get(self._cur[0], 0)
+        hit = lambda o: o["sec"] == sec and o["rel"] == rel
+        drop = self._lp[0] > 0 and any(hit(o) for o in self._ops["del"])
+        self._st.append(dict(self.__dict__)); self._drop.append(drop); self._startPage()
+        for o in self._ops["blank"]:
+            if hit(o):
+                self._st.append(dict(self.__dict__)); self._drop.append(False); self._startPage()
+        self._lp[0] += 1
     def save(self):
-        n = len(self._st)
-        for i, s in enumerate(self._st):
+        fin, cnt = [], 0
+        for d in self._drop:
+            if d: fin.append(cnt + 1)
+            else: cnt += 1; fin.append(cnt)
+        remap = lambda v: fin[v - 1] if isinstance(v, int) and 1 <= v <= len(fin) else v
+        for store in (self._section_pages, self._toc_pages):
+            for key, val in list(store.items()):
+                if key == "__images":
+                    for box in val.values():
+                        box["page"] = remap(box.get("page"))
+                else:
+                    store[key] = remap(val)
+        states = [s for s, d in zip(self._st, self._drop) if not d]
+        n = len(states)
+        for i, s in enumerate(states):
             self.__dict__.update(s); self.decor(i, n); super().showPage()
         super().save()
-
     def _text(self, x, top, text, font, size, color=colors.black, dy=None):
         self.setFillColor(color); self.setFont(font, size)
         self.drawString(x, H - top - (size * 0.92 if dy is None else dy), text)
@@ -994,7 +1020,23 @@ def _keep_marks(old, new):
         if hasattr(old, k):
             setattr(new, k, getattr(old, k))
     return new
-
+def _page_ops(raw):
+    try:
+        o = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        o = {}
+    if not isinstance(o, dict):
+        o = {}
+    def clean(items):
+        out = []
+        for x in items if isinstance(items, list) else []:
+            if isinstance(x, dict):
+                try:
+                    out.append({"sec": str(x.get("sec") or ""), "rel": int(x.get("rel") or 0)})
+                except (TypeError, ValueError):
+                    pass
+        return out
+    return {"blank": clean(o.get("blank")), "del": clean(o.get("del"))}
 
 _FAMILIES = {  # (regular, bold, italic, bold-italic)
     "carlito": (FONT, FONT_B, FONT_I, FONT_BI),
@@ -1147,7 +1189,8 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
     qr = None if "qr" in c.removed else (images.get("qr") or make_qr_png("https://csaengineering.com.au/verify", 22))
     meta = {"footer": [part("rae_no", "RAE No."), part("applicant", "Applicant"), part("project_name", "Project name"), ("Certification Report", True)],
             "cover": cover, "qr": qr}
-    canvas = functools.partial(NumCanvas, meta=meta, section_pages=section_pages, toc_pages=toc_pages)
+    canvas = functools.partial(NumCanvas, meta=meta, section_pages=section_pages, toc_pages=toc_pages,
+                               ops=_page_ops(c.d.get("pgops")))
     doc.build(story, canvasmaker=canvas)
     return buf.getvalue(), c.warn, section_pages, toc_pages
 
