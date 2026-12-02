@@ -197,6 +197,7 @@ function ImgBlock({ b, src, onImg }) {
   const [nat, setNat] = useState(null);
   const live = ctx?.drag?.id === b.id ? ctx.drag : null;
   const H = live?.h ?? b.h, dx = live?.dx ?? b.dx ?? 0;
+ const dy = live?.dy ?? 0;
   const factor = { left: 0, right: 1 }[b.align] ?? 0.5;
   const s = nat ? Math.min(FW / nat.w, H / nat.h) : 0;
   const dw = nat ? nat.w * s : FW, dh = nat ? nat.h * s : H;
@@ -205,28 +206,32 @@ function ImgBlock({ b, src, onImg }) {
   const interactive = Boolean(ctx?.editable) && b.id !== "fatigue";
   const selected = interactive && ctx.selected === b.id;
 
-  const startDrag = (e, mode) => {
+   const startDrag = (e, mode) => {
     if (!interactive || e.button !== 0) return;
+    document.activeElement?.blur?.(); // release a heading/field still being edited so held reflow is applied
     e.preventDefault(); e.stopPropagation();
     ctx.select(b.id);
     const x0 = e.clientX, y0 = e.clientY, scale = ctx.zoom() * PX;
-    let moved = false, last = { id: b.id, dx: left - room * factor, h: H };
+    const gap0 = ctx.gap(b.id) * MM;
+    let moved = false, last = { id: b.id, dx: left - room * factor, h: H, dy: 0 };
     const move = (ev) => {
       const ddx = (ev.clientX - x0) / scale, ddy = (ev.clientY - y0) / scale;
       if (Math.abs(ddx) + Math.abs(ddy) > 1) moved = true;
       if (mode === "move") {
         const l = Math.min(Math.max(left + ddx, 0), room);
-        last = { id: b.id, dx: l - room * factor, h: H };
+        last = { id: b.id, dx: l - room * factor, h: H, dy: Math.max(ddy, -150 * MM - gap0) };
       } else {
-        last = { id: b.id, dx: left - room * factor, h: Math.min(Math.max(H + ddy, 20 * MM), 140 * MM) };
+        last = { id: b.id, dx: left - room * factor, h: Math.min(Math.max(H + ddy, 20 * MM), 140 * MM), dy: 0 };
       }
       ctx.setDrag(last);
     };
     const up = () => {
       window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
       if (!moved) { ctx.setDrag(null); return; }
-      if (mode === "move") ctx.commit(`img_offset_x__${b.id}`, (last.dx / MM).toFixed(1));
-      else ctx.commit(`img_height__${b.id}`, (last.h / MM).toFixed(0));
+      if (mode === "move") {
+        ctx.commit(`img_offset_x__${b.id}`, (last.dx / MM).toFixed(1));
+        if (Math.abs(last.dy) > 0.5) ctx.commit(`img_gap__${b.id}`, Math.min(200, Math.max(-150, (gap0 + last.dy) / MM)).toFixed(1));
+            } else ctx.commit(`img_height__${b.id}`, (last.h / MM).toFixed(0));
     };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   };
@@ -239,7 +244,7 @@ function ImgBlock({ b, src, onImg }) {
 
   if (!src) return <div style={{ width: "100%", height: pt(b.h), border: "0.8pt dashed #9AA5B5" }} />;
   return (
-    <div className={interactive ? "rg-imgwrap" : undefined} style={{ position: "relative", height: pt(dh), zIndex: selected ? 3 : undefined }}>
+    <div className={interactive ? "rg-imgwrap" : undefined} style={{ position: "relative", top: pt(dy), height: pt(dh), zIndex: selected ? 3 : undefined }}>
       {interactive && (
         <span className="rg-tools" style={{ left: pt(left + dw - 18), top: "-6pt" }} onMouseDown={(e) => e.stopPropagation()}>
           <button type="button" className="rg-ico rg-ico-del" title="Remove image" aria-label="Remove image" onClick={() => ctx.action("remove", b.id)}>✕</button>
@@ -279,8 +284,8 @@ function ImgBlock({ b, src, onImg }) {
 const Block = memo(function Block({ b, urls, onImg }) {
   if (b.t === "p") return <Para b={b} />;
   if (b.t === "table") return <Tbl b={b} />;
-  if (b.t === "sp") return <div style={{ height: pt(b.h) }} />;
-  if (b.t === "keep") return <div>{b.items.map((x, i) => <Block key={i} b={x} urls={urls} onImg={onImg} />)}</div>;
+  if (b.t === "sp") return b.h < 0 ? <div style={{ height: 0, marginBottom: pt(b.h) }} /> : <div style={{ height: pt(b.h) }} />;
+    if (b.t === "keep") return <div style={{ display: "flow-root" }}>{b.items.map((x, i) => <Block key={x.t === "img" ? `img-${x.id}` : i} b={x} urls={urls} onImg={onImg} />)}</div>;
   if (b.t === "img") return <ImgBlock b={b} src={b.id === "fatigue" ? `${ASSET}fatigue.png` : urls[b.id]} onImg={onImg} />;
   return null;
 });
@@ -414,6 +419,7 @@ function Chrome({ n, total, cover, data, qr }) {
 
 export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "" ,onAddSubsection = null}) {
   const editable = Boolean(onFieldChange);
+  const dataRef = useRef({});
   const pendingRef = useRef(null), scrolledRef = useRef("");
   const toolbarRef = useRef(null);
   const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]")
@@ -475,6 +481,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
   const pageSectionRef = useRef([]);
     const data = payload?.data || {};
+
     // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
   const { pages, pageMeta } = useMemo(() => {
     let cur = "";
@@ -972,6 +979,7 @@ const tidyMenu = (list) => {
   const imgCtx = useMemo(() => editable ? {
     editable: true, selected: selImg, drag, setDrag, select: setSelImg, zoom: () => zoomRef.current,
     commit: (k, v) => onFieldChange(k, v),
+        gap: (id) => Number(dataRef.current[`img_gap__${id}`]) || 0,
    addSub: (sec) => onAddSubsection?.(sec),
        subMenu: (x, y, sec) => setMenu({ x, y, ctx: { only: "compliance", subSec: sec } }),
     table: (act, kind, index, x, y, section) => (act === "add" ? setMenu({ x, y, ctx: { only: kind, section } }) : onTableRemove?.(kind, index)),

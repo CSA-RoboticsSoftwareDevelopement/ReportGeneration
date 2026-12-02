@@ -1322,12 +1322,13 @@ export default function SectionPdfEditor({
       [subKey]: JSON.stringify([...readSubsections(current[subKey]), { title, body: String(subDlg?.body || "").trim() }]),
     }));
     setSubDlg(null);
+    if (!isLivePreview) requestRebuild();
     notify(`Added subsection 5.${subNumber}.${count + 1}.`, "success");
   };
-  const removeSubsection = (i) => setData((c) => ({
-    ...c,
-    [subsectionKey]: JSON.stringify(readSubsections(c[subsectionKey]).filter((_, k) => k !== i)),
-  }));
+  const removeSubsection = (i) => {
+    setData((c) => ({ ...c, [subsectionKey]: JSON.stringify(readSubsections(c[subsectionKey]).filter((_, k) => k !== i)) }));
+      if (!isLivePreview) requestRebuild();
+  };
 
   /* Scrolling past the top / bottom edge of a page moves to the previous / next page of this section. */
   const wheelAcc = useRef(0);
@@ -1553,7 +1554,7 @@ export default function SectionPdfEditor({
               {renaming ? (
                 <input autoFocus aria-label="Section heading" value={sectionHeading}
                   onChange={(e) => setData((c) => ({ ...c, [headingKey]: e.target.value }))}
-                  onBlur={() => setRenaming(false)}
+                  onBlur={() => { setRenaming(false); if (!isLivePreview) requestRebuild(); }}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); }}
                   className="w-full max-w-md rounded-md border border-[#f84f63] bg-[#16415f] px-2 py-0.5 text-base font-semibold text-white outline-none" />
               ) : (
