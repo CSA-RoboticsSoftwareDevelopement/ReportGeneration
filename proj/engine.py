@@ -1085,6 +1085,8 @@ def _para_overrides(c, sid, flowables):
             h = hashlib.md5(sig.encode()).hexdigest()[:8]
             seen[h] = seen.get(h, 0) + 1
             pid = f"{sid}__{h}" + (f"_{seen[h]}" if seen[h] > 1 else "")
+            if c.d.get("para_hidden__" + pid):
+                continue
             text = c.d.get("para__" + pid)
             if isinstance(text, str) and text.strip():
                 # {field} tokens stay live: they are filled from the report data like the default wording

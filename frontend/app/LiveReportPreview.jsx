@@ -26,6 +26,9 @@ const FONT_CSS =
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
   // empty while focused: show the field name as a hint so the box keeps its size
   ".rg-edit [data-pid]:hover{outline:1px dashed #b8c4d4;outline-offset:2px}" +
+  ".rg-para-del{position:absolute;right:0;top:-20pt;z-index:30;display:grid;place-items:center;width:17pt;height:17pt;border:1px solid #ff9cab;border-radius:50%;background:#fff;color:#d51e3c;box-shadow:0 1pt 4pt rgba(0,0,0,.22);cursor:pointer;opacity:0;transition:opacity .15s,transform .15s,background .15s}" +
+  ".rg-edit [data-pid]:hover .rg-para-del,.rg-para-del:focus-visible{opacity:1}" +
+  ".rg-para-del:hover{background:#fff0f2;transform:scale(1.08)}.rg-para-del:focus-visible{outline:2px solid #4F81BD;outline-offset:2px}" +
   // table row remove (on hover) and add icons for the compliance / materials tables
   ".rg-row-x{position:absolute;top:2pt;right:2pt;width:13pt;height:13pt;border-radius:50%;border:0;background:#B00020;color:#fff;font:700 7.5pt/13pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:0;transition:opacity .15s;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-row:hover .rg-row-x,.rg-row-x:focus-visible{opacity:1}" +
@@ -79,11 +82,18 @@ function HeadTools({ b }) {
 }
 
 function Para({ b }) {
+  const ctx = useContext(ImgCtx);
   const s = b.st;
   // React 19 diffs dangerouslySetInnerHTML by object identity: reuse one object per block so a
   // re-render doesn't rewrite every paragraph (and wipe the value being typed).
   const html = b.__h || (b.__h = { __html: b.html });
-  if (!s) return <div dangerouslySetInnerHTML={html} />;
+  if (!s) return <div data-pid={b.pid || undefined} style={{ position: "relative" }}>
+    {b.pid && ctx?.editable && <button type="button" className="rg-para-del" title="Delete this text" aria-label="Delete this text"
+      onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
+      <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
+    </button>}
+    <div dangerouslySetInnerHTML={html} />
+  </div>;
   const font = { fontFamily: FAMILY[s.fam], fontSize: pt(s.size), lineHeight: pt(s.lead) };
   return (
     <div className={b.main ? "rg-head" : undefined} style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}` }}>
@@ -93,9 +103,13 @@ function Para({ b }) {
       )}
       <div
         data-pid={b.pid || undefined}
-        style={{ ...font, color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined }}
-        dangerouslySetInnerHTML={html}
-      />
+        style={{ ...font, position: "relative", color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined }}>
+        {b.pid && ctx?.editable && <button type="button" className="rg-para-del" title="Delete this text" aria-label="Delete this text"
+          onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
+          <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
+        </button>}
+        <div dangerouslySetInnerHTML={html} />
+      </div>
     </div>
   );
 }
