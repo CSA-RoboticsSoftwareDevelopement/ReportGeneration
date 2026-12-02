@@ -3836,11 +3836,11 @@ export default function ReportGenix() {
       <div className={`grid gap-3 border-t border-[#2a5068] p-2 ${PANEL_COMPACT}`}>
         {raeField && (
           <Labeled label={raeField.label + (raeField.unit ? " (" + raeField.unit + ")" : "") + " Lookup"}>
-            <div className="flex items-center gap-2">
-              <input className={INPUT} type="text" value={data.rae_no ?? ""} onChange={(e) => setData((current) => ({ ...current, rae_no: e.target.value }))} />
-              {raeLookup.status === "loading" && <span className="shrink-0 text-xs text-[#c8dfe1]">searching…</span>}
-              {raeLookup.status === "ok" && <span className="shrink-0 text-xs text-[#6fd08a]">{raeLookup.message}</span>}
-              {raeLookup.status === "error" && <span className="shrink-0 text-xs text-[#ff8e9c]">{raeLookup.message}</span>}
+            <div className="min-w-0 space-y-1">
+              <input className={`${INPUT} block w-full min-w-0`} type="text" value={data.rae_no ?? ""} onChange={(e) => setData((current) => ({ ...current, rae_no: e.target.value }))} />
+              {raeLookup.status === "loading" && <span className="block text-xs text-[#c8dfe1]">searching…</span>}
+              {raeLookup.status === "ok" && <span className="block break-words text-xs leading-4 text-[#6fd08a]">{raeLookup.message}</span>}
+              {raeLookup.status === "error" && <span className="block break-words text-xs leading-4 text-[#ff8e9c]">{raeLookup.message}</span>}
             </div>
           </Labeled>
         )}
