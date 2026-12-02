@@ -542,8 +542,11 @@ class Ctx:
                 spaceBefore=CAPTION_GAP_PT if caption_position != "above" else 0,
                 spaceAfter=CAPTION_GAP_PT if caption_position == "above" else self.s["cap"].spaceAfter)
         caption = Paragraph(escape(cap), cap_style)
-        return [KeepTogether([caption, image] if caption_position == "above" else [image, caption])]
-
+        try: gap = max(-150.0, min(float(self.raw("img_gap__" + sid) or 0), 200))
+        except ValueError: gap = 0
+        parts = [caption, image] if caption_position == "above" else [image, caption]
+        if gap: parts.insert(0, Spacer(1, gap * mm))
+        return [KeepTogether(parts)]
     def extra_slots(self, section_id):
         out = []
         for item in self.extras.get(section_id, []):
