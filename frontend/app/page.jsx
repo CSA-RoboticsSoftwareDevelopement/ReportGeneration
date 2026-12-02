@@ -2378,7 +2378,8 @@ export default function ReportGenix() {
   const livePreviewApi = useRef(null);
   const registerLivePreviewApi = useCallback((api) => { livePreviewApi.current = api; }, []);
   const [newMaterial, setNewMaterial] = useState(null); /* "New material" form opened from the right-click menu */
-  const [newStandard, setNewStandard] = useState(null); /* "New standard" form opened from the right-click menu */
+    const [newStandard, setNewStandard] = useState(null); /* "New standard" form opened from the right-click menu */
+  const [imgTitle, setImgTitle] = useState(null); /* { id, title } - heading prompt right after an image is added */
   const [clauseCache, setClauseCache] = useState({}); /* library standard id -> clauses, for the right-click Compliance menu */
 
   useEffect(() => {
@@ -3768,23 +3769,33 @@ export default function ReportGenix() {
   };
 
   // Right-click menu on the template: everything that isn't typing a value.
-  const imageAddItems = (sectionId) => {
+    // One "Add image" action: fills the next free designed slot, otherwise adds an extra figure,
+  // then asks for the heading straight away.
+  const addImageToSection = (sectionId) => pickImageFile((file) => {
     const sec = reportSections.find((item) => item.id === sectionId);
-    const items = (sec?.images || []).filter((img) => !files[img.id]).map((img) => ({
-      label: `Add image: ${img.label}`,
-      onClick: () => pickImageFile((file) => {
-        setRemovedSchemaImages((current) => ({ ...current, [`${sec.id}:${img.id}`]: false }));
-        setData((current) => ({ ...current, [`img_height__${img.id}`]: 65 }));
-        handleFileChange(img.id, file);
-      }),
-    }));
-    if (sec?.images?.length) items.push({ label: "Add extra figure…", onClick: () => pickImageFile((file) => {
-      const id = `extra_${sec.id}_${Date.now()}`;
+    if (!sec) return;
+    const free = (sec.images || []).find((img) => !files[img.id]);
+    let id, title = "";
+    if (free) {
+      id = free.id;
+      title = data[`cap__${id}`] ?? free.label ?? "";
+      setRemovedSchemaImages((current) => ({ ...current, [`${sec.id}:${id}`]: false }));
+      setData((current) => ({ ...current, [`img_height__${id}`]: 65 }));
+      handleFileChange(id, file);
+    } else {
+      id = `extra_${sec.id}_${Date.now()}`;
       setExtraImages((current) => ({ ...current, [sec.id]: [...(current[sec.id] || []), { id, label: "", h: 65 }] }));
       setData((current) => ({ ...current, [`cap__${id}`]: "" }));
       setFiles((current) => ({ ...current, [id]: file }));
-    }) });
-    return items.length ? items : [{ label: "This section has no image slots", disabled: true }];
+    }
+    setImgTitle({ id, title });
+  });
+
+  const imageAddItems = (sectionId) => {
+    const sec = reportSections.find((item) => item.id === sectionId);
+    return sec?.images?.length
+      ? [{ label: "Add image", onClick: () => addImageToSection(sec.id) }]
+      : [{ label: "This section has no image slots", disabled: true }];
   };
 
   const templateMenu = ({ field, image, section, only }) => {
@@ -3801,12 +3812,9 @@ export default function ReportGenix() {
         { label: "Remove image", onClick: () => templateImageAction("remove", image, section) },
       );
     }
-    if (sec?.images?.length) items.push(...imageAddItems(sec.id));
+     if (sec?.images?.length) items.push(...imageAddItems(sec.id));
     if (items.length) items.push({ divider: true });
     items.push(
-      { label: "Materials", children: materialsMenu() },
-      { label: "Compliance", children: complianceMenu() },
-      { divider: true },
       { label: "Undo", disabled: !changeHistory.length, onClick: undoChange },
       { label: "Redo", disabled: !changeRedo.length, onClick: redoChange },
       { divider: true },
@@ -4121,6 +4129,30 @@ export default function ReportGenix() {
                     <div className="mt-5 flex justify-end gap-2">
                       <button type="button" onClick={() => setNewStandard(null)} className="rounded-md border border-[#2f5b75] px-3 py-1.5 text-xs text-[#c8dfe1] hover:border-[#f84f63]">Cancel</button>
                       <button type="submit" className="rounded-md bg-[#f84f63] px-3 py-1.5 text-xs font-semibold text-white">Add standard</button>
+                    </div>
+                  </form>
+                </div>
+              )}
+                            {imgTitle && (
+                <div className="fixed inset-0 z-[96] flex items-center justify-center bg-[#03121f]/80 p-4">
+                  <form
+                    role="dialog" aria-label="Image heading"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const title = imgTitle.title.trim();
+                      if (title) setData((current) => ({ ...current, [`cap__${imgTitle.id}`]: title }));
+                      setImgTitle(null);
+                    }}
+                    onKeyDown={(e) => e.key === "Escape" && setImgTitle(null)}
+                    className="w-full max-w-md rounded-2xl border border-[#2d5871] bg-[#0c2b44] p-5 shadow-2xl">
+                    <h3 className="text-base font-semibold text-white">Image heading</h3>
+                    <p className="mt-1 text-[11px] text-[#8faebb]">This is the caption shown with the image. You can change it later by clicking it in the report.</p>
+                    <input autoFocus value={imgTitle.title} onChange={(e) => setImgTitle({ ...imgTitle, title: e.target.value })}
+                      placeholder="e.g. Figure 3 - Von Mises stress plot"
+                      className="mt-3 w-full rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]" />
+                    <div className="mt-4 flex justify-end gap-2">
+                      <button type="button" onClick={() => setImgTitle(null)} className="rounded-md border border-[#2f5b75] px-3 py-1.5 text-xs text-[#c8dfe1] hover:border-[#f84f63]">Skip</button>
+                      <button type="submit" className="rounded-md bg-[#f84f63] px-3 py-1.5 text-xs font-semibold text-[#0a1f36]">Save heading</button>
                     </div>
                   </form>
                 </div>

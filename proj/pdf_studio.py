@@ -544,6 +544,7 @@ def _text_span_hit(page: pymupdf.Page, x: float, y: float) -> dict | None:
             span_text = ""
             span_distance = 1e9
             span_style = spans[0]
+            span_display = rect
             for span in spans:
                 candidate = str(span.get("text", "")).strip()
                 if not candidate:
@@ -557,6 +558,7 @@ def _text_span_hit(page: pymupdf.Page, x: float, y: float) -> dict | None:
                     span_distance = distance_to_span
                     span_text = candidate
                     span_style = span
+                    span_display = span_rect * page.rotation_matrix if page.rotation else span_rect
             contains = rect.contains(point)
             distance = 0.0 if contains else min(
                 abs(point.x - rect.x0),
@@ -573,6 +575,11 @@ def _text_span_hit(page: pymupdf.Page, x: float, y: float) -> dict | None:
                     "text": text,
                     "placeholder_text": span_text,
                     "rect": _display_rect(page, display),
+                    # Keep the individual grey token's box as well as the
+                    # full line. The browser uses this for direct in-place
+                    # field editing, while normal text editing retains the
+                    # more useful full-line rectangle above.
+                    "placeholder_rect": _display_rect(page, span_display),
                     "font": span_style.get("font", "Helvetica"),
                     "family": _text_font_family(span_style.get("font", "Helvetica"), int(span_style.get("flags", 0) or 0)),
                     "size": round(float(span_style.get("size", 11)), 2),

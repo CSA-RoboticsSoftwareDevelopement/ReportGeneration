@@ -373,12 +373,20 @@ export default function SectionPdfEditor({
   const [searchResults, setSearchResults] = useState([]);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const defaultFieldsOpen = section?.id === "summary" || (
-    !section?.dynamicAnalysis &&
-    (section?.id === "cert" || /certificate/i.test(String(section?.title || "")))
+  // A report variable being typed directly over its grey PDF placeholder.
+  const [inlineField, setInlineField] = useState(null);
+  const inlineFieldRef = useRef(null);
+  const inlineSaveLock = useRef(false);
+  // Start the report with the project fields visible only on PDF page 1
+  // (Certificate of Conformity). They close as soon as the reader moves to
+  // page 2, even when page 2 still belongs to the certificate section.
+  const certificateSection = !section?.dynamicAnalysis && (
+    section?.id === "cert" || /certificate/i.test(String(section?.title || ""))
   );
-  const [fieldsOpen, setFieldsOpen] = useState(defaultFieldsOpen);
-  useEffect(() => { setFieldsOpen(defaultFieldsOpen); }, [defaultFieldsOpen]);
+  const activePdfPage = isLivePreview ? livePage : page;
+  const showInitialFields = certificateSection && activePdfPage === 1;
+  const [fieldsOpen, setFieldsOpen] = useState(showInitialFields);
+  useEffect(() => { setFieldsOpen(showInitialFields); }, [section?.id, activePdfPage, showInitialFields]);
   const [renaming, setRenaming] = useState(false);
   const [dockW, setDockW] = useState(() => typeof window === "undefined" ? 420 : clamp(window.innerWidth * 0.3, 360, 700));
 
@@ -430,6 +438,11 @@ export default function SectionPdfEditor({
     const t = setTimeout(() => setToast(null), 6000);
     return () => clearTimeout(t);
   }, [toast]);
+  useEffect(() => {
+    if (!inlineField) return undefined;
+    const timer = window.setTimeout(() => inlineFieldRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [inlineField]);
 
   const resolve = (p) => (p.startsWith("/api/") ? p : `/api/pdf/${docRef.current}${p}`);
   const get = (p) => api(resolve(p), { csrf: csrfRef.current });
@@ -755,6 +768,25 @@ export default function SectionPdfEditor({
     setDlg({ mode: "tbl", id: null, page: targetPage, top: p.y * height, x, w: Math.min(width - x - 20, Math.max(140, width * 0.6)), h: 60, rows: 3, cols: 4, headerRow: true, title: "" });
   };
 
+  const saveInlineField = () => {
+    if (!inlineField) return;
+    if (inlineSaveLock.current) return;
+    const { field } = inlineField;
+    const value = String(inlineField.value ?? "").trim();
+    if (!value) { notify(`Enter a value for ${field.label}.`, "error"); return; }
+    if (field.type === "number" && Number.isNaN(Number(value))) {
+      notify(`${field.label} must be a number.`, "error");
+      return;
+    }
+    const from = data[field.id] ?? field.default ?? "";
+    inlineSaveLock.current = true;
+    setData((current) => ({ ...current, [field.id]: value }));
+    setLog((entries) => [{ id: field.id, label: field.label, from, to: value, at: Date.now() }, ...entries]);
+    setInlineField(null);
+    window.setTimeout(() => { inlineSaveLock.current = false; }, 0);
+    notify(`Saved ${field.label}. The preview and dependent calculations are updating.`, "success");
+  };
+
   const openPlaceholderValue = async (p) => {
     const d = await run("Reading value…", () => textHit({ page, x: p.x, y: p.y }));
     if (!d?.hit) {
@@ -772,10 +804,11 @@ export default function SectionPdfEditor({
       notify("That text is not a section input. Click a grey value in this section.", "error");
       return false;
     }
-    setDlg({
-      mode: "field",
+    inlineSaveLock.current = false;
+    setInlineField({
       field,
       page: d.hit.page,
+      rect: d.hit.placeholder_rect || d.hit.rect,
       value: data[field.id] ?? field.default ?? "",
     });
     return true;
@@ -1309,6 +1342,7 @@ export default function SectionPdfEditor({
     left: `${Math.min(drag.start.x, drag.end.x) * 100}%`, top: `${Math.min(drag.start.y, drag.end.y) * 100}%`,
     width: `${Math.abs(drag.start.x - drag.end.x) * 100}%`, height: `${Math.abs(drag.start.y - drag.end.y) * 100}%`,
   };
+  const inlineRect = inlineField?.page === page ? inlineField.rect : null;
 
   const fit = () => {
     const el = scrollRef.current;
@@ -1586,6 +1620,40 @@ export default function SectionPdfEditor({
                         ))}
                         {dragRect ? <div className="pointer-events-none absolute border-2 border-dashed border-[#f84f63] bg-[#f84f63]/15" style={dragRect} /> : null}
                       </div>
+                      {inlineRect ? (
+                        <div
+                          className="absolute z-[75]"
+                          style={{
+                            left: `${inlineRect.x * 100}%`, top: `${inlineRect.y * 100}%`,
+                            width: `${Math.max(inlineRect.w * 100, 7)}%`, minWidth: 84,
+                          }}
+                          onPointerDown={(event) => event.stopPropagation()}
+                        >
+                          {inlineField.field.type === "select" ? (
+                            <select ref={inlineFieldRef} autoFocus value={inlineField.value}
+                              className="h-7 w-full rounded border-2 border-[#2f80ff] bg-white px-1 text-xs font-semibold text-[#10263c] shadow-lg outline-none"
+                              onChange={(event) => setInlineField((current) => ({ ...current, value: event.target.value }))}
+                              onBlur={saveInlineField}
+                              onKeyDown={(event) => { if (event.key === "Escape") setInlineField(null); }}>
+                              {!inlineField.value ? <option value="" disabled>Select…</option> : null}
+                              {(inlineField.field.opts || []).map((option) => <option key={option} value={option}>{option}</option>)}
+                            </select>
+                          ) : inlineField.field.type === "textarea" ? (
+                            <textarea ref={inlineFieldRef} autoFocus value={inlineField.value}
+                              className="min-h-[76px] w-[min(360px,48vw)] resize-y rounded border-2 border-[#2f80ff] bg-white p-1.5 text-xs text-[#10263c] shadow-lg outline-none"
+                              onChange={(event) => setInlineField((current) => ({ ...current, value: event.target.value }))}
+                              onBlur={saveInlineField}
+                              onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setInlineField(null); } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); saveInlineField(); } }} />
+                          ) : (
+                            <input ref={inlineFieldRef} autoFocus type={inlineField.field.type === "number" ? "number" : inlineField.field.type === "date" ? "date" : "text"}
+                              step={inlineField.field.type === "number" ? "any" : undefined} value={inlineField.value}
+                              className="h-7 w-full rounded border-2 border-[#2f80ff] bg-white px-1 text-xs font-semibold text-[#10263c] shadow-lg outline-none"
+                              onChange={(event) => setInlineField((current) => ({ ...current, value: event.target.value }))}
+                              onBlur={saveInlineField}
+                              onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setInlineField(null); } else if (event.key === "Enter") { event.preventDefault(); saveInlineField(); } }} />
+                          )}
+                        </div>
+                      ) : null}
 
                       {/* selection, move / resize handles and the controls that float next to the selected item */}
                       {imageApi ? (

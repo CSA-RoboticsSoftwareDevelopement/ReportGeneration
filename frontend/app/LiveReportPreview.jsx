@@ -359,7 +359,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]")
     || toolbarRef.current?.contains(document.activeElement);
   const [menu, setMenu] = useState(null);
-  const [fieldDialog, setFieldDialog] = useState(null);
   const [blocks, setBlocks] = useState(null);
   const [error, setError] = useState("");
   const [pages, setPages] = useState([]);
@@ -631,17 +630,28 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     setParaTool({ ...paraTool, align });
     onFieldChange(`para_align__${paraTool.pid}`, align);
   };
+  const menuLabel = (it) => String(it.label || "").trim().toLowerCase();
+  const isFigureItem = (it) => !it.divider && /^add (image:|extra figure)/.test(menuLabel(it));
 
+// One "Add image" entry, no Materials/Compliance, no doubled dividers.
+const tidyMenu = (list) => {
+  const figures = list.filter(isFigureItem);
+  const rest = list.filter((it) => !isFigureItem(it) && (it.divider || !["materials", "compliance"].includes(menuLabel(it))));
+  const single = figures.find((it) => menuLabel(it).startsWith("add extra figure")) || figures[0];
+  const merged = single ? [{ ...single, label: "Add image" }, ...rest] : rest;
+  return merged.filter((it, i, arr) => !it.divider || (i > 0 && !arr[i - 1].divider && i < arr.length - 1));
+};
   // Items are rebuilt from the click context on every render, so toggles (e.g. materials) show current state.
+    // Items are rebuilt from the click context on every render, so toggles (e.g. materials) show current state.
   const menuItemsFor = (ctx) => {
     if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "✓" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
-    if (ctx.only) return contextMenu?.({ only: ctx.only, section: ctx.section }) || []; // a + icon opens just its picker
+    if (ctx.only) return tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section }) || []); // a + icon opens just its picker
     const items = [];
     if (editable && ctx.pid) {
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
       if (data[`para__${ctx.pid}`]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${ctx.pid}`, "") });
     }
-    items.push(...(contextMenu?.({ field: ctx.field, image: ctx.image, section: ctx.section }) || []));
+    items.push(...tidyMenu(contextMenu?.({ field: ctx.field, image: ctx.image, section: ctx.section }) || []));
     if (items.length) items.push({ divider: true });
     items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: `${view === key ? "✓ " : ""}${v.label}`, onClick: () => { noteScroll(); setView(key); } })) });
     return items;
@@ -672,6 +682,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const typed = typedRef.current;
     typedRef.current = {};
     Object.entries(typed).forEach(([k, v]) => onFieldChange(k, v));
+    return typed;
   };
   useEffect(() => () => clearTimeout(flushTimer.current), []);
   useLayoutEffect(() => { if (viewRef.current) patch(viewRef.current, { ...data, ...typedRef.current }, toc, editable); });
@@ -711,7 +722,15 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       // already have received browser focus before their empty state was patched.
       if (isPlaceholder) {
         e.preventDefault();
-        setFieldDialog({ key: el.dataset.f, label: el.dataset.l || el.dataset.f, value: "", type: type?.type || (/_(?:stress|def)$/.test(el.dataset.f) ? "number" : "text"), opts: type?.opts || [] });
+        // Type directly into the grey value on the report. It is already a
+        // contenteditable field and the normal input/blur flow persists it.
+        el.focus({ preventScroll: true });
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
         return;
       }
       if (el === document.activeElement) return;
@@ -747,11 +766,11 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       const p = e.target.closest?.("[data-pid][contenteditable]");
       if (p && toolbarRef.current?.contains(e.relatedTarget)) return; // still formatting this paragraph
       if (p && !e.target.closest("[data-f]")) endParaEdit(p);
-      flush();
+      const justTyped = flush();
       requestAnimationFrame(() => {
         if (editing()) return;
         if (pendingRef.current) { setBlocks(pendingRef.current); pendingRef.current = null; }
-        else if (viewRef.current) patch(viewRef.current, { ...data, ...typedRef.current }, toc, editable); // restore placeholder if left empty
+        else if (viewRef.current) patch(viewRef.current, { ...data, ...justTyped }, toc, editable); // restore placeholder if left empty
       });
     },
   } : {};
@@ -886,29 +905,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
           </div>
         );
       })()}
-      {fieldDialog && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setFieldDialog(null); }}>
-          <form role="dialog" aria-modal="true" aria-labelledby="rg-field-dialog-title"
-            onSubmit={(e) => { e.preventDefault(); onFieldChange?.(fieldDialog.key, fieldDialog.value); setFieldDialog(null); }}
-            className="w-full max-w-md rounded-xl border border-[#2f5b75] bg-[#0b2b47] p-5 text-[#d8e8ea] shadow-2xl">
-            <h2 id="rg-field-dialog-title" className="mb-4 text-lg font-semibold">Enter {fieldDialog.label}</h2>
-            {fieldDialog.type === "select" && fieldDialog.opts.length ? (
-              <select autoFocus value={fieldDialog.value} onChange={(e) => setFieldDialog((v) => ({ ...v, value: e.target.value }))} className="w-full rounded-lg border border-[#2f5b75] bg-[#16415f] p-3 text-white">
-                <option value="">Select {fieldDialog.label}</option>{fieldDialog.opts.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-            ) : fieldDialog.type === "textarea" ? (
-              <textarea autoFocus value={fieldDialog.value} onChange={(e) => setFieldDialog((v) => ({ ...v, value: e.target.value }))} className="min-h-28 w-full rounded-lg border border-[#2f5b75] bg-[#16415f] p-3 text-white" />
-            ) : (
-              <input autoFocus type={fieldDialog.type === "date" ? "date" : fieldDialog.type === "number" ? "number" : "text"} value={fieldDialog.value}
-                onChange={(e) => setFieldDialog((v) => ({ ...v, value: e.target.value }))} className="w-full rounded-lg border border-[#2f5b75] bg-[#16415f] p-3 text-white" />
-            )}
-            <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setFieldDialog(null)} className="rounded-lg border border-[#2f5b75] px-4 py-2 hover:bg-[#16415f]">Cancel</button>
-              <button type="submit" className="rounded-lg bg-[#ff4962] px-4 py-2 font-semibold text-[#061d31] hover:bg-[#ff6579]">Use</button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   );
 }
