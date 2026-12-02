@@ -7,7 +7,7 @@
  * Field values are patched in the DOM on every keystroke; the server story (calculated
  * values, new rows) refreshes ~200 ms after typing stops.
  */
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 const ASSET = "/api/report-assets/";
 const PX = 4 / 3; // CSS px per pt
@@ -38,9 +38,12 @@ const FONT_CSS =
   ".rg-ico-add{background:#4F81BD}.rg-ico-del{background:#B00020;font-size:7.5pt}" +
   ".rg-tools{position:absolute;display:flex;gap:3pt;opacity:0;transition:opacity .15s;z-index:4}" +
   ".rg-head:hover .rg-tools,.rg-imgwrap:hover .rg-tools,.rg-tools:focus-within{opacity:1}" +
-  ".rg-pgtools{position:absolute;right:24pt;top:122pt;display:flex;gap:4pt;opacity:0;transition:opacity .15s;z-index:6}" +
+  ".rg-pgtools{position:absolute;right:24pt;top:10pt;display:flex;gap:4pt;opacity:0;transition:opacity .15s;z-index:6}" +
   "[data-page]:hover .rg-pgtools,.rg-pgtools:focus-within{opacity:1}" +
-   ".rg-pgbtn{width:16pt;height:16pt;padding:0;border:0;border-radius:50%;background:#4F81BD;color:#fff;font:700 12pt/16pt Helvetica,Arial,sans-serif;text-align:center;cursor:pointer;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
+  ".rg-page-insert{height:28pt;display:flex;align-items:center;justify-content:center;flex:none}" +
+  ".rg-page-insert .rg-pgbtn{opacity:.65;transition:opacity .15s,transform .15s}" +
+  ".rg-page-insert:hover .rg-pgbtn,.rg-page-insert:focus-within .rg-pgbtn{opacity:1;transform:scale(1.08)}" +
+   ".rg-pgbtn{display:grid;place-items:center;width:18pt;height:18pt;padding:0;border:0;border-radius:50%;background:#4F81BD;color:#fff;font:700 12pt/18pt Helvetica,Arial,sans-serif;text-align:center;cursor:pointer;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-pgbtn:hover{filter:brightness(1.15)}" +
   ".rg-pgbtn-del{background:#B00020}" +
   ".rg-edit [data-pid][contenteditable]:focus{outline:1.5px solid #4F81BD;outline-offset:2px;background:#fffbe0}" +
@@ -373,7 +376,7 @@ function Chrome({ n, total, cover, data, qr }) {
     <>
       <div style={abs({ left: 0, top: 0, bottom: 0, width: pt(BAR), background: NAVY })}>
         <div style={abs({ left: pt(BAR / 2 - 4), top: "50%", transform: "translate(-50%,-50%) rotate(-90deg)", whiteSpace: "nowrap", color: "#fff", ...helv(10.4) })}>CSA Engineering</div>
-        <div style={abs({ left: 0, bottom: pt(120), width: pt(BAR), height: pt(34), background: HEAD, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", ...helv(11.5) })}>{n}/{total}</div>
+        <div style={abs({ left: pt(8), bottom: pt(120), width: pt(40), height: pt(45), boxSizing: "border-box", border: "1.5pt solid #fff", borderTop: "none", borderBottom: "none", borderRadius: pt(10), background: "#4F81BD", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", ...helv(12) })}>{n}/{total}</div>
       </div>
       {cover ? (
         <>
@@ -488,13 +491,13 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       } else {
         out.push([...carry, ...p]); meta.push({ sec, rel }); carry = [];
       }
-      ops.blank.forEach((o, op) => { if (o.sec === sec && o.rel === rel) { out.push([]); meta.push({ sec, rel, blank: true, op }); } });
+      ops.blank.forEach((o, op) => { if (o.sec === sec && o.rel === rel) { out.push([]); meta.push({ sec, rel, blank: true, op, id: o.id || `legacy-${op}`, title: o.title || "Add a title here" }); } });
     });
     if (carry.length) { out.push(carry); meta.push({ sec: "", rel: 0 }); }
     return { pages: out, pageMeta: meta };
   }, [rawPages, blocks, data.pgops]);
 
-  const addBlankAfter = (m) => { const o = parseOps(data.pgops); o.blank.push({ sec: m.sec, rel: m.rel }); onFieldChange?.("pgops", JSON.stringify(o)); };
+  const addBlankAfter = (m) => { const o = parseOps(data.pgops); o.blank.push({ sec: m.sec, rel: m.rel, id: globalThis.crypto?.randomUUID?.() || `page-${Date.now()}-${Math.random().toString(36).slice(2)}`, title: "Add a title here" }); onFieldChange?.("pgops", JSON.stringify(o)); };
   const deletePage = (m) => {
     if (!window.confirm(m.blank ? "Remove this blank page?" : "Delete this page and its content?")) return;
     const o = parseOps(data.pgops);
@@ -1027,14 +1030,24 @@ const tidyMenu = (list) => {
           : { flexDirection: "column", alignItems: "center" }) }}>
         <ImgCtx.Provider value={imgCtx}>
         {blocks && pages.map((page, k) => (
-          <div key={k} data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)", cursor: toolMode === "textbox" ? "crosshair" : undefined }}>
+          <Fragment key={k}>
+          <div data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)", cursor: toolMode === "textbox" ? "crosshair" : undefined }}>
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} />
-                        {editable && k > 0 && pageMeta[k] ? (
+            {editable && (pageMeta[k]?.blank || view === "spread") ? (
               <span className="rg-pgtools" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
-                                <button type="button" className="rg-pgbtn" title="Add a blank page after this page" aria-label="Add blank page" onClick={() => addBlankAfter(pageMeta[k])}>+</button>
-                <button type="button" className="rg-pgbtn rg-pgbtn-del" title="Delete this page" aria-label="Delete page" onClick={() => deletePage(pageMeta[k])}>−</button>
+                {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addBlankAfter(pageMeta[k])}>+</button> : null}
+                {pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn rg-pgbtn-del" title="Delete this added page" aria-label="Delete this added page" onClick={() => deletePage(pageMeta[k])}>−</button> : null}
               </span>
             ) : null}
+            {pageMeta[k]?.blank ? (() => {
+              const pid = `blank__${pageMeta[k].id}`, saved = data[`pstyle__${pid}`] || {};
+              const family = saved.font || "carlito", align = data[`para_align__${pid}`] || "left";
+              return <div data-pid={pid} data-tool-overlay style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), color: saved.color || "#000000", background: saved.bg || undefined,
+                fontFamily: FAMILY[{ carlito: "c", helvetica: "h", times: "t", courier: "m" }[family]] || FAMILY.c, fontSize: pt(Number(saved.size) || 10.5), lineHeight: pt(Math.round((Number(saved.size) || 10.5) * 1.24 * 100) / 100),
+                fontWeight: saved.bold ? 700 : 400, fontStyle: saved.italic ? "italic" : "normal", textDecoration: saved.underline ? "underline" : "none", textAlign: align }}>
+                {data[`para__${pid}`] || pageMeta[k].title}
+              </div>;
+            })() : null}
             {/* clip only vertically (content past the page bottom); let field highlights/outlines spill a little sideways */}
             <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), clipPath: "inset(0 -8pt)" }}>
               {/* pages can lag one render behind new blocks (re-paginated before paint): skip stale indices */}
@@ -1062,6 +1075,10 @@ const tidyMenu = (list) => {
               return <div className="pointer-events-none absolute z-10 border-2 border-dashed border-[#f84f63] bg-[#f84f63]/10" style={{ left: pt(Math.min(start.x, end.x)), top: pt(Math.min(start.y, end.y)), width: pt(Math.abs(end.x - start.x)), height: pt(Math.abs(end.y - start.y)) }} />;
             })() : null}
           </div>
+          {editable && pageMeta[k] && !pageMeta[k].blank && view !== "spread" ? <div className="rg-page-insert" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
+            <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addBlankAfter(pageMeta[k])}>+</button>
+          </div> : null}
+          </Fragment>
         ))}
         </ImgCtx.Provider>
       </div>

@@ -12,7 +12,7 @@ from reportlab.platypus import (BaseDocTemplate, PageTemplate, Frame, Paragraph,
 from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.lib.utils import ImageReader
+from reportlab.lib.utils import ImageReader, simpleSplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOGO = os.path.join(HERE, "assets", "logo.png")
@@ -314,6 +314,33 @@ class NumCanvas(rl_canvas.Canvas):
         for o in self._ops["blank"]:
             if hit(o):
                 self._st.append(dict(self.__dict__)); self._drop.append(False); self._startPage()
+                title = str(o.get("title") or "Add a title here")
+                st = o.get("style") if isinstance(o.get("style"), dict) else {}
+                size = max(4, min(72, float(st.get("size") or 10.5)))
+                fam = st.get("font") if st.get("font") in _FAMILIES else "carlito"
+                bold, italic = bool(st.get("bold")), bool(st.get("italic"))
+                font = _FAMILIES[fam][(1 if bold else 0) + (2 if italic else 0)]
+                lead = max(4, min(144, float(st.get("lead") or size * 1.24)))
+                lines = simpleSplit(title, font, size, FW)
+                align = o.get("align") if o.get("align") in ("left", "center", "right", "justify") else "left"
+                color = st.get("color", "#000000")
+                try: color = colors.HexColor(color) if isinstance(color, str) else BLUE
+                except ValueError: color = BLUE
+                bg = st.get("bg")
+                self.saveState(); self.setFont(font, size); self.setFillColor(color)
+                if bg:
+                    try:
+                        self.setFillColor(colors.HexColor(bg)); self.rect(FX, FRAME_TOP - size - (len(lines) - 1) * lead - size * .25, FW, max(size, len(lines) * lead), fill=1, stroke=0)
+                        self.setFillColor(color)
+                    except ValueError: pass
+                for line_no, line in enumerate(lines):
+                    y = FRAME_TOP - size - line_no * lead
+                    line_w = pdfmetrics.stringWidth(line, font, size)
+                    x = FX + ((FW - line_w) / 2 if align == "center" else (FW - line_w if align == "right" else 0))
+                    self.drawString(x, y, line)
+                    if st.get("underline"):
+                        self.setStrokeColor(color); self.setLineWidth(max(.4, size * .045)); self.line(x, y - max(.7, size * .08), x + line_w, y - max(.7, size * .08))
+                self.restoreState()
         self._lp[0] += 1
     def save(self):
         fin, cnt = [], 0
@@ -366,8 +393,9 @@ class NumCanvas(rl_canvas.Canvas):
         c.setFillColor(NAVY); c.rect(0, 0, BAR, H, stroke=0, fill=1)
         c.saveState(); c.translate(BAR / 2 + 4, H / 2); c.rotate(90); c.setFillColor(colors.white)
         c.setFont("Helvetica", 10.4); c.drawCentredString(0, 0, "CSA Engineering"); c.restoreState()
-        c.setFillColor(HEAD); c.rect(0, 120, BAR, 34, stroke=0, fill=1)
-        c.setFillColor(colors.white); c.setFont("Helvetica", 11.5); c.drawCentredString(BAR / 2, 132, f"{i + 1}/{n}")
+        c.setFillColor(BLUE); c.setStrokeColor(colors.white); c.setLineWidth(1)
+        c.roundRect(8, 120, 58, 34, 10, stroke=1, fill=1)
+        c.setFillColor(colors.white); c.setFont("Helvetica", 14.5); c.drawCentredString(37, 130, f"{i + 1}/{n}")
         if i == 0 and self.meta.get("cover"):
             self._draw_cover()
         else:
@@ -1020,7 +1048,7 @@ def _keep_marks(old, new):
         if hasattr(old, k):
             setattr(new, k, getattr(old, k))
     return new
-def _page_ops(raw):
+def _page_ops(raw, data=None):
     try:
         o = json.loads(raw) if isinstance(raw, str) else raw
     except (TypeError, ValueError):
@@ -1029,10 +1057,16 @@ def _page_ops(raw):
         o = {}
     def clean(items):
         out = []
-        for x in items if isinstance(items, list) else []:
+        for index, x in enumerate(items if isinstance(items, list) else []):
             if isinstance(x, dict):
                 try:
-                    out.append({"sec": str(x.get("sec") or ""), "rel": int(x.get("rel") or 0)})
+                    item = {"sec": str(x.get("sec") or ""), "rel": int(x.get("rel") or 0)}
+                    item["id"] = str(x.get("id") or f"legacy-{index}")
+                    pid = f"blank__{item['id']}"
+                    item["title"] = (data or {}).get(f"para__{pid}") or x.get("title") or "Add a title here"
+                    item["style"] = (data or {}).get(f"pstyle__{pid}") or {}
+                    item["align"] = (data or {}).get(f"para_align__{pid}") or "left"
+                    out.append(item)
                 except (TypeError, ValueError):
                     pass
         return out
@@ -1192,7 +1226,7 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
     meta = {"footer": [part("rae_no", "RAE No."), part("applicant", "Applicant"), part("project_name", "Project name"), ("Certification Report", True)],
             "cover": cover, "qr": qr}
     canvas = functools.partial(NumCanvas, meta=meta, section_pages=section_pages, toc_pages=toc_pages,
-                               ops=_page_ops(c.d.get("pgops")))
+                               ops=_page_ops(c.d.get("pgops"), c.d))
     doc.build(story, canvasmaker=canvas)
     return buf.getvalue(), c.warn, section_pages, toc_pages
 
