@@ -86,6 +86,35 @@ function Para({ b }) {
   );
 }
 
+function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSelect, onAutoFocus, onMoveStart, onDelete }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (document.activeElement !== ref.current && ref.current) ref.current.textContent = String(value.text || "");
+  }, [value.text]);
+  useEffect(() => {
+    if (!autoFocus || !ref.current) return;
+    onAutoFocus?.(ref.current);
+  }, [autoFocus]);
+  return <div data-tool-overlay="text" data-text-overlay={id} onFocus={onSelect}
+    style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), minHeight: pt(18), zIndex: 5, pointerEvents: "auto" }}>
+    {editable && selected ? <div className="absolute -top-8 right-0 z-10 flex items-center gap-0.5 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-[10px] text-white shadow-lg" onMouseDown={(e) => e.stopPropagation()}>
+      <button type="button" title="Move text area" aria-label="Move text area" onPointerDown={(e) => onMoveStart(e, value)} className="grid h-6 w-6 place-items-center rounded hover:bg-[#16415f]">
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3 3 3m-3 15-3-3m3 3 3-3M3 12l3-3m-3 3 3 3m15-3-3-3m3 3-3 3" /></svg>
+      </button>
+      <button type="button" title="Delete text area" aria-label="Delete text area" onClick={onDelete} className="grid h-6 w-6 place-items-center rounded text-[#ff9da9] hover:bg-[#ff4962]/20">
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
+      </button>
+    </div> : null}
+    <div ref={ref} data-added-text={id} data-pid={`added-${id}`} contentEditable={Boolean(editing)} suppressContentEditableWarning spellCheck={false}
+      onFocus={onSelect}
+      onKeyDown={(e) => { if (e.key === "Escape" || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) { e.preventDefault(); e.currentTarget.blur(); } }}
+      className={editable ? "min-h-[18px] outline-none focus:outline focus:outline-1 focus:outline-[#4F81BD]" : undefined}
+      style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: FAMILY[{ he: "h", ti: "t", co: "m" }[value.family] || value.family] || FAMILY.c, fontSize: pt(Number(value.size) || 10), lineHeight: pt(Number(value.lead) || 13), fontWeight: value.bold ? 700 : 400, fontStyle: value.italic ? "italic" : "normal", textDecoration: value.underline ? "underline" : "none", color: value.color || "#000", background: value.bg || undefined, textAlign: value.align || "left" }}>
+      {value.text || ""}
+    </div>
+  </div>;
+}
+
 function Tbl({ b }) {
   const ctx = useContext(ImgCtx); // present only on the visible, editable pages
   const live = Boolean(ctx?.editable && b.kind);
@@ -352,7 +381,7 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "" }) {
   const editable = Boolean(onFieldChange);
   const pendingRef = useRef(null), scrolledRef = useRef("");
   const toolbarRef = useRef(null);
@@ -381,6 +410,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useEffect(() => setDrag(null), [blocks]);
   const [paraTool, setParaTool] = useState(null); // { pid, top, left, align } while a paragraph is edited
   const [placementDrag, setPlacementDrag] = useState(null);
+  const [selectedTextId, setSelectedTextId] = useState("");
+  const [textDrag, setTextDrag] = useState(null);
+  const textDragRef = useRef(null);
   const zoomBy = (factor) => {
     const z = Math.min(4, Math.max(0.25, Math.round(zoomRef.current * factor * 20) / 20));
     if (onZoomChange) onZoomChange(z);
@@ -513,8 +545,13 @@ export default function LiveReportPreview({ payload, files, request, actions = n
 
   const placementPoint = (event, pageEl) => {
     const r = pageEl.getBoundingClientRect();
-    return { x: clamp((event.clientX - r.left) / r.width, 0, 1) * PAGE_W,
-      y: clamp((event.clientY - r.top) / r.height, 0, 1) * PAGE_H };
+    let x = clamp((event.clientX - r.left) / r.width, 0, 1) * PAGE_W;
+    let y = clamp((event.clientY - r.top) / r.height, 0, 1) * PAGE_H;
+    if (toolMode === "textbox") {
+      x = clamp(x, FX, FX + FW);
+      y = clamp(y, FRAME_TOP, FRAME_TOP + FRAME_H);
+    }
+    return { x, y };
   };
   const beginPlacement = (event) => {
     if (!toolMode || !embedded || event.button !== 0 || event.target.closest?.("[data-tool-overlay]") ) return;
@@ -524,11 +561,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const index = Number(pageEl.dataset.page), start = placementPoint(event, pageEl), sec = pageSection[index] || "";
     const first = pageSection.indexOf(sec);
     const common = { page: index + 1, sec, rel: first < 0 ? 0 : index - first };
-    if (toolMode === "textbox") {
-      onToolPlace?.({ kind: "text", ...common, x: start.x, y: start.y, w: Math.min(300, PAGE_W - start.x) });
-      return;
-    }
-    setPlacementDrag({ pageEl, common, start, end: start });
+    setPlacementDrag({ pageEl, common, start, end: start, mode: toolMode });
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* capture is optional */ }
   };
   const movePlacement = (event) => {
@@ -539,10 +572,15 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const finishPlacement = (event) => {
     if (!placementDrag) return;
     event.preventDefault();
-    const { start, common } = placementDrag, end = placementPoint(event, placementDrag.pageEl);
+    const { start, common, mode } = placementDrag, end = placementPoint(event, placementDrag.pageEl);
     const x = Math.min(start.x, end.x), y = Math.min(start.y, end.y);
     const w = Math.abs(end.x - start.x), h = Math.abs(end.y - start.y);
     setPlacementDrag(null);
+    if (mode === "textbox") {
+      if (w < 36 || h < 14) return;
+      onToolPlace?.({ kind: "text", ...common, x, y, w, h });
+      return;
+    }
     if (w < 40 || h < 32) return;
     onToolPlace?.({ kind: "table", ...common, x, y, w, h });
   };
@@ -552,6 +590,46 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     cellText[row][col] = text;
     onFieldChange?.(`tbl__${id}`, JSON.stringify({ ...table, cellText }));
   };
+  const startTextMove = (event, id, value) => {
+    event.preventDefault(); event.stopPropagation();
+    const pageEl = event.currentTarget.closest?.("[data-page]");
+    const scale = pageEl?.getBoundingClientRect().width / PAGE_W || zoom * PX;
+    const drag = { id, value, startX: event.clientX, startY: event.clientY, scale,
+      x: Number(value.x ?? FX), top: Number(value.top ?? 160) };
+    textDragRef.current = drag;
+    setSelectedTextId(id);
+    setTextDrag(drag);
+  };
+  useEffect(() => {
+    const move = (event) => {
+      const drag = textDragRef.current;
+      if (!drag) return;
+      const width = Number(drag.value.w ?? FW);
+      const next = { ...drag,
+        x: clamp(Number(drag.value.x ?? FX) + (event.clientX - drag.startX) / drag.scale, FX, FX + FW - width),
+        top: clamp(Number(drag.value.top ?? 160) + (event.clientY - drag.startY) / drag.scale, FRAME_TOP, FRAME_TOP + FRAME_H - 18),
+      };
+      textDragRef.current = next;
+      setTextDrag(next);
+    };
+    const end = () => {
+      const drag = textDragRef.current;
+      if (!drag) return;
+      textDragRef.current = null;
+      setTextDrag(null);
+      if (drag.x !== Number(drag.value.x ?? FX) || drag.top !== Number(drag.value.top ?? 160)) {
+        onFieldChange?.(`txt__${drag.id}`, JSON.stringify({ ...drag.value, x: drag.x, top: drag.top }));
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+  }, [onFieldChange]);
 
   useEffect(() => {
     if (!menu) return;
@@ -591,8 +669,43 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
     else { sel.selectAllChildren(el); sel.collapseToEnd(); }
   };
+  const startAddedTextEdit = (el, x, y) => {
+    if (!el || el.isContentEditable) return;
+    const id = el.closest("[data-added-text]")?.dataset.addedText;
+    let value = {};
+    try { value = JSON.parse(data[`txt__${id}`] || "{}"); } catch { /* malformed saved overlay */ }
+    el.dataset.orig = el.innerText;
+    el.contentEditable = "plaintext-only";
+    el.spellcheck = false;
+    el.focus({ preventScroll: true });
+    const box = boxRef.current, er = el.getBoundingClientRect(), br = box.getBoundingClientRect(), cs = getComputedStyle(el);
+    const familyCode = ({ he: "h", ti: "t", co: "m" })[value.family] || value.family || "c";
+    const font = FONT_CHOICES.find(([, , code]) => code === familyCode)?.[0] || "carlito";
+    setParaTool({ kind: "overlay", id, value, el, align: value.align || cs.textAlign || "left",
+      st: { font, size: Number(value.size) || Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2 || 10,
+        bold: Boolean(value.bold), italic: Boolean(value.italic), underline: Boolean(value.underline),
+        color: value.color || "#000000", bg: value.bg || "" },
+      top: er.top - br.top + box.scrollTop - 40, left: Math.max(8, Math.min(er.left - br.left, br.width - 600)) });
+    const r = x != null && document.caretRangeFromPoint?.(x, y), sel = window.getSelection();
+    if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
+    else { sel.selectAllChildren(el); sel.collapseToEnd(); }
+  };
+  const saveAddedText = (tool, st = tool.st, align = tool.align, text = tool.el.innerText) => {
+    const family = FONT_CHOICES.find(([key]) => key === st.font)?.[2] || "c";
+    const next = { ...tool.value, text: String(text || "").replace(/\n$/, ""), family: ({ c: "", h: "he", t: "ti", m: "co" })[family], size: Number(st.size) || 10,
+      bold: Boolean(st.bold), italic: Boolean(st.italic), underline: Boolean(st.underline),
+      color: st.color || "#000000", bg: st.bg || "", align };
+    tool.value = next;
+    onFieldChange(`txt__${tool.id}`, JSON.stringify(next));
+  };
   const endParaEdit = (el) => {
     el.removeAttribute("contenteditable");
+    if (paraTool?.kind === "overlay" && paraTool.el === el) {
+      saveAddedText(paraTool, paraTool.st, paraTool.align, el.innerText);
+      delete el.dataset.orig;
+      setParaTool(null);
+      return;
+    }
     const text = el.innerText.trim(); // keep non-breaking spaces: they are part of the default wording (bullets)
     if (text !== (el.dataset.orig || "").trim()) onFieldChange(`para__${el.dataset.pid}`, text); // "" restores the default
     else el.innerHTML = el.rgHtml; // unchanged: put this paragraph's own live value spans back
@@ -610,13 +723,20 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       color: st.color, background: st.bg || "",
     });
     setParaTool({ ...paraTool, st });
-    onFieldChange(`pstyle__${paraTool.pid}`, st);
+    if (paraTool.kind === "overlay") saveAddedText(paraTool, st);
+    else onFieldChange(`pstyle__${paraTool.pid}`, st);
   };
   const resetParaStyle = () => {
     if (!paraTool) return;
     ["fontFamily", "fontSize", "lineHeight", "fontWeight", "fontStyle", "textDecoration", "color", "background", "textAlign"].forEach((k) => { paraTool.el.style[k] = ""; });
-    onFieldChange(`pstyle__${paraTool.pid}`, "");
-    onFieldChange(`para_align__${paraTool.pid}`, "");
+    if (paraTool.kind === "overlay") {
+      const st = { font: "carlito", size: 10.5, bold: false, italic: false, underline: false, color: "#000000", bg: "" };
+      setParaTool({ ...paraTool, st, align: "left" });
+      saveAddedText(paraTool, st, "left");
+    } else {
+      onFieldChange(`pstyle__${paraTool.pid}`, "");
+      onFieldChange(`para_align__${paraTool.pid}`, "");
+    }
     paraTool.el.blur();
   };
   const leaveToolbar = (e) => {
@@ -628,7 +748,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (!paraTool) return;
     paraTool.el.style.textAlign = align; // instant; the refreshed story applies it for real
     setParaTool({ ...paraTool, align });
-    onFieldChange(`para_align__${paraTool.pid}`, align);
+    if (paraTool.kind === "overlay") saveAddedText(paraTool, paraTool.st, align);
+    else onFieldChange(`para_align__${paraTool.pid}`, align);
   };
   const menuLabel = (it) => String(it.label || "").trim().toLowerCase();
   const isFigureItem = (it) => !it.divider && /^add (image:|extra figure)/.test(menuLabel(it));
@@ -707,9 +828,14 @@ const tidyMenu = (list) => {
     onMouseDown: (e) => {
       if (!e.target.closest?.("[data-img]")) setSelImg(null);
       if (e.button !== 0) return;
+      const textOverlay = e.target.closest?.("[data-text-overlay]");
+      if (textOverlay) setSelectedTextId(textOverlay.dataset.textOverlay);
+      else if (!e.target.closest?.("[data-tool-overlay]")) setSelectedTextId("");
       if (toolMode && e.target.closest?.("[data-page]") && !e.target.closest?.("[data-tool-overlay]")) { e.preventDefault(); return; }
       const el = e.target.closest?.("[data-f]");
       if (!el) {
+        const addedText = e.target.closest?.("[data-added-text]");
+        if (addedText && !addedText.isContentEditable) { e.preventDefault(); startAddedTextEdit(addedText, e.clientX, e.clientY); return; }
         // Click on default wording edits it (values inside become {field} tokens).
         const p = e.target.closest?.("[data-pid]");
         if (p && !p.isContentEditable) { e.preventDefault(); startParaEdit(p, e.clientX, e.clientY); }
@@ -834,7 +960,7 @@ const tidyMenu = (list) => {
           : { flexDirection: "column", alignItems: "center" }) }}>
         <ImgCtx.Provider value={imgCtx}>
         {blocks && pages.map((page, k) => (
-          <div key={k} data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)" }}>
+          <div key={k} data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)", cursor: toolMode === "textbox" ? "crosshair" : undefined }}>
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} />
             {/* clip only vertically (content past the page bottom); let field highlights/outlines spill a little sideways */}
             <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), clipPath: "inset(0 -8pt)" }}>
@@ -842,9 +968,12 @@ const tidyMenu = (list) => {
               {page.map((i) => blocks[i] && <div key={i}><Block b={blocks[i]} urls={urls} onImg={onImg} /></div>)}
             </div>
             {(editorOverlays[k] || []).map(({ id, kind, value }) => kind === "text" ? (
-              <div key={`txt-${id}`} data-tool-overlay style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), minHeight: pt(18), zIndex: 5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: FAMILY[value.family] || FAMILY.c, fontSize: pt(Number(value.size) || 10), lineHeight: pt(Number(value.lead) || 13), fontWeight: value.bold ? 700 : 400, fontStyle: value.italic ? "italic" : "normal", color: value.color || "#000", textAlign: value.align || "left", pointerEvents: "auto" }}>
-                {value.text}
-              </div>
+              <TextOverlay key={`txt-${id}`} id={id} value={textDrag?.id === id ? { ...value, x: textDrag.x, top: textDrag.top } : value}
+                editable={editable} editing={paraTool?.kind === "overlay" && paraTool.id === id} autoFocus={id === focusTextId} selected={selectedTextId === id}
+                onAutoFocus={(el) => startAddedTextEdit(el)}
+                onSelect={() => setSelectedTextId(id)}
+                onMoveStart={(event, original) => startTextMove(event, id, original)}
+                onDelete={() => { onTextRemove?.(id); setSelectedTextId(""); }} />
             ) : (
               <div key={`tbl-${id}`} data-tool-overlay style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), zIndex: 5, background: value.style?.bodyFill || "#fff", pointerEvents: "auto" }}>
                 {value.title ? <div className="px-1 py-0.5 text-center text-xs font-semibold text-black">{value.title}</div> : null}

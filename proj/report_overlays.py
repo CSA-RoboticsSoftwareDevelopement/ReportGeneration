@@ -461,13 +461,18 @@ def _apply_texts(fitz, doc, sp, data, layout):
         italic = (1 if t.get("italic") else 0) if "italic" in t else style["italic"]
         family = t.get("family") if t.get("family") in ("he", "ti", "co") else style["family"]
         color = _parse_text_color(t.get("color"), style["color"])
+        bg_value = t.get("bg")
+        bg = _parse_text_color(bg_value, None) if bg_value else None
         fontname = _BASE14[(family, bold, italic)]
         font = fitz.Font(fontname)
         align = t.get("align") if t.get("align") in ALIGNS else default_align
+        underline = bool(t.get("underline"))
         text = str(t["text"]).translate(BASE14_TEXT_TRANSLATION)
         wrapped = wrap_text(font, text, size, w)
         h = max(1, len(wrapped)) * lead
         top = _clamp(_f(t.get("top")), 0, max(0.0, ph - h))
+        if bg is not None:
+            page.draw_rect(fitz.Rect(x, top, x + w, top + h), color=None, fill=bg, overlay=True, width=0)
         asc = getattr(font, "ascender", 0.9) or 0.9
         for i, (line, last) in enumerate(wrapped):
             if not line:
@@ -475,10 +480,15 @@ def _apply_texts(fitz, doc, sp, data, layout):
             base_y = top + asc * size + i * lead
             for word, wx in line_x_positions(font, line, size, x, w, align, last):
                 page.insert_text(fitz.Point(wx, base_y), word, fontname=fontname, fontsize=size, color=color)
+                if underline:
+                    word_w = font.text_length(word, size)
+                    uy = base_y + max(0.7, size * 0.08)
+                    page.draw_line(fitz.Point(wx, uy), fitz.Point(wx + word_w, uy), color=color, width=max(0.4, size * 0.045))
         r, g, b = color
         out[tid] = {"page": pno + 1, "x": x, "top": top, "w": w, "h": h, "align": align, "size": size, "lead": lead,
-                    "family": family, "bold": bold, "italic": italic,
-                    "color": f"rgb({round(r * 255)},{round(g * 255)},{round(b * 255)})"}
+                    "family": family, "bold": bold, "italic": italic, "underline": underline,
+                    "color": f"rgb({round(r * 255)},{round(g * 255)},{round(b * 255)})",
+                    "bg": f"rgb({round(bg[0] * 255)},{round(bg[1] * 255)},{round(bg[2] * 255)})" if bg is not None else None}
     return out
 
 

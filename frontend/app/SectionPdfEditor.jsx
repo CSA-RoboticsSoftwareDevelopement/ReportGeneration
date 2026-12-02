@@ -176,6 +176,7 @@ const readSubsections = (v) => { try { const o = JSON.parse(String(v || "[]")); 
 const r1 = (v) => Math.round(v * 10) / 10;
 
 const TOOLS = [
+  { id: "select", label: "Select (V)", icon: "cursor", hint: "Select, move or resize an added image, text box or table." },
   { id: "textbox", label: "Add text (A)", icon: "text", hint: "Click where the text should go, then type. It uses the report's own font, size and margins." },
   { id: "table", label: "Add table (G)", icon: "table", hint: "Drag on the page to size a table. Click any cell to type; Tab moves to the next cell and adds a row at the end." },
 ];
@@ -361,6 +362,7 @@ export default function SectionPdfEditor({
   const [liveZoomControlled, setLiveZoomControlled] = useState(false);
   const [autoFit, setAutoFit] = useState(true);
   const [tool, setTool] = useState("select");
+  const [focusTextId, setFocusTextId] = useState("");
   const [ocr, setOcr] = useState(null); /* null = closed, else { languages, available, lang, force, text, loading } */
   const [busy, setBusy] = useState("");
   const [toast, setToast] = useState(null);
@@ -1400,11 +1402,23 @@ export default function SectionPdfEditor({
       }
       livePreview.props.onImageAction?.(action, id, sectionId);
     },
+    onTextRemove: (id) => setData((current) => {
+      const next = { ...current };
+      delete next[`txt__${id}`];
+      return next;
+    }),
     toolMode: tool === "textbox" || tool === "table" ? tool : null,
     onToolPlace: ({ kind, page: targetPage, sec, rel, x, y, w, h }) => {
-      if (kind === "table") setDlg({ mode: "tbl", id: null, page: targetPage, sec, rel, top: y, x, w, h, rows: 3, cols: 4, headerRow: true, title: "" });
-      else setDlg({ mode: "tb", id: null, page: targetPage, sec, rel, top: y, x, w, text: "", size: "", bold: false, italic: false });
+      if (kind === "table") {
+        setDlg({ mode: "tbl", id: null, page: targetPage, sec, rel, top: y, x, w, h, rows: 3, cols: 4, headerRow: true, title: "" });
+        return;
+      }
+      const id = `txt${Date.now().toString(36)}`;
+      setData((current) => ({ ...current, [`txt__${id}`]: JSON.stringify({ sec, rel, page: targetPage, top: y, x, w, text: "", size: null, bold: false, italic: false }) }));
+      setFocusTextId(id);
+      setTool("select");
     },
+    focusTextId,
     externalZoom: liveZoomControlled ? zoom : null,
     onZoomChange: (next) => { setLiveZoomControlled(true); setZoom(next); },
     onZoomValue: setZoom,
@@ -1551,6 +1565,7 @@ export default function SectionPdfEditor({
           <div className="flex min-h-0 flex-1 gap-4">
             <div className="flex min-h-0 min-w-0 flex-1 gap-3">
               <div data-tour="editor-tools" className="relative z-30 flex w-[68px] shrink-0 flex-col items-center gap-1.5 self-start rounded-[30px] border border-[#16324c] bg-[#0b1d33] px-2 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
+                <button type="button" title="Select (V)" aria-label="Select (V)" aria-pressed={tool === "select"} onClick={() => setTool("select")} className={toolBtn(tool === "select")}><ToolbarSelectIcon className="h-6 w-6" /></button>
                 {imageApi ? (
                   <>
                     <button type="button" title="Add image" aria-label="Add image" onClick={(e) => {
