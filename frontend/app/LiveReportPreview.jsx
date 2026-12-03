@@ -21,6 +21,8 @@ const FONT_CSS =
     .map(([f, w, s]) => `@font-face{font-family:Carlito;src:url(${ASSET}Carlito-${f}.ttf) format("truetype");font-weight:${w};font-style:${s};font-display:block}`)
     .join("") + ".rg-live sup,.rg-live sub{font-size:70%;line-height:0}" +
   // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
+  ".rg-live [data-f]{font-weight:700}" +
+  ".rg-live [data-f] i{font-weight:400}" +
   ".rg-edit [data-f]{cursor:text;border-radius:2px;background:#e8f0fa;box-shadow:inset 0 -1.5px 0 #4F81BD;-webkit-box-decoration-break:clone;box-decoration-break:clone}" +
   ".rg-edit [data-f]:hover{background:#d4e3f5}" +
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
@@ -347,7 +349,7 @@ function patch(root, data, toc, editable, only = null) {
     el.dataset.empty = v ? "" : "1";
     if (!v) {
       const s = document.createElement("span"), i = document.createElement("i");
-      s.style.color = GREY; i.textContent = `[ ${el.dataset.l} ]`; s.append(i); el.append(s);
+      s.style.color = GREY; s.style.fontWeight = 400; i.textContent = `[ ${el.dataset.l} ]`; s.append(i); el.append(s);
       return;
     }
     v.split("\n").forEach((line, n) => { if (n) el.append(document.createElement("br")); el.append(line); });
