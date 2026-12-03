@@ -146,9 +146,9 @@ SECTIONS = [
     dict(id="a6", title="Analysis 6 - Drawbar Safety Chain Attachment Points (14.4)",
          fields=[F("sc_t", "Plate / RHS thickness", "number", unit="mm"), F("sc_d", "Hole clearance diameter", "number", unit="mm"),
                  F("sc_n", "Number of bolts carrying chain", "number"),
-                F("sc_weld", "Include weld check?", "select", opts=["No", "Yes"]),
-                 F("sc_leg", "Weld leg size", "number", unit="mm"), F("sc_wlen", "Total weld length", "number", unit="mm"),
-                 F("sc_fuw", "Weld electrode tensile strength Fuw", "number", unit="MPa"),
+                 F("sc_leg", "Weld size t_w (minimum fillet weld size)", "number", unit="mm"), F("sc_wlen", "Weld length l_w", "number", unit="mm"),
+                 F("sc_fuw", "Weld electrode tensile strength Fuw", "number", default="430", unit="MPa"),
+                F("sc_p", "Applied force P on the weld (blank = 0.5 x 9.81 x ATM)", "number", unit="N"),
                  F("sc_note", "Safety chain analysis note", "textarea")],
          images=[I("sc_img", "Safety chain mount", 100)]),
     dict(id="a7", title="Analysis 7 - Coupling attachment points",
@@ -932,6 +932,89 @@ def sec_a5(c):
     out += c.slot("a5_stress_img", f"Stress Distribution Plot for Analysis {d}", 56) + c.slot("a5_probe", "Stress Distribution Plot with the probe", 56) + strength_block(c, 5)
     return out + [PageBreak()]
 
+def _weld_page(c):
+    """Welding strength check as per AS 4100-2020 (fixed Mathcad-style worksheet, values come from the inputs)."""
+    BLUE_U = "#1F3FBF"
+    unit = lambda u: f'<font color="{BLUE_U}"><b><i>{u}</i></b></font>'
+    var = lambda n: f"<i>{n}</i>"
+    base = ParagraphStyle("wk", fontName=FONT, fontSize=11, leading=14, alignment=TA_LEFT, spaceAfter=0)
+    sty = dict(wk=base,
+               ttl=ParagraphStyle("wkt", parent=base, fontName=FONT_B, fontSize=12.5, leading=16),
+               sec=ParagraphStyle("wks", parent=base, fontSize=12, leading=15, spaceBefore=4),
+               ctr=ParagraphStyle("wkc", parent=base, alignment=TA_CENTER))
+    fuw, tw, lw = c.n("sc_fuw"), c.n("sc_leg"), c.n("sc_wlen")
+    ok = lambda *xs: all(x is not None for x in xs)
+    tt = 0.707 * tw if tw is not None else None
+    lw_m = lw / 1000 if lw is not None else None
+    kr = None if lw_m is None else 1.0 if lw_m <= 1.7 else 0.6 if lw_m > 8 else 1.2 - 0.2 * lw_m / 1.7
+    vw = 0.6 * fuw * kr if ok(fuw, kr) else None
+    phi = 0.6
+    pvw = phi * vw if vw is not None else None
+    # P defaults to the vertical tension 0.5 x 9.81 x ATM; a value typed into the field replaces it in every calculation below.
+    auto_p = 0.5 * G * kg(c) if kg(c) else None
+    P = c.n("sc_p") if c.n("sc_p") is not None else auto_p
+    shown_p = escape(c.raw("sc_p")) if c.raw("sc_p") else (f"{auto_p:.1f}" if auto_p is not None else "")
+    p_html = c._tag("sc_p", shown_p, label=shown_p) if shown_p else c._tag("sc_p", c.ph("Applied force P", key="sc_p"), label="Applied force P")
+    A = tt * lw if ok(tt, lw) else None          # mm^2
+    if A is not None:
+        A = float(f"{A * 1e-6:.3e}") * 1e6          # use A exactly as printed on the page (4 significant figures), so the page can be checked by hand
+    vws = P / A if ok(P, A) else None              # MPa
+    fos = pvw / vws if ok(pvw, vws) and vws else None
+    if A is not None:
+        mant, exp = f"{A * 1e-6:.3e}".split("e")
+        A_txt = f"({mant}·10<super>{int(exp)}</super>) m<super>2</super>"
+    else:
+        A_txt = c.calc_ph("A")
+    nm = lambda x, f, l: c.num(x, f, l)
+    V = lambda x: f'{x}'
+    kr_comment = "AS4100-2020 Table 9.6.3.10(2) for weld length (l<sub>w</sub>) " + ("≤ 1.7m" if lw_m is None or lw_m <= 1.7 else "&gt; 1.7m")
+
+    def row(left, comment, left_w, gap=5):
+        t = Table([[Paragraph(left, base), Paragraph(comment, base)]], colWidths=[left_w, FW - left_w], hAlign="LEFT")
+        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                               ("TOPPADDING", (0, 0), (-1, -1), gap), ("BOTTOMPADDING", (0, 0), (-1, -1), gap)]))
+        return t
+
+    def frac_row(label, num_t, den_t, tail, comment, widths):
+        frac = Paragraph(f"<u>&nbsp;{num_t}&nbsp;</u><br/>{den_t}", sty["ctr"])
+        t = Table([[Paragraph(label, base), frac, Paragraph(tail, base), Paragraph(comment, base)]], colWidths=widths, hAlign="LEFT")
+        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                               ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+        return t
+
+    cond = f"{var('V_w*')} &lt; φ·{var('V_w')}"
+    if vws is not None and pvw is not None:
+        safe = vws < pvw
+        res = "“Safe”" if safe else RED("“Fail”")
+        if not safe:
+            c.warn.append("Analysis 6: weld shear stress >= design weld strength")
+    else:
+        safe, res = True, c.calc_ph("Safe / Fail")
+    program = Paragraph(
+        f"|&nbsp; if ({cond})<br/>|&nbsp;&nbsp;&nbsp;|&nbsp; “Safe”<br/>|&nbsp; else<br/>|&nbsp;&nbsp;&nbsp;|&nbsp; “Fail”", base)
+    prog = Table([[Paragraph(f"{var('Result')} :=", base), program, Paragraph(f"= {res}", base)]], colWidths=[62, 150, 120], hAlign="LEFT")
+    prog.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                              ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+    return [
+        Paragraph("Welding strength check as per AS4100-2020", sty["ttl"]),
+        Paragraph(f"{var('V_w*')} ≤ φ·{var('V_w')}", base), Spacer(1, 10),
+        Paragraph("Welding Strength -", sty["sec"]), Spacer(1, 6),
+        row(f"{var('f_uw')} := {c.nv('sc_fuw', '{:g}', 'f_uw')} {unit('MPa')}", "Ultimate Strength of A-G35 (Filler material for weld)", 117),
+        row(f"{var('t_w')} := {c.nv('sc_leg', '{:g}', 't_w')} {unit('mm')}", "AS4100-2020 Table 9.6.3.2. minimum fillet weld size", 117),
+        row(f"{var('t_t')} := 0.707·{var('t_w')} = {nm(tt, '{:.3f}', 't_t')} {unit('mm')}", "design throat thickness", 155),
+        row(f"{var('l_w')} := {c.nv('sc_wlen', '{:g}', 'l_w')} {unit('mm')}", "length of weld", 155),
+        row(f"{var('k_r')} := {nm(kr, '{:g}', 'k_r')}", kr_comment, 155),
+        row(f"{var('V_w')} := 0.6·{var('f_uw')}·{var('k_r')} = {nm(vw, '{:g}', 'V_w')} {unit('MPa')}", "nominal capacity of a fillet weld", 180),
+        row(f"φ := {phi:g}", "AS4100 Table 3.4 for other fillet weld and incomplete penetration butt weld under GP category", 66),
+        row(f"φ·{var('V_w')} = {nm(pvw, '{:.1f}', 'φV_w')} {unit('MPa')}", "", 117),
+        Spacer(1, 6), Paragraph("Design Strength -", sty["sec"]), Spacer(1, 6),
+        row(f"{var('P')} := {p_html} {unit('N')}", "", 117),
+        row(f"{var('A')} := {var('t_t')}·({var('l_w')}) = {A_txt}", "", 260),
+        frac_row(f"{var('V_w*')} :=", "P", "A", f"= {nm(vws, '{:.3f}', 'V_w*')} {unit('MPa')}", "Shear Stress", [62, 30, 112, 264]),
+        Spacer(1, 4), prog, Spacer(1, 4),
+        frac_row(f"{var('F.O.S')} :=", f"φ·{var('V_w')}", var("V_w*"), f"= {nm(fos, '{:.3f}', 'F.O.S')}", "", [62, 56, 80, 270]),
+    ]
+
 def sec_a6(c):
     d = active_analysis_number(c, 6)
     a, t, dd, nb, fy = kg(c), c.n("sc_t"), c.n("sc_d"), c.n("sc_n"), c.n("fy")
@@ -939,17 +1022,7 @@ def sec_a6(c):
     per = F_ / nb if F_ and nb else None
     br = per / (t * dd) if per and t and dd else None
     out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points", "h16"),
-           c.P("The chain will be fitted on either side of the center line of the drawbar, which satisfies ADR62/02 - 14.4.1."),
-           c.P(f"Include weld check? {c.v('sc_weld')}")]
-    if c.raw("sc_weld") == "Yes":
-        leg, L, fuw = c.n("sc_leg"), c.n("sc_wlen"), c.n("sc_fuw")
-        cap = 0.36 * fuw * 0.707 * leg if fuw and leg else None
-        tot = cap * L if cap and L else None
-        out.append(c.P(f"The safety chain mount is welded to the drawbar. The weld is a {c.v('sc_leg')}mm fillet weld, total weld length {c.v('sc_wlen')}mm, GP weld with E41/W40 electrode (nominal tensile stress {c.v('sc_fuw')} MPa). Load capacity of the joint = 0.36 x Fuw x tt x kr = 0.36 x {c.v('sc_fuw')} x (0.707 x {c.v('sc_leg')}) x 1.0 = {c.num(cap, '{:.2f}', 'cap')} N/mm. Total load capacity of the welded joint = {c.num(cap, '{:.2f}', 'cap')} x {c.v('sc_wlen')} = {c.num(tot, '{:,.0f}', 'cap')} N."))
-        if tot and F_:
-            if tot >= F_: out.append(c.P("As the required weld strength is less than the total load capacity of the welded joint, the welding joint is passing."))
-            else:
-                c.warn.append("Analysis 6: weld capacity below chain load"); out.append(c.P("The weld capacity is below the required load - engineer review required.", "warn"))
+           c.P("The chain will be fitted on either side of the center line of the drawbar, which satisfies ADR62/02 - 14.4.1.")]
     verdict = ""
     if br is not None and fy:
         if br < fy: verdict = f"The allowable stress for the material is {c.v('fy')} MPa. Thus, the safety chain mount is passing (safety factor {fy / br:.2f})."
@@ -957,7 +1030,7 @@ def sec_a6(c):
     out += [c.P(f"The longitudinal tension of 9.81 x ‘ATM’ kg is {c.num(F_, '{:,.0f}', 'force')} N (vertical tension 0.5 x 9.81 x ‘ATM’ = {c.num(F_ / 2 if F_ else None, '{:,.0f}', 'force')} N). As {c.v('sc_n')} bolt(s) will be supporting the safety chain, the force per bolt is {c.num(per, '{:,.0f}', 'force')} N. The plate thickness is {c.v('sc_t')} mm."),
             c.P(f"The compressive (bearing) stress induced per bolt = longitudinal force per bolt / (thickness x hole clearance) = {c.num(per, '{:,.0f}', 'force')} / ({c.v('sc_t')} x {c.v('sc_d')}) = {c.num(br, '{:.1f}', 'stress')} MPa"),
             c.P(verdict or c.calc_ph("verdict")), c.P(f"<b>Project-specific safety chain analysis note: </b>{c.text('sc_note')}")]
-    return out + c.slot("sc_img", "Safety chain mount", 100) + [PageBreak()]
+    return out + c.slot("sc_img", "Safety chain mount", 100) + [PageBreak()] + _weld_page(c) + [PageBreak()]
 
 def sec_a7(c):
     d = active_analysis_number(c, 7)
@@ -1513,14 +1586,21 @@ def _body_flowables(c, body):
 def _resolve_calculation_template(standard, requirement):
     """Match only calculation cases already implemented by this report engine."""
     source = f"{standard or ''} {requirement or ''}".lower()
+    # Clause numbers are the most specific evidence, so they are tried first. Wording alone is only a fallback,
+    # and the generic "longitudinal tension" wording comes last: the safety-chain clause text also contains it.
     patterns = [
-        ("a1", r"14\.2\.1\.1\.1|longitudinal tension"),
-        ("a2", r"14\.2\.1\.2\.1|transverse thrust"),
-        ("a3", r"14\.2\.1\.3\.1|vertical tension"),
-        ("a4", r"14\.2\.2\.1|drawbar dynamic|d-value"),
-        ("a6", r"14\.4(?:\.1)?|safety chain"),
+        ("a1", r"(?<![\d.])14\.2\.1\.1\.1"),
+        ("a2", r"(?<![\d.])14\.2\.1\.2\.1"),
+        ("a3", r"(?<![\d.])14\.2\.1\.3\.1"),
+        ("a4", r"(?<![\d.])14\.2\.2\.1"),
+        ("a6", r"(?<![\d.])14\.4(?![\d])"),
+        ("a4", r"drawbar dynamic|d-value"),
+        ("a6", r"safety chain"),
         ("a7", r"analysis\s*7|coupling attachment|coupling plate|coupling bolts"),
         ("a5", r"as\s*4100|structural strength"),
+        ("a1", r"longitudinal tension"),
+        ("a2", r"transverse thrust"),
+        ("a3", r"vertical tension"),
     ]
     for template_id, pattern in patterns:
         if re.search(pattern, source):
@@ -1535,8 +1615,17 @@ def _dynamic_analysis_heading(number, standard, requirement):
     lines = [line.strip() for line in requirement.split("\n") if line.strip()]
 
     clause_pattern = re.compile(r"\b(?:clause\s*)?(\d+(?:\.\d+)+)\b", re.I)
-    clause_match = clause_pattern.search(requirement) or clause_pattern.search(standard)
-    clause_number = clause_match.group(1) if clause_match else ""
+    # Take the clause number from the standard label first ("ADR 62/02 – 14.4"); in the requirement text ignore
+    # numbers that are part of a formula such as "= 9.81 x ATM".
+    clause_number = ""
+    for source_text in (standard, requirement):
+        for m in clause_pattern.finditer(source_text):
+            before, after = source_text[:m.start()].rstrip()[-2:], source_text[m.end():].lstrip()[:1]
+            if m.group(1) == "9.81" or before.endswith("=") or after.lower() == "x":
+                continue
+            clause_number = m.group(1); break
+        if clause_number:
+            break
 
     description = ""
     for line in lines:
@@ -1553,6 +1642,8 @@ def _dynamic_analysis_heading(number, standard, requirement):
             flags=re.I,
         )
         candidate = re.sub(r"^\s*[-:–—]\s*", "", candidate).strip()
+        # keep only the clause title: drop the formula text ("Longitudinal tension (N) = 9.81 x 'ATM' (kg)...")
+        candidate = re.split(r"\s+(?:Longitudinal|Transverse|Vertical)\s+(?:tension|thrust)\b|\s*\(N\)\s*=|\s=\s", candidate, maxsplit=1, flags=re.I)[0].strip(" -–—;,")
         if candidate and not re.match(
             r"^(?:standard|selected standard|selected clause requirement)\s*:",
             candidate,
@@ -1562,7 +1653,7 @@ def _dynamic_analysis_heading(number, standard, requirement):
             break
 
     standard_and_clause = standard
-    if clause_number:
+    if clause_number and clause_number not in standard:
         standard_and_clause = f"{standard}{'- ' if standard else ''}{clause_number}"
 
     if standard_and_clause and description:

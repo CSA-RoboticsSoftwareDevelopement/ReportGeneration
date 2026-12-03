@@ -235,8 +235,16 @@ function buildDynamicAnalysisHeading(row, number) {
   // Prefer a clause number from the requirement; only fall back to the
   // standard label if the user entered the clause identifier there.
   const clausePattern = /\b(?:clause\s*)?(\d+(?:\.\d+)+)\b/i;
-  const clauseMatch = requirement.match(clausePattern) || standard.match(clausePattern);
-  const clauseNumber = clauseMatch?.[1] || "";
+  // Clause from the standard label first; ignore numbers that belong to a formula ("= 9.81 x ATM").
+  let clauseNumber = "";
+  for (const text of [standard, requirement]) {
+    for (const m of text.matchAll(new RegExp(clausePattern.source, "gi"))) {
+      const before = text.slice(0, m.index).trimEnd().slice(-1), after = text.slice(m.index + m[0].length).trimStart().charAt(0).toLowerCase();
+      if (m[1] === "9.81" || before === "=" || after === "x") continue;
+      clauseNumber = m[1]; break;
+    }
+    if (clauseNumber) break;
+  }
 
   let description = "";
   for (const line of lines) {
@@ -245,6 +253,8 @@ function buildDynamicAnalysisHeading(row, number) {
       .replace(/^\s*(?:ADR\s*62\/02|AS\s*4100(?:-\d{4})?)\s*[-:–—]?\s*/i, "")
       .replace(/^\s*[-:–—]\s*/, "")
       .trim();
+    // keep only the clause title: drop the formula text ("Longitudinal tension (N) = 9.81 x 'ATM' (kg)...")
+    candidate = candidate.split(/\s+(?:Longitudinal|Transverse|Vertical)\s+(?:tension|thrust)\b|\s*\(N\)\s*=|\s=\s/i)[0].replace(/^[\s\-–—;,]+|[\s\-–—;,]+$/g, "");
     if (candidate && !/^(?:standard|selected standard|selected clause requirement)\s*:/i.test(candidate)) {
       description = candidate;
       break;
@@ -253,7 +263,7 @@ function buildDynamicAnalysisHeading(row, number) {
 
   const standardLabel = standard || "";
   const standardAndClause = standardLabel
-    ? `${standardLabel}${clauseNumber ? `- ${clauseNumber}` : ""}`
+    ? `${standardLabel}${clauseNumber && !standardLabel.includes(clauseNumber) ? `- ${clauseNumber}` : ""}`
     : clauseNumber;
 
   if (standardAndClause && description) {
@@ -266,14 +276,16 @@ function buildDynamicAnalysisHeading(row, number) {
 
 function resolveCalculationTemplate(row) {
   const source = `${row?.standard || ""} ${row?.requirement || ""}`.toLowerCase();
-  if (/14\.2\.1\.1\.1|longitudinal tension/.test(source)) return "a1";
-  if (/14\.2\.1\.2\.1|transverse thrust/.test(source)) return "a2";
-  if (/14\.2\.1\.3\.1|vertical tension/.test(source)) return "a3";
-  if (/14\.2\.2\.1|drawbar dynamic|d-value/.test(source)) return "a4";
-  if (/14\.4(?:\.1)?|safety chain/.test(source)) return "a6";
-  if (/analysis\s*7|coupling attachment|coupling plate|coupling bolts/.test(source)) return "a7";
-  if (/as\s*4100|structural strength/.test(source)) return "a5";
-  return "";
+  // Keep in step with engine._resolve_calculation_template: clause numbers first, wording as a fallback,
+  // and the generic "longitudinal tension" wording last (the safety-chain clause text contains it too).
+  const rules = [
+    ["a1", /(?<![\d.])14\.2\.1\.1\.1/], ["a2", /(?<![\d.])14\.2\.1\.2\.1/], ["a3", /(?<![\d.])14\.2\.1\.3\.1/],
+    ["a4", /(?<![\d.])14\.2\.2\.1/], ["a6", /(?<![\d.])14\.4(?!\d)/],
+    ["a4", /drawbar dynamic|d-value/], ["a6", /safety chain/],
+    ["a7", /analysis\s*7|coupling attachment|coupling plate|coupling bolts/], ["a5", /as\s*4100|structural strength/],
+    ["a1", /longitudinal tension/], ["a2", /transverse thrust/], ["a3", /vertical tension/],
+  ];
+  return rules.find(([, re]) => re.test(source))?.[0] || "";
 }
 
 function getStandardSectionNarrative(section, data = {}, ctx = {}) {
