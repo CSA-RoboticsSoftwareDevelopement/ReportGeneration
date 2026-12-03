@@ -511,10 +511,18 @@ class Ctx:
         x = self.raw(k)
         return self._tag(k, escape(x).replace("\n", "<br/>") if x else self.ph(self.labels.get(k, k), key=k))
     def n(self, k):
-        try: return float(self.raw(k))
-        except ValueError: return None
+        """Numeric value of a field. Tolerates thousands separators and trailing units ("3,000 kg" -> 3000)."""
+        text = self.raw(k)
+        try: return float(text)
+        except ValueError: pass
+        m = re.search(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text))
+        return float(m.group(0)) if m else None
+    def calc_ph(self, label):
+        """Grey hint for a CALCULATED value that cannot be worked out yet. It is deliberately not an editable
+        field: it fills itself in as soon as the input values it depends on are entered."""
+        return f'<font color="#9A9A9A"><i>[ {escape(label)} ]</i></font>'
     def num(self, x, fmt="{:,.2f}", label="calc"):
-        out = fmt.format(x) if x is not None else self.ph(label)
+        out = fmt.format(x) if x is not None else self.calc_ph(label)
         # calculated values are marked (not editable) so a paragraph keeps its id when they change
         return f"\ue006{out}\ue007" if (self.html or self.mark) else out
     def nv(self, k, fmt="{:g}", label="calc"):
@@ -902,7 +910,7 @@ def sec_a4(c):
     out += c.slot("a4_stress_img", "Stress Distribution Plot for Analysis 4", 56) + c.slot("a4_probe", "Stress Distribution Plot with the probe", 56) + strength_block(c, 4) + [PageBreak()]
     out += c.slot("a4_harm", "Normal Stress Distribution Plot at Y-axis from Harmonic Response Analysis", 72)
     ns = c.n("a4_nstress")
-    if ns is None: verdict = c.ph("verdict")
+    if ns is None: verdict = c.calc_ph("verdict")
     elif ns <= 82: verdict = "Thus, the trailer can withstand more than 2 million cycles."
     else:
         verdict = RED("This exceeds the 82 MPa fatigue limit - engineer review required."); c.warn.append(f"Analysis {d}: harmonic stress {ns:g} MPa > 82 MPa fatigue limit")
@@ -948,7 +956,7 @@ def sec_a6(c):
         else: verdict = RED("The bearing stress exceeds the allowable stress - engineer review required."); c.warn.append("Analysis 6: bearing stress >= allowable")
     out += [c.P(f"The longitudinal tension of 9.81 x ‘ATM’ kg is {c.num(F_, '{:,.0f}', 'force')} N (vertical tension 0.5 x 9.81 x ‘ATM’ = {c.num(F_ / 2 if F_ else None, '{:,.0f}', 'force')} N). As {c.v('sc_n')} bolt(s) will be supporting the safety chain, the force per bolt is {c.num(per, '{:,.0f}', 'force')} N. The plate thickness is {c.v('sc_t')} mm."),
             c.P(f"The compressive (bearing) stress induced per bolt = longitudinal force per bolt / (thickness x hole clearance) = {c.num(per, '{:,.0f}', 'force')} / ({c.v('sc_t')} x {c.v('sc_d')}) = {c.num(br, '{:.1f}', 'stress')} MPa"),
-            c.P(verdict or c.ph("verdict")), c.P(f"<b>Project-specific safety chain analysis note: </b>{c.text('sc_note')}")]
+            c.P(verdict or c.calc_ph("verdict")), c.P(f"<b>Project-specific safety chain analysis note: </b>{c.text('sc_note')}")]
     return out + c.slot("sc_img", "Safety chain mount", 100) + [PageBreak()]
 
 def sec_a7(c):
@@ -969,7 +977,7 @@ def sec_a7(c):
     out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} - Coupling", "h16"),
            c.P(f"The pulling force at 1.5G (1.5 x 9.81 x ‘ATM’ kg) is {c.num(F_, '{:,.1f}', 'force')} N. As there are {c.v('cp_n')} bolts, this force per bolt is {c.num(F_, '{:,.1f}', 'force')} / {c.v('cp_n')} = {c.num(per, '{:,.1f}', 'force')} N. The thickness of the coupling plate is {c.v('cp_t')} mm and the bolt size is {c.v('cp_bolt')}."),
            c.P(f"The compressive stress induced per bolt = {c.num(per, '{:,.1f}', 'force')} N / (coupling plate thickness x hole clearance) = {c.num(per, '{:,.1f}', 'force')} / ({c.v('cp_t')} x {c.v('cp_d')}) = {c.num(br, '{:.2f}', 'stress')} MPa"),
-           c.P(v or c.ph("verdict")), c.P(f"<b>Project-specific coupling analysis note: </b>{c.text('cp_note')}")]
+           c.P(v or c.calc_ph("verdict")), c.P(f"<b>Project-specific coupling analysis note: </b>{c.text('cp_note')}")]
     out += c.slot("cp_img", "Coupling mount (bolt locations)", 70) + [c.P(f"Note: Bolt grade is assumed to be {c.v('cp_grade')}."), PageBreak()]
     ae = c.n("cp_ae")
     ok = lambda *xs: all(x is not None for x in xs)
@@ -984,7 +992,7 @@ def sec_a7(c):
     if vbs is not None and phi is not None:
         if vbs <= phi: bv = f"Thus, the bolted coupling connection satisfies the bearing requirements of AS 4100:2020 (safety factor {phi / vbs:.2f})."
         else: bv = RED("The applied bearing force exceeds the design capacity - engineer review required."); c.warn.append("Analysis 7: bearing force > design capacity")
-    else: bv = c.ph("Bearing check verdict")
+    else: bv = c.calc_ph("Bearing check verdict")
     tp, fup = c.v("cp_t"), c.v("fu")
     df_text = c.num(df, "{:g}", "Bolt diameter (df)")
     out += [c.P("<b>Ply in bearing (AS 4100:2020 Clause 9.3.2.4)</b>", "tight"),

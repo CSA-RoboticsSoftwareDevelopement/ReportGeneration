@@ -270,9 +270,9 @@ function resolveCalculationTemplate(row) {
   if (/14\.2\.1\.2\.1|transverse thrust/.test(source)) return "a2";
   if (/14\.2\.1\.3\.1|vertical tension/.test(source)) return "a3";
   if (/14\.2\.2\.1|drawbar dynamic|d-value/.test(source)) return "a4";
-  if (/as\s*4100|structural strength/.test(source)) return "a5";
   if (/14\.4(?:\.1)?|safety chain/.test(source)) return "a6";
   if (/analysis\s*7|coupling attachment|coupling plate|coupling bolts/.test(source)) return "a7";
+  if (/as\s*4100|structural strength/.test(source)) return "a5";
   return "";
 }
 
