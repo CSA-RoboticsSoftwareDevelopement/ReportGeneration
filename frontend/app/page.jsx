@@ -2408,6 +2408,10 @@ export default function ReportGenix() {
       if (method !== "GET" && method !== "HEAD" && csrf) headers.set("X-CSRF-Token", csrf);
       const response = await fetch(path, { ...options, headers, cache: options.cache || "no-store", credentials: "include" });
       if (!response.ok) {
+        if (response.status === 401) {
+          setUser(null);
+          setCsrf("");
+        }
         const error = new Error(await messageFor(response));
         error.status = response.status;
         throw error;
@@ -3298,7 +3302,7 @@ export default function ReportGenix() {
   }, [files, activeReportId]);
 
   useEffect(() => {
-    if (!reportsLoaded || !activeReportId) return;
+    if (!reportsLoaded || !activeReportId || !userKey || !csrf) return;
     const r = reports.find((x) => x.id === activeReportId);
     if (!r || !r.snapshot) return;
     const key = `${r.sig}|${r.figures}|${r.thumb?.length || 0}|${JSON.stringify(editorStates).length}`;
@@ -3318,15 +3322,15 @@ export default function ReportGenix() {
         lastSaved.current[r.id] = key;
         setSyncTick((n) => n + 1);
       } catch (e) {
-        console.error("Report save failed", e);
+        if (e.status !== 401) console.error("Report save failed", e);
       }
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [reports, activeReportId, editorStates, reportsLoaded, request]);
+  }, [reports, activeReportId, editorStates, reportsLoaded, userKey, csrf, request]);
 
   useEffect(() => {
     const id = activeReportId;
-    if (!id || !syncedReports.current.has(id)) return;
+    if (!id || !userKey || !csrf || !syncedReports.current.has(id)) return;
     const timer = window.setTimeout(async () => {
       const rec = (syncedImages.current[id] ||= { current: {}, original: {} });
       try {
@@ -3345,11 +3349,11 @@ export default function ReportGenix() {
           }
         }
       } catch (e) {
-        console.error("Photo sync failed", e);
+        if (e.status !== 401) console.error("Photo sync failed", e);
       }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [files, originals, activeReportId, syncTick, request]);
+  }, [files, originals, activeReportId, syncTick, userKey, csrf, request]);
 
   const loadServerMedia = async (id) => {
     const res = await request(`/api/report-store/reports/${id}`);
@@ -3583,6 +3587,36 @@ export default function ReportGenix() {
     if (section) router.push(`/${encodeURIComponent(section.id)}`);
   };
 
+  const goToDashboard = (event) => {
+    event?.preventDefault?.();
+    if (schema && user) {
+      const hasComplianceContent = hasCustomComplianceRows(standards);
+      const hasContent = [data.rae_no, data.project_name, data.report_title]
+        .some((value) => String(value ?? "").trim()) || hasComplianceContent;
+      if (hasContent) {
+        const id = activeReportId || pendingId.current || (pendingId.current = newId());
+        const snapshot = { data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages };
+        const now = Date.now();
+        const figures = Object.values(files).filter(Boolean).length;
+        const meta = {
+          title: String(data.report_title || "").trim() || String(data.project_name || "").trim() || "Untitled report",
+          rae: data.rae_no || "", project: data.project_name || "", rev: data.rev || "",
+          axle: data.axle_type || "", sections: selected.length,
+          editor: user.full_name || user.email || "", snapshot,
+          sig: JSON.stringify(snapshot), updatedAt: now,
+        };
+        setReports((current) => {
+          const existing = current.find((report) => report.id === id);
+          return existing
+            ? current.map((report) => report.id === id ? { ...report, ...meta, figures: figures || report.figures || 0 } : report)
+            : [{ id, status: "draft", starred: false, pinned: false, folder: "", thumb: "", createdAt: now, lastViewedAt: now, ...meta, figures }, ...current];
+        });
+        if (!activeReportId) setActiveReportId(id);
+      }
+    }
+    router.push("/dashboard");
+  };
+
 
 
   const route =
@@ -3792,11 +3826,11 @@ export default function ReportGenix() {
       id = free.id;
       title = data[`cap__${id}`] ?? free.label ?? "";
       setRemovedSchemaImages((current) => ({ ...current, [`${sec.id}:${id}`]: false }));
-      setData((current) => ({ ...current, [`img_height__${id}`]: 65 }));
+      setData((current) => ({ ...current, [`img_height__${id}`]: 50 }));
       handleFileChange(id, file);
     } else {
       id = `extra_${sec.id}_${Date.now()}`;
-      setExtraImages((current) => ({ ...current, [sec.id]: [...(current[sec.id] || []), { id, label: "", h: 65 }] }));
+      setExtraImages((current) => ({ ...current, [sec.id]: [...(current[sec.id] || []), { id, label: "", h: 50 }] }));
       setData((current) => ({ ...current, [`cap__${id}`]: "" }));
       setFiles((current) => ({ ...current, [id]: file }));
     }
@@ -3890,7 +3924,7 @@ export default function ReportGenix() {
         <div>
        <header className={`sticky top-0 z-30 w-full min-w-0 border-b border-white/5 bg-[#030b14]/95 backdrop-blur ${route === "section" ? "px-2 py-1 sm:px-4 lg:px-6" : "px-2 py-2.5 sm:px-4 lg:px-6"}`}>
   <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 sm:gap-3">
-    <Link href="/dashboard" className="flex shrink-0 items-center gap-4">
+    <Link href="/dashboard" onClick={goToDashboard} className="flex shrink-0 items-center gap-4">
       <img src="/csa_logo.webp" alt="CSA Engineering" className="h-10 w-auto object-contain" />
       <span className="h-10 w-px bg-[#3a4a58]" aria-hidden="true" />
       <span className="text-lg font-semibold tracking-tight text-white">ReportGenix</span>
@@ -3900,6 +3934,7 @@ export default function ReportGenix() {
       <div data-tour="help-tabs" className="hidden shrink-0 items-center gap-1 md:flex">
         <Link
           href="/dashboard"
+          onClick={goToDashboard}
           className={`rounded-md px-3.5 py-2 text-sm font-medium transition ${route === "dashboard" ? "text-white underline decoration-[#f84f63] decoration-2 underline-offset-8" : "text-[#c8dfe1] hover:text-white"}`}
         >
           Dashboard
@@ -4050,7 +4085,7 @@ export default function ReportGenix() {
                   imageApi={{
                     add: (file) => {
                       const id = `extra_${activeSection.id}_${Date.now()}`;
-                      setExtraImages((current) => ({ ...current, [activeSection.id]: [...(current[activeSection.id] || []), { id, label: "", h: 65 }] }));
+                      setExtraImages((current) => ({ ...current, [activeSection.id]: [...(current[activeSection.id] || []), { id, label: "", h: 50 }] }));
                       setData((current) => ({ ...current, [`cap__${id}`]: "" }));
                       setFiles((current) => ({ ...current, [id]: file }));
                       return id;

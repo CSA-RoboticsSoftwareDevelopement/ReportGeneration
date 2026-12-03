@@ -59,10 +59,15 @@ def _ensure_schema() -> None:
                     kind ENUM('current','original') NOT NULL,
                     filename VARCHAR(120) DEFAULT '',
                     mime VARCHAR(100) DEFAULT '',
+                    data LONGBLOB NULL,
                     PRIMARY KEY (report_id, image_id, kind),
                     KEY idx_images_report (report_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             """)
+            # Upgrade databases created before image bytes were stored in MySQL.
+            cur.execute("SHOW COLUMNS FROM rg_images LIKE 'data'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE rg_images ADD COLUMN data LONGBLOB NULL")
         con.commit()
 
 
@@ -215,8 +220,8 @@ def create_router(require_user, require_csrf) -> APIRouter:
              (new, owner, (row["title"] or "Untitled report") + " (copy)", row["rae"], row["project"], row["rev"],
               row["axle"], row["editor"], row["folder"], row["sections"], row["figures"], row["thumb"],
               row["sig"], row["snapshot"], row["editor_states"], now, now, now))
-        _run("INSERT INTO rg_images(report_id,image_id,kind,filename,mime) "
-             "SELECT %s,image_id,kind,filename,mime FROM rg_images WHERE report_id=%s", (new, rid))
+        _run("INSERT INTO rg_images(report_id,image_id,kind,filename,mime,data) "
+             "SELECT %s,image_id,kind,filename,mime,data FROM rg_images WHERE report_id=%s", (new, rid))
         src = _dir(owner, rid)
         if src.is_dir():
             shutil.copytree(src, _dir(owner, new))
@@ -235,21 +240,25 @@ def create_router(require_user, require_csrf) -> APIRouter:
         mime = file.content_type or ""
         if not mime.startswith("image/"):
             raise HTTPException(status_code=400, detail="Only image files can be stored.")
-        folder = _dir(owner, rid); folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{kind}__{iid}").write_bytes(data)
-        _run("REPLACE INTO rg_images(report_id,image_id,kind,filename,mime) VALUES(%s,%s,%s,%s,%s)",
-             (rid, iid, kind, (file.filename or iid)[:120], mime[:100]))
+        _run("REPLACE INTO rg_images(report_id,image_id,kind,filename,mime,data) VALUES(%s,%s,%s,%s,%s,%s)",
+             (rid, iid, kind, (file.filename or iid)[:120], mime[:100], data))
         return JSONResponse({"ok": True})
 
     @router.get("/reports/{rid}/images/{iid}")
     def get_image(rid: str, iid: str, request: Request, kind: str = "current"):
         owner = _owner(require_user(request)); _check(rid); _check(iid, "image id")
         _own(owner, rid)
-        row = _run("SELECT mime FROM rg_images WHERE report_id=%s AND image_id=%s AND kind=%s", (rid, iid, kind), one=True)
-        path = _dir(owner, rid) / f"{kind}__{iid}"
-        if not row or not path.is_file():
+        row = _run("SELECT mime,data FROM rg_images WHERE report_id=%s AND image_id=%s AND kind=%s", (rid, iid, kind), one=True)
+        if not row:
             raise HTTPException(status_code=404, detail="Image not found.")
-        return Response(path.read_bytes(), media_type=row["mime"] or "application/octet-stream",
+        data = row.get("data")
+        if not data:
+            # Continue serving images uploaded before the MySQL migration.
+            path = _dir(owner, rid) / f"{kind}__{iid}"
+            if not path.is_file():
+                raise HTTPException(status_code=404, detail="Image not found.")
+            data = path.read_bytes()
+        return Response(data, media_type=row["mime"] or "application/octet-stream",
                         headers={"Cache-Control": "private, max-age=3600"})
 
     @router.delete("/reports/{rid}/images/{iid}")

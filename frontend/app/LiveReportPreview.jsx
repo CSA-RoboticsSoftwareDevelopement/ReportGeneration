@@ -668,6 +668,13 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (added && target && Date.now() - target.at < 45000) {
       newImageRef.current = { id: added, page: target.page };
       addTargetRef.current = null;
+      // Anchor the figure to the last editable paragraph on the page it was added from, so the report puts it
+      // right there (on that page) instead of at the end of the whole section.
+      const onPage = pages[target.page] || [];
+      for (let k = onPage.length - 1; k >= 0; k--) {
+        const b = blocks?.[onPage[k]];
+        if (b?.t === "p" && b.pid) { onFieldChange?.(`img_after__${added}`, b.pid); break; }
+      }
     }
   }, [imageIds]);
   useEffect(() => {

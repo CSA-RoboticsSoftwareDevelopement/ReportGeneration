@@ -416,6 +416,7 @@ class Ctx:
         self.d, self.im, self.tpl, self.warn = data, images, template, []
         self.layout, self.s, self.active = layout or {}, ST(layout), None
         self.extras, self.removed = extras or {}, set(removed or [])
+        self.anchored = {}   # section id -> {paragraph id -> figure flowables placed straight after that paragraph}
         self.labels = {f["id"]: f["label"] for f in GENERAL + [x for s in SECTIONS for x in s["fields"]]}
         self.label_keys = {}
         for field in GENERAL + [x for s in SECTIONS for x in s["fields"]]:
@@ -585,7 +586,10 @@ class Ctx:
         if gap: parts.insert(0, Spacer(1, gap * mm))
         return [KeepTogether(parts)]
     def extra_slots(self, section_id):
+        """Figures the user added to a section. A figure with img_after__<id> = <paragraph id> is placed right after
+        that paragraph (i.e. on the page it was added to); the others go at the end of the section."""
         out = []
+        self.anchored.pop(section_id, None)
         for item in self.extras.get(section_id, []):
             if not isinstance(item, dict) or not item.get("id"):
                 continue
@@ -593,7 +597,12 @@ class Ctx:
                 height = max(20, min(float(item.get("h", 75)), 140))
             except (TypeError, ValueError):
                 height = 75
-            out += self.slot(str(item["id"]), str(item.get("label") or "Additional figure"), height)
+            slots = self.slot(str(item["id"]), str(item.get("label") or "Additional figure"), height)
+            after = str(self.raw("img_after__" + str(item["id"])) or "")
+            if slots and after.startswith(str(section_id) + "__"):
+                self.anchored.setdefault(section_id, {}).setdefault(after, []).extend(slots)
+            else:
+                out += slots
         return out
 
     def tbl(self, rows, widths, head=True, pad=3):
@@ -875,20 +884,44 @@ def sec_static(n):
         return out + strength_block(c, n) + [PageBreak()]
     return f
 
+def _math_row(c, cells, align="CENTER", size=11):
+    """One line of worksheet maths: text cells and stacked fractions ((numerator, denominator) tuples) side by side."""
+    strip = lambda t: re.sub(r"<[^>]+>|[\ue000-\uf8ff]", "", re.sub("\ue000[^\ue003]*\ue003[^\ue001]*\ue001([^\ue002]*)\ue002", r"\1", str(t))).replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    base = ParagraphStyle("mr", fontName=FONT, fontSize=size, leading=size + 3, alignment=TA_LEFT)
+    fr = ParagraphStyle("mrf", fontName=FONT, fontSize=size - 2.5, leading=size - 1, alignment=TA_CENTER)
+    row, widths = [], []
+    for cell in cells:
+        if isinstance(cell, tuple):
+            n, dn = cell
+            row.append(Paragraph(f"<u>&nbsp;{n}&nbsp;</u><br/>{dn}", fr))
+            widths.append(max(pdfmetrics.stringWidth(strip(n), FONT_I, size - 2.5), pdfmetrics.stringWidth(strip(dn), FONT_I, size - 2.5)) + 8)
+        else:
+            row.append(Paragraph(cell, base))
+            widths.append(pdfmetrics.stringWidth(strip(cell), FONT, size) + 6)
+    t = Table([row], colWidths=widths, hAlign=align)
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 1),
+                           ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+    return t
+
 def sec_a4(c):
     d = active_analysis_number(c, 4)
     atm = kg(c); T = c.n("tow_mass"); C = atm / 1000 if atm else None
     dc = G * T * C / (T + C) if (T and C) else None
     force = dc * 600 if dc is not None else None
-    D, Fc, Cs, Tv = c.num(dc, "{:.3f}", "D-value"), c.num(force, "{:,.1f}", "force"), c.num(C, "{:g}", "ATM/1000"), c.v("tow_mass")
-    Cp = c.num(C, "{:g}", "C")
+    # Values as shown on the page: D_C in N (11772), horizontal force 0.6 x D_C in N (7063.2)
+    Dn = c.num(dc * 1000 if dc is not None else None, "{:.0f}", "D-value")
+    Fc = c.num(force, "{:.1f}", "force")
+    Cs, Tv = c.num(C, "{:g}", "C"), c.v("tow_mass")
     modes, f1, f2 = c.v("a4_nmodes"), c.v("a4_f1"), c.v("a4_f2")
+    left = ParagraphStyle("a4left", parent=c.s["p1"], spaceAfter=0)
+    DC = "<i>D</i><sub><i>C</i></sub>"
     out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test", "h16"),
-           c.P(f"Trailer boundary conditions and applied force are illustrated in the images below. The D-value for the trailer is {D} kN. The horizontal force applied is 0.6 x Coupling D-value = 0.6 x {D} x 10<super>3</super> = {Fc} N, in accordance with clause 14.2.2.1 of ADR 62/02."),
-           c.P("D-value for this trailer is calculated as shown:"),
-           Paragraph("D<sub>C</sub> = g . (T x C)/(T + C) (from AS2213.4:2008- 5.1)", ParagraphStyle("ctr", parent=c.s["body"], alignment=TA_CENTER)),
-           c.P(f"Here, T = maximum design total mass in tonnes of the towing vehicle = {Tv} t<br/>C = mass in tonnes transmitted to the ground by the axle of the centre-axle trailer loaded to its maximum design total mass = {Cs} t<br/>Therefore, D<sub>C</sub> = 9.81 x ({Tv} x {Cp})/({Tv} + {Cp}) = {D} kN"),
-           c.P(f"Force applied on the coupling holes in the -X direction = -0.6 x {D} x 10<super>3</super> = -{Fc} N."),
+           c.P(f"Trailer boundary conditions and applied force are illustrated in the image below. In the trailers with up to 3.5 tons, the horizontal force of <b>{Fc} N</b> is applied, calculated as <b>0.6 × ‘D<sub>c</sub>’</b> in accordance with <b>clause 14.2.2.1. of ADR 62/02</b>.", "p1"),
+           c.P("D-value for this trailer is calculated as shown:", "p1"),
+           _math_row(c, [f"{DC} = <i>g</i>.", ("<i>T</i>·<i>C</i>", "<i>T</i>+<i>C</i>"), "(from AS2213.4:2008- 5.1)"], "CENTER"),
+           Paragraph(f"Here, T = maximum design total mass in tons of the towing vehicle.<br/>Assuming towing vehicle mass (T) = {Tv}Ton<br/>C = mass in tons transmitted to the ground by the axle of the centre-axle trailer loaded to its maximum design total mass = {Cs} T", left),
+           _math_row(c, [f"Therefore, {DC} = 9.81 *", (f"{Tv}*{Cs}", f"{Tv}+{Cs}"), f"= {Dn} N"], "LEFT"),
+           Spacer(1, 12),
            c.P(f"The modal analysis was performed by applying fixed support at the hanger holes to extract the natural frequencies of the structure, with a total of {modes} modes with effective-to-total mass participation reaching {c.v('a4_mass')}% being extracted as shown below. This allowed us to identify the critical frequencies and ensure they are sufficiently separated from the operating frequencies and to attain accuracy in the Harmonic Response Analysis.")]
     out += c.slot("a4_modes", "Modes extracted from Modal Analysis", 81) + c.slot("a4_mass_img", "Ratio of effective mass to total mass extracted from Modal Analysis", 63)
     out += [c.P(f"The modal analysis was performed by applying fixed support at the hanger holes to extract the natural frequencies of the structure. Total {modes} modes are extracted thus from the table of ratio of effective mass to the total mass. It is observed that the most critical frequencies are {f1} Hz and {f2} Hz, with corresponding effective mass participation of {c.v('a4_xpart')}% in the X-direction and {c.v('a4_ypart')}% in the Y-direction respectively."),
@@ -1240,8 +1273,13 @@ def _para_overrides(c, sid, flowables):
                 g = Paragraph(f.text, f.style.clone(f"{f.style.name}_{pid}", alignment=_align(align)), bulletText=f.bulletText)
                 f = _keep_marks(f, g)
             f.rg_pid = pid
+            out.append(f)
+            out.extend((c.anchored.get(sid) or {}).pop(pid, []))
+            continue
         out.append(f)
-    return out
+    # anchors whose paragraph no longer exists (wording changed, paragraph hidden) fall back to the end of the section
+    left = [x for lst in (c.anchored.pop(sid, None) or {}).values() for x in lst]
+    return _add_tail(out, left) if left else out
 
 
 def _story(c, ids, template):

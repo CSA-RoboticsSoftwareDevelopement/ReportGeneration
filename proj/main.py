@@ -37,7 +37,20 @@ _configured_secret = os.getenv("AUTH_SESSION_SECRET", "").strip()
 if not _configured_secret or _configured_secret == "replace-with-a-long-random-secret":
     if _production:
         raise RuntimeError("AUTH_SESSION_SECRET must be set in production.")
-    _configured_secret = secrets.token_urlsafe(48)
+    # Keep local sessions valid when the development server restarts. A new
+    # random key on every boot invalidates the signed browser cookie and leaves
+    # the frontend attempting background saves with stale auth state.
+    secret_path = os.path.join(HERE, "uploads", ".auth_session_secret")
+    os.makedirs(os.path.dirname(secret_path), exist_ok=True)
+    try:
+        with open(secret_path, "x", encoding="utf-8") as secret_file:
+            secret_file.write(secrets.token_urlsafe(48))
+    except FileExistsError:
+        pass
+    with open(secret_path, "r", encoding="utf-8") as secret_file:
+        _configured_secret = secret_file.read().strip()
+    if len(_configured_secret) < 32:
+        raise RuntimeError("The local session secret file is invalid; remove it to generate a new one.")
 elif len(_configured_secret) < 32:
     raise RuntimeError("AUTH_SESSION_SECRET must contain at least 32 characters.")
 
