@@ -43,7 +43,7 @@ const FONT_CSS =
   ".rg-page-insert{height:28pt;display:flex;align-items:center;justify-content:center;flex:none}" +
   ".rg-page-insert .rg-pgbtn{opacity:.65;transition:opacity .15s,transform .15s}" +
   ".rg-page-insert:hover .rg-pgbtn,.rg-page-insert:focus-within .rg-pgbtn{opacity:1;transform:scale(1.08)}" +
-   ".rg-pgbtn{display:grid;place-items:center;width:18pt;height:18pt;padding:0;border:0;border-radius:50%;background:#4F81BD;color:#fff;font:700 12pt/18pt Helvetica,Arial,sans-serif;text-align:center;cursor:pointer;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
+  ".rg-pgbtn{display:grid;place-items:center;width:18pt;height:18pt;padding:0;border:0;border-radius:50%;background:#4F81BD;color:#fff;font:700 12pt/18pt Helvetica,Arial,sans-serif;text-align:center;cursor:pointer;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-pgbtn:hover{filter:brightness(1.15)}" +
   ".rg-pgbtn-del{background:#B00020}" +
   ".rg-edit [data-pid][contenteditable]:focus{outline:1.5px solid #4F81BD;outline-offset:2px;background:#fffbe0}" +
@@ -65,6 +65,15 @@ const VIEWS = {
   spread: { label: "Two pages", zoom: (w) => (w - 12) / (2 * PAGE_W * PX) },
 };
 
+/* Added-table geometry: colW = column fractions (sum 1), rowH = row heights in points. */
+const tblSizes = (v) => {
+  const rows = Math.max(1, Number(v.rows) || 1), cols = Math.max(1, Number(v.cols) || 1);
+  const w = Number(v.w) || FW, h = Number(v.h) || rows * TABLE_ROW_PT;
+  const colW = Array.isArray(v.colW) && v.colW.length === cols ? v.colW.map(Number) : Array(cols).fill(1 / cols);
+  const rowH = Array.isArray(v.rowH) && v.rowH.length === rows ? v.rowH.map(Number) : Array(rows).fill(h / rows);
+  return { rows, cols, w, h, colW, rowH };
+};
+
 function HeadTools({ b }) {
   const ctx = useContext(ImgCtx);
   const m = /^(?:a|analysis-)(\d+)$/i.exec(b.sec || "");
@@ -74,9 +83,9 @@ function HeadTools({ b }) {
     <span className="rg-tools" style={{ right: 0, top: 0 }} onMouseDown={(e) => e.stopPropagation()}>
       {b.imgs && <button type="button" className="rg-ico rg-ico-add" title="Add an image to this section" aria-label="Add image to this section"
         onClick={(e) => ctx.table("add", "images", -1, ...at(e), b.sec)}>🖼</button>}
-           {m && <button type="button" className="rg-ico rg-ico-add" title="Add an analysis or subsection" aria-label="Add analysis or subsection"
+      {m && <button type="button" className="rg-ico rg-ico-add" title="Add an analysis or subsection" aria-label="Add analysis or subsection"
         onClick={(e) => ctx.subMenu(...at(e), b.sec)}>+</button>}
-              {m && ctx.addSub && <button type="button" className="rg-ico rg-ico-add" title="Add a subsection (e.g. 5.1.1) to this analysis" aria-label="Add subsection"
+      {m && ctx.addSub && <button type="button" className="rg-ico rg-ico-add" title="Add a subsection (e.g. 5.1.1) to this analysis" aria-label="Add subsection"
         onClick={() => ctx.addSub(b.sec)}>§</button>}
       {m && <button type="button" className="rg-ico rg-ico-del" title="Remove this analysis (and its compliance row)" aria-label={`Remove analysis ${m[1]}`}
         onClick={() => ctx.table("remove", "compliance", Number(m[1]) - 1)}>✕</button>}
@@ -168,7 +177,7 @@ function Tbl({ b }) {
               const last = c === row.length - 1;
               const horizontalPadding = c === 1 && b.sectionCellPadding != null ? b.sectionCellPadding : 6;
               return (
-                <td key={c} style={{ border: b.grid ? `${b.borderW ?? 0.6}pt solid ${b.border || NAVY}` : "none", padding: `${pt(b.pad)} ${pt(horizontalPadding)}`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
+                <td key={c} data-compl-row={live && b.kind === "compliance" && last && r > 0 ? r - 1 : undefined} style={{ border: b.grid ? `${b.borderW ?? 0.6}pt solid ${b.border || NAVY}` : "none", padding: `${pt(b.pad)} ${pt(horizontalPadding)}`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
                   <Para b={cell} />
                   {live && b.removable && r > 0 && last && (
                     <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${r}`}
@@ -199,7 +208,7 @@ function ImgBlock({ b, src, onImg }) {
   const [nat, setNat] = useState(null);
   const live = ctx?.drag?.id === b.id ? ctx.drag : null;
   const H = live?.h ?? b.h, dx = live?.dx ?? b.dx ?? 0;
- const dy = live?.dy ?? 0;
+  const dy = live?.dy ?? 0;
   const factor = { left: 0, right: 1 }[b.align] ?? 0.5;
   const s = nat ? Math.min(FW / nat.w, H / nat.h) : 0;
   const dw = nat ? nat.w * s : FW, dh = nat ? nat.h * s : H;
@@ -208,7 +217,7 @@ function ImgBlock({ b, src, onImg }) {
   const interactive = Boolean(ctx?.editable) && b.id !== "fatigue";
   const selected = interactive && ctx.selected === b.id;
 
-   const startDrag = (e, mode) => {
+  const startDrag = (e, mode) => {
     if (!interactive || e.button !== 0) return;
     document.activeElement?.blur?.(); // release a heading/field still being edited so held reflow is applied
     e.preventDefault(); e.stopPropagation();
@@ -233,7 +242,7 @@ function ImgBlock({ b, src, onImg }) {
       if (mode === "move") {
         ctx.commit(`img_offset_x__${b.id}`, (last.dx / MM).toFixed(1));
         if (Math.abs(last.dy) > 0.5) ctx.commit(`img_gap__${b.id}`, Math.min(200, Math.max(-150, (gap0 + last.dy) / MM)).toFixed(1));
-            } else ctx.commit(`img_height__${b.id}`, (last.h / MM).toFixed(0));
+      } else ctx.commit(`img_height__${b.id}`, (last.h / MM).toFixed(0));
     };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   };
@@ -287,7 +296,7 @@ const Block = memo(function Block({ b, urls, onImg }) {
   if (b.t === "p") return <Para b={b} />;
   if (b.t === "table") return <Tbl b={b} />;
   if (b.t === "sp") return b.h < 0 ? <div style={{ height: 0, marginBottom: pt(b.h) }} /> : <div style={{ height: pt(b.h) }} />;
-    if (b.t === "keep") return <div style={{ display: "flow-root" }}>{b.items.map((x, i) => <Block key={x.t === "img" ? `img-${x.id}` : i} b={x} urls={urls} onImg={onImg} />)}</div>;
+  if (b.t === "keep") return <div style={{ display: "flow-root" }}>{b.items.map((x, i) => <Block key={x.t === "img" ? `img-${x.id}` : i} b={x} urls={urls} onImg={onImg} />)}</div>;
   if (b.t === "img") return <ImgBlock b={b} src={b.id === "fatigue" ? `${ASSET}fatigue.png` : urls[b.id]} onImg={onImg} />;
   return null;
 });
@@ -379,11 +388,10 @@ function Chrome({ n, total, cover, data, qr }) {
   const abs = (style) => ({ position: "absolute", ...style });
   const helv = (size) => ({ fontFamily: FAMILY.h, fontSize: pt(size) });
   const carl = (size, lead) => ({ fontFamily: FAMILY.c, fontSize: pt(size), lineHeight: pt(lead), whiteSpace: "nowrap" });
-  const pageBadge = { left: pt(6), bottom: pt(98), width: pt(44), height: pt(46), borderRadius: pt(8), background: BLUE, border: "0.8pt solid #fff", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", ...helv(12) };
   return (
     <>
       <div style={abs({ left: 0, top: 0, bottom: 0, width: pt(BAR), background: NAVY })}>
-       <div style={abs({ left: pt(BAR / 2 - 4), top: "50%", transform: "translate(-50%,-50%) rotate(-90deg)", whiteSpace: "nowrap", color: "#fff", ...helv(10.4) })}>CSA Engineering</div>
+        <div style={abs({ left: pt(BAR / 2 - 4), top: "50%", transform: "translate(-50%,-50%) rotate(-90deg)", whiteSpace: "nowrap", color: "#fff", ...helv(10.4) })}>CSA Engineering</div>
         <div style={abs({ left: pt(8), bottom: pt(120), width: pt(40), height: pt(45), boxSizing: "border-box", border: "1.5pt solid #fff", borderTop: "none", borderBottom: "none", borderRadius: pt(10), background: "#4F81BD", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", ...helv(12) })}>{n}/{total}</div>
       </div>
       {cover ? (
@@ -420,7 +428,7 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "" ,onAddSubsection = null}) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "", onAddSubsection = null }) {
   const editable = Boolean(onFieldChange);
   const dataRef = useRef({});
   const pendingRef = useRef(null), scrolledRef = useRef("");
@@ -431,7 +439,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [blocks, setBlocks] = useState(null);
   const [error, setError] = useState("");
   const [rawPages, setRawPages] = useState([]);
-    const [fontsReady, setFontsReady] = useState(false);
+  const [fontsReady, setFontsReady] = useState(false);
   const [imgTick, setImgTick] = useState(0);
   const [box, setBox] = useState({ w: 800, h: 600 });
   const [view, setViewState] = useState("width");
@@ -453,6 +461,56 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [selectedTextId, setSelectedTextId] = useState("");
   const [textDrag, setTextDrag] = useState(null);
   const textDragRef = useRef(null);
+  const [selectedTableId, setSelectedTableId] = useState("");
+  const [tableDrag, setTableDrag] = useState(null); // { id, value } while dragging
+
+  /* move / resize table / resize one column border / resize one row border */
+  const startTableGesture = (e, id, value, mode, idx = 0) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    setSelectedTableId(id);
+    const pageEl = e.currentTarget.closest("[data-page]");
+    if (!pageEl) return;
+    const k = pageEl.getBoundingClientRect().width / PAGE_W;
+    const x0 = e.clientX, y0 = e.clientY;
+    const s = tblSizes(value);
+    const x = Number(value.x ?? FX), top = Number(value.top ?? 160);
+    let last = value;
+    const move = (ev) => {
+      const dx = (ev.clientX - x0) / k, dy = (ev.clientY - y0) / k;
+      const next = { ...value, colW: s.colW, rowH: s.rowH, w: s.w, h: s.h };
+      if (mode === "move") {
+        next.x = clamp(x + dx, 0, Math.max(0, PAGE_W - s.w));
+        next.top = clamp(top + dy, 0, Math.max(0, PAGE_H - s.h));
+      } else if (mode === "corner") {
+        const w = clamp(s.w + dx, 40, Math.max(40, PAGE_W - x));
+        const h = clamp(s.h + dy, s.rows * 8, Math.max(s.rows * 8, PAGE_H - top));
+        next.w = w; next.h = h;
+        next.rowH = s.rowH.map((r) => (r * h) / s.h);
+      } else if (mode === "col") {
+        const min = 0.04;
+        const d = clamp(dx / s.w, min - s.colW[idx], s.colW[idx + 1] - min);
+        next.colW = s.colW.map((c, i) => (i === idx ? c + d : i === idx + 1 ? c - d : c));
+      } else if (mode === "row") {
+        const r = Math.max(8, s.rowH[idx] + dy);
+        next.rowH = s.rowH.map((v, i) => (i === idx ? r : v));
+        next.h = Math.min(next.rowH.reduce((a, b) => a + b, 0), PAGE_H - top);
+      }
+      last = next;
+      setTableDrag({ id, value: next });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      setTableDrag(null);
+      if (last !== value) onFieldChange?.(`tbl__${id}`, JSON.stringify(last));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+
   const zoomBy = (factor) => {
     const z = Math.min(4, Math.max(0.25, Math.round(zoomRef.current * factor * 20) / 20));
     if (onZoomChange) onZoomChange(z);
@@ -483,9 +541,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   }, []);
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
   const pageSectionRef = useRef([]);
-    const data = payload?.data || {};
+  const data = payload?.data || {};
 
-    // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
+  // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
   const { pages, pageMeta } = useMemo(() => {
     let cur = "";
     const secOf = rawPages.map((p) => { p.forEach((i) => { const b = blocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
@@ -514,7 +572,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (m.blank) o.blank.splice(m.op, 1); else o.del.push({ sec: m.sec, rel: m.rel });
     onFieldChange?.("pgops", JSON.stringify(o));
   };
-  
 
   useEffect(() => {
     onPageCount?.(pages.length);
@@ -589,7 +646,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     return out;
   }, [pages, blocks]);
 
-
   const pageSection = useMemo(() => {
     let cur = "";
     return pages.map((page) => { page.forEach((i) => { const b = blocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
@@ -625,7 +681,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     return { x, y };
   };
   const beginPlacement = (event) => {
-    if (!toolMode || !embedded || event.button !== 0 || event.target.closest?.("[data-tool-overlay]") ) return;
+    if (!toolMode || !embedded || event.button !== 0 || event.target.closest?.("[data-tool-overlay]")) return;
     const pageEl = event.target.closest?.("[data-page]");
     if (!pageEl || !viewRef.current?.contains(pageEl)) return;
     event.preventDefault(); event.stopPropagation();
@@ -825,17 +881,25 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const menuLabel = (it) => String(it.label || "").trim().toLowerCase();
   const isFigureItem = (it) => !it.divider && /^add (image:|extra figure)/.test(menuLabel(it));
 
-// One "Add image" entry, no Materials/Compliance, no doubled dividers.
-const tidyMenu = (list) => {
-  const figures = list.filter(isFigureItem);
-  const rest = list.filter((it) => !isFigureItem(it) && (it.divider || !["materials", "compliance"].includes(menuLabel(it))));
-  const single = figures.find((it) => menuLabel(it).startsWith("add extra figure")) || figures[0];
-  const merged = single ? [{ ...single, label: "Add image" }, ...rest] : rest;
-  return merged.filter((it, i, arr) => !it.divider || (i > 0 && !arr[i - 1].divider && i < arr.length - 1));
-};
+  // One "Add image" entry, no Materials/Compliance, no doubled dividers.
+  const tidyMenu = (list) => {
+    const figures = list.filter(isFigureItem);
+    const rest = list.filter((it) => !isFigureItem(it) && (it.divider || !["materials", "compliance"].includes(menuLabel(it))));
+    const single = figures.find((it) => menuLabel(it).startsWith("add extra figure")) || figures[0];
+    const merged = single ? [{ ...single, label: "Add image" }, ...rest] : rest;
+    return merged.filter((it, i, arr) => !it.divider || (i > 0 && !arr[i - 1].divider && i < arr.length - 1));
+  };
   // Items are rebuilt from the click context on every render, so toggles (e.g. materials) show current state.
-    // Items are rebuilt from the click context on every render, so toggles (e.g. materials) show current state.
   const menuItemsFor = (ctx) => {
+    if (ctx.compl != null) {
+      // status submenus (Full / Partial / Client Scope / Remove) are the items whose children include "Full Compliant"
+      const rowsOf = (list) => (list || []).flatMap((it) =>
+        it.children?.some((c) => /full compliant/i.test(String(c.label || ""))) ? [it] : (it.children ? rowsOf(it.children) : []));
+      let rows = rowsOf(contextMenu?.({ only: "compliance", section: ctx.section }));
+      if (!rows.length) rows = rowsOf(contextMenu?.({ section: ctx.section }));
+      const opts = rows[ctx.compl]?.children;
+      if (opts?.length) return opts;
+    }
     if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "✓" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
     if (ctx.only) {
       const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section }) || []);
@@ -845,7 +909,7 @@ const tidyMenu = (list) => {
       try { const arr = JSON.parse(data[`subsections__${ctx.subSec}`] || "[]"); count = Array.isArray(arr) ? arr.length : 0; } catch { /* none */ }
       return [{ label: `Add subsection ${an ? `5.${an}.${count + 1}` : ""} to this analysis`.replace("  ", " "), onClick: () => onAddSubsection(ctx.subSec) }, { divider: true }, ...list];
     }
-        const items = [];
+    const items = [];
     if (editable && ctx.pid) {
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
       if (data[`para__${ctx.pid}`]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${ctx.pid}`, "") });
@@ -859,6 +923,11 @@ const tidyMenu = (list) => {
     const paraEl = e.target.closest?.("[data-pid]");
     const pageEl = e.target.closest?.("[data-page]");
     e.preventDefault();
+    const comp = e.target.closest?.("[data-compl-row]");
+    if (editable && comp) {
+      setMenu({ x: e.clientX, y: e.clientY, ctx: { compl: Number(comp.dataset.complRow), section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "" } });
+      return;
+    }
     setMenu({ x: e.clientX, y: e.clientY, ctx: {
       paraEl, pid: paraEl?.dataset.pid || "",
       field: e.target.closest?.("[data-f]")?.dataset.f || "",
@@ -906,6 +975,7 @@ const tidyMenu = (list) => {
     onMouseDown: (e) => {
       if (!e.target.closest?.("[data-img]")) setSelImg(null);
       if (e.button !== 0) return;
+      if (!e.target.closest?.("[data-table-overlay]")) setSelectedTableId("");
       const textOverlay = e.target.closest?.("[data-text-overlay]");
       if (textOverlay) setSelectedTextId(textOverlay.dataset.textOverlay);
       else if (!e.target.closest?.("[data-tool-overlay]")) setSelectedTextId("");
@@ -958,7 +1028,7 @@ const tidyMenu = (list) => {
     onInput: (e) => {
       const el = e.target.closest?.("[data-f]");
       if (!el) return;
-      const key = el.dataset.f, value = el.innerText.replace(/ /g, " ").replace(/\n$/, "");
+      const key = el.dataset.f, value = el.innerText.replace(/\u00a0/g, " ").replace(/\n$/, "");
       if (!value.trim()) el.replaceChildren(); // drop the stray <br> so :empty shows the hint again
       typedRef.current[key] = value;
       patch(viewRef.current, { [key]: value }, toc, editable, key);
@@ -982,9 +1052,9 @@ const tidyMenu = (list) => {
   const imgCtx = useMemo(() => editable ? {
     editable: true, selected: selImg, drag, setDrag, select: setSelImg, zoom: () => zoomRef.current,
     commit: (k, v) => onFieldChange(k, v),
-        gap: (id) => Number(dataRef.current[`img_gap__${id}`]) || 0,
-   addSub: (sec) => onAddSubsection?.(sec),
-       subMenu: (x, y, sec) => setMenu({ x, y, ctx: { only: "compliance", subSec: sec } }),
+    gap: (id) => Number(dataRef.current[`img_gap__${id}`]) || 0,
+    addSub: (sec) => onAddSubsection?.(sec),
+    subMenu: (x, y, sec) => setMenu({ x, y, ctx: { only: "compliance", subSec: sec } }),
     table: (act, kind, index, x, y, section) => (act === "add" ? setMenu({ x, y, ctx: { only: kind, section } }) : onTableRemove?.(kind, index)),
     sectionOf: (id) => {
       const el = viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`)?.closest("[data-page]");
@@ -996,7 +1066,7 @@ const tidyMenu = (list) => {
       if (act !== "edit") setSelImg(null);
       onImageAction?.(act, id, el ? pageSection[Number(el.dataset.page)] || "" : "");
     },
-    } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, onAddSubsection, pageSection]);
+  } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, onAddSubsection, pageSection]);
 
   const removed = payload?.removed_images || [];
   const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png`;
@@ -1012,6 +1082,59 @@ const tidyMenu = (list) => {
           <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), overflow: "hidden" }}>
             <ImgCtx.Provider value={null}>{page.map((i) => blocks[i] ? <div key={i}><Block b={blocks[i]} urls={urls} onImg={() => {}} /></div> : null)}</ImgCtx.Provider>
           </div>
+        </div>
+      </div>
+    );
+  };
+
+  /* An added table: selectable, movable, resizable, with draggable column and row borders. */
+  const renderAddedTable = (id, value) => {
+    const v = tableDrag?.id === id ? tableDrag.value : value;
+    const s = tblSizes(v);
+    const selected = selectedTableId === id && editable;
+    let accX = 0, accY = 0;
+    return (
+      <div key={`tbl-${id}`} data-tool-overlay data-table-overlay
+        onMouseDown={() => setSelectedTableId(id)}
+        style={{ position: "absolute", left: pt(v.x ?? FX), top: pt(v.top ?? 160), width: pt(s.w), zIndex: selected ? 6 : 5, background: v.style?.bodyFill || "#fff", pointerEvents: "auto" }}>
+        {v.title ? <div className="px-1 py-0.5 text-center text-xs font-semibold text-black">{v.title}</div> : null}
+        <div style={{ position: "relative", outline: selected ? "1.5pt solid #2f80ff" : undefined }}>
+          <table className="border-collapse text-black" style={{ tableLayout: "fixed", width: "100%", fontSize: pt(Number(v.style?.fontSize) || 10), fontFamily: FAMILY[v.style?.fontFamily] || FAMILY.c }}>
+            <colgroup>{s.colW.map((c, i) => <col key={i} style={{ width: `${c * 100}%` }} />)}</colgroup>
+            <tbody>{Array.from({ length: s.rows }, (_, r) => <tr key={r} style={{ height: pt(s.rowH[r]) }}>
+              {Array.from({ length: s.cols }, (_, c) => <td key={c} contentEditable={editable} suppressContentEditableWarning
+                onBlur={(e) => updateOverlayCell(id, v, r, c, e.currentTarget.textContent || "")}
+                style={{ border: `${Number(v.style?.borderW) || 0.5}pt solid ${v.style?.border || "#000"}`, background: r === 0 && v.headerRow ? v.style?.headerFill || "#fff" : v.style?.bodyFill || "#fff", padding: pt(3), textAlign: "center", verticalAlign: "middle", outline: "none", overflow: "hidden" }}>{v.cellText?.[r]?.[c] || ""}</td>)}
+            </tr>)}</tbody>
+          </table>
+
+          {selected ? (
+            <>
+              {/* move */}
+              <span title="Drag to move table" onPointerDown={(e) => startTableGesture(e, id, v, "move")}
+                className="absolute grid h-5 w-5 cursor-move touch-none place-items-center rounded-[3px] border border-[#2f80ff] bg-white text-[#2f80ff] shadow"
+                style={Number(v.x ?? FX) >= 30 ? { left: -26, top: 0 } : { left: 0, top: -24 }}>
+                <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></svg>
+              </span>
+              {/* column borders */}
+              {s.colW.slice(0, -1).map((c, i) => {
+                accX += c;
+                return <span key={`c${i}`} title="Drag to resize column" onPointerDown={(e) => startTableGesture(e, id, v, "col", i)}
+                  className="absolute top-0 z-10 h-full w-2 -translate-x-1/2 cursor-col-resize touch-none hover:bg-[#2f80ff]/40"
+                  style={{ left: `${accX * 100}%` }} />;
+              })}
+              {/* row borders */}
+              {s.rowH.map((r, i) => {
+                accY += r;
+                return <span key={`r${i}`} title="Drag to resize row" onPointerDown={(e) => startTableGesture(e, id, v, "row", i)}
+                  className="absolute left-0 z-10 h-2 w-full -translate-y-1/2 cursor-row-resize touch-none hover:bg-[#2f80ff]/40"
+                  style={{ top: pt(accY) }} />;
+              })}
+              {/* whole-table resize */}
+              <span title="Drag to resize table" onPointerDown={(e) => startTableGesture(e, id, v, "corner")}
+                className="absolute z-10 h-2.5 w-2.5 cursor-nwse-resize touch-none rounded-[2px] border-2 border-[#2f80ff] bg-white" style={{ right: -5, bottom: -5 }} />
+            </>
+          ) : null}
         </div>
       </div>
     );
@@ -1071,16 +1194,7 @@ const tidyMenu = (list) => {
                 onSelect={() => setSelectedTextId(id)}
                 onMoveStart={(event, original) => startTextMove(event, id, original)}
                 onDelete={() => { onTextRemove?.(id); setSelectedTextId(""); }} />
-            ) : (
-              <div key={`tbl-${id}`} data-tool-overlay style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), zIndex: 5, background: value.style?.bodyFill || "#fff", pointerEvents: "auto" }}>
-                {value.title ? <div className="px-1 py-0.5 text-center text-xs font-semibold text-black">{value.title}</div> : null}
-                <table className="w-full border-collapse text-black" style={{ tableLayout: "fixed", fontSize: pt(Number(value.style?.fontSize) || 10), fontFamily: FAMILY[value.style?.fontFamily] || FAMILY.c }}>
-                  <tbody>{Array.from({ length: Number(value.rows) || 1 }, (_, r) => <tr key={r} style={{ height: pt((Number(value.h) || (Number(value.rows) || 1) * TABLE_ROW_PT) / (Number(value.rows) || 1)) }}>
-                    {Array.from({ length: Number(value.cols) || 1 }, (_, c) => <td key={c} contentEditable={editable} suppressContentEditableWarning onBlur={(e) => updateOverlayCell(id, value, r, c, e.currentTarget.textContent || "")} style={{ border: `${Number(value.style?.borderW) || 0.5}pt solid ${value.style?.border || "#000"}`, background: r === 0 && value.headerRow ? value.style?.headerFill || "#fff" : value.style?.bodyFill || "#fff", padding: pt(3), textAlign: "center", verticalAlign: "middle", outline: "none" }}>{value.cellText?.[r]?.[c] || ""}</td>)}
-                  </tr>)}</tbody>
-                </table>
-              </div>
-            ))}
+            ) : renderAddedTable(id, value))}
             {placementDrag?.pageEl === viewRef.current?.querySelector(`[data-page="${k}"]`) ? (() => {
               const { start, end } = placementDrag;
               return <div className="pointer-events-none absolute z-10 border-2 border-dashed border-[#f84f63] bg-[#f84f63]/10" style={{ left: pt(Math.min(start.x, end.x)), top: pt(Math.min(start.y, end.y)), width: pt(Math.abs(end.x - start.x)), height: pt(Math.abs(end.y - start.y)) }} />;
