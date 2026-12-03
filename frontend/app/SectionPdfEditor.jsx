@@ -1395,7 +1395,7 @@ export default function SectionPdfEditor({
   const headingKey = `heading__${section?.id || ""}`;
   const sectionHeading = data[headingKey] || section?.title || "";
   const displayedSectionHeading = pageSection?.dynamicAnalysis
-    ? sectionHeading.replace(/\s+For trailers\b[\s\S]*$/i, "").trim()
+    ? sectionHeading.replace(/\s+For (?:the )?trailers?\b[\s\S]*$/i, "").trim()
     : sectionHeading;
   const liveContent = isLivePreview ? cloneElement(livePreview, {
     embedded: true,

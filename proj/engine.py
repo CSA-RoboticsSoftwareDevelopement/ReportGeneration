@@ -98,8 +98,7 @@ GENERAL = [
 def analysis_fields(n, loc="Drawbar"):
     return [F(f"a{n}_stress", "Max stress (neglecting local)", "number", unit="MPa"),
             F(f"a{n}_loc", "Location of max stress", default=loc),
-            F(f"a{n}_def", "Max deformation", "number", unit="mm"),
-            F(f"a{n}_note", "Extra note / local-stress justification (optional)", "textarea")]
+            F(f"a{n}_def", "Max deformation", "number", unit="mm")]
 
 def analysis_images(n):
     return [I(f"a{n}_load", "Load & constraints applied on the trailer", 100),
@@ -110,19 +109,17 @@ def analysis_images(n):
 SECTIONS = [
     dict(id="cert", title="Certificate of Conformity", fields=[], images=[]),
     dict(id="index", title="Report Index", fields=[], images=[]),
-    dict(id="background", title="Background & Scope of Work",
-         fields=[F("background_scope", "Project scope of work", "textarea"), F("background_objectives", "Analysis objectives", "textarea")],
+    dict(id="background", title="Background & Scope of Work", fields=[],
          images=[I("bg_front", "3D Isometric Model in Autodesk Inventor - Front", 85), I("bg_back", "3D Isometric Model in Autodesk Inventor - Back", 85)]),
     dict(id="summary", title="Summary of Compliance", fields=[], images=[]),
-    dict(id="requirements", title="Requirements", fields=[F("requirements_note", "Project-specific requirements and assumptions", "textarea")], images=[]),
+    dict(id="requirements", title="Requirements", fields=[], images=[]),
     dict(id="geometry", title="Analysis Pre-processing & Geometry",
          fields=[F("length_mm", "Overall length", "number", unit="mm"), F("width_mm", "Overall width", "number", unit="mm"),
-                 F("susp_mm", "Distance coupling to suspension", "number", unit="mm"),
-                 F("geo_note", "Geometry design note", "textarea")],
+                 F("susp_mm", "Distance coupling to suspension", "number", unit="mm")],
          images=[I("geo_iso", "3D Isometric Model", 90), I("geo_top", "Top View showing the length and width of the trailer", 85), I("geo_side", "Side View showing the distance of suspension from coupling", 85)]),
     dict(id="methodology", title="Methodology & Material", fields=[], images=[]),
     dict(id="meshing", title="Meshing",
-         fields=[F("nodes", "Mesh nodes", "number"), F("elements", "Mesh elements", "number"), F("preproc_note", "Analysis pre-processing note", "textarea")],
+         fields=[F("nodes", "Mesh nodes", "number"), F("elements", "Mesh elements", "number")],
          images=[I("mesh", "Meshed model", 135)]),
     dict(id="a1", title="Analysis 1 - Longitudinal Tension and Compression (14.2.1.1.1)", fields=analysis_fields(1), images=analysis_images(1)),
     dict(id="a2", title="Analysis 2 - Transverse Thrust (14.2.1.2.1)", fields=analysis_fields(2, "Hanger"), images=analysis_images(2)),
@@ -148,16 +145,14 @@ SECTIONS = [
                  F("sc_n", "Number of bolts carrying chain", "number"),
                  F("sc_leg", "Weld size t_w (minimum fillet weld size)", "number", unit="mm"), F("sc_wlen", "Weld length l_w", "number", unit="mm"),
                  F("sc_fuw", "Weld electrode tensile strength Fuw", "number", default="430", unit="MPa"),
-                F("sc_p", "Applied force P on the weld (blank = 0.5 x 9.81 x ATM)", "number", unit="N"),
-                 F("sc_note", "Safety chain analysis note", "textarea")],
+                F("sc_p", "Applied force P on the weld (blank = 0.5 x 9.81 x ATM)", "number", unit="N")],
          images=[I("sc_img", "Safety chain mount", 100)]),
     dict(id="a7", title="Analysis 7 - Coupling attachment points",
          fields=[F("cp_n", "Number of coupling bolts", "number"), F("cp_bolt", "Bolt size"), F("cp_grade", "Bolt grade"),
                  F("cp_t", "Coupling plate thickness", "number", unit="mm"), F("cp_d", "Hole clearance diameter", "number", unit="mm"),
-                 F("cp_df", "Bolt diameter (df)", "number", unit="mm"), F("cp_ae", "Edge distance (ae)", "number", unit="mm"),
-                 F("cp_note", "Coupling analysis note", "textarea")],
+                 F("cp_df", "Bolt diameter (df)", "number", unit="mm"), F("cp_ae", "Edge distance (ae)", "number", unit="mm")],
          images=[I("cp_img", "Coupling mount (bolt locations)", 70)]),
-    dict(id="conclusion", title="Conclusion", fields=[F("conclusion_note", "Project conclusion", "textarea")], images=[]),
+    dict(id="conclusion", title="Conclusion", fields=[], images=[]),
     dict(id="references", title="References", fields=[F("material_url", "Material datasheet URL")], images=[]),
 ]
 
@@ -541,6 +536,8 @@ class Ctx:
         over = self.raw("heading__" + str(self.active)) if self.active else ""
         if over:
             t = escape(over)
+        if re.fullmatch(r"(?:a|analysis-)\d+", str(self.active or ""), re.I):
+            t = re.sub(r"\s+For (?:the )?trailers?\b[\s\S]*$", "", str(t), flags=re.I).strip()
         style = self.s[st]
         pos = self.raw("heading_align__" + str(self.active)) if self.active else ""
         if pos and pos != "inherit":
@@ -650,7 +647,6 @@ def strength_block(c, n):
         out.append(c.P(RED("The maximum stress exceeds the design capacity - engineer review required.")))
     else:
         out.append(c.P(f"Therefore, the Trailer satisfies the design strength requirements and is considered structurally safe under the applied loading conditions for {c.v('material')}."))
-    out.append(c.P(f"<b>Project-specific analysis note: </b>{c.text(f'a{n}_note')}"))
     return out
 
 def deform_text(c, n):
@@ -746,9 +742,6 @@ def sec_background(c):
            c.P("•&nbsp;&nbsp;&nbsp;Verifying compliance with safety and performance criteria, ensuring durability and operational efficiency", "bul"),
            c.P("•&nbsp;&nbsp;&nbsp;Standards referred:", "bul")]
     out += [c.P(f"•&nbsp;{t}", "bul2") for t in lines]
-    out += [c.P("Project scope of work", "h2"), c.P(c.text("background_scope")),
-            c.P("Analysis objectives", "h2"), c.P(c.text("background_objectives")),
-            c.P("3D isometric images of an actual trailer from Autodesk Inventor software identify this product.")]
     imgs = c.slot("bg_front", "3D Isometric Model in Autodesk Inventor - Front", 85) + c.slot("bg_back", "3D Isometric Model in Autodesk Inventor - Back", 85)
     return out + ([PageBreak()] + imgs if imgs else []) + [PageBreak()]
 
@@ -800,7 +793,6 @@ def sec_req(c):
             out.append(Paragraph(escape(item["requirement"] or item["standard"]).replace("\n", "<br/>"), c.s["reqb"], bulletText="•"))
     else:
         out.append(c.P(c.ph("Add standards in the Summary of Compliance section.")))
-    out += [c.P("Project-specific requirements and assumptions", "h2"), c.P(c.text("requirements_note"))]
     return out + [PageBreak()]
 
 def sec_geometry(c):
@@ -809,7 +801,7 @@ def sec_geometry(c):
            c.P("The Trailer is analyzed using the finite element analysis technique. The software used for analysis is ANSYS Workbench which is used in the automotive industry for over a decade. 3D elements have been used in modelling as these are the most appropriate for static structural analysis."),
            PageMarker("geo", toc=True), c.P("4.1 Geometry", "h16"),
            c.P(f"{c.v('client')} has provided the required 3D geometric data that was required for the structural analysis of the trailer. Shown following are the dimensions of the major structural members of the trailer which was used for the analysis."),
-           c.P("Project-specific geometry note", "h2"), c.P(c.text("geo_note")), Spacer(1, 6)]
+           Spacer(1, 6)]
     out.append(c.tbl([[Paragraph(x, s["celb"]) for x in ["Overall length", "Overall width", "Coupling to suspension"]],
                       [Paragraph(f"{c.v(k)} mm", s["cellc"]) for k in ["length_mm", "width_mm", "susp_mm"]]], [FW / 3] * 3, pad=6))
     out.append(Spacer(1, 8))
@@ -861,8 +853,7 @@ def sec_methodology(c):
 
 def sec_meshing(c):
     return [PageMarker("mesh", toc=True), c.main("4.4 Meshing", "h16"),
-            c.P(f"The fine mesh was created with the number of nodes as {c.v('nodes')} and the number of elements as {c.v('elements')}. Shown below are some images of the finite element model that was used for the analysis."),
-            c.P("Project-specific analysis pre-processing note", "h2"), c.P(c.text("preproc_note"))] \
+            c.P(f"The fine mesh was created with the number of nodes as {c.v('nodes')} and the number of elements as {c.v('elements')}. Shown below are some images of the finite element model that was used for the analysis.")] \
         + c.slot("mesh", "Meshed model", 135) + [PageBreak()]
 
 
@@ -1028,8 +1019,8 @@ def sec_a6(c):
         if br < fy: verdict = f"The allowable stress for the material is {c.v('fy')} MPa. Thus, the safety chain mount is passing (safety factor {fy / br:.2f})."
         else: verdict = RED("The bearing stress exceeds the allowable stress - engineer review required."); c.warn.append("Analysis 6: bearing stress >= allowable")
     out += [c.P(f"The longitudinal tension of 9.81 x ‘ATM’ kg is {c.num(F_, '{:,.0f}', 'force')} N (vertical tension 0.5 x 9.81 x ‘ATM’ = {c.num(F_ / 2 if F_ else None, '{:,.0f}', 'force')} N). As {c.v('sc_n')} bolt(s) will be supporting the safety chain, the force per bolt is {c.num(per, '{:,.0f}', 'force')} N. The plate thickness is {c.v('sc_t')} mm."),
-            c.P(f"The compressive (bearing) stress induced per bolt = longitudinal force per bolt / (thickness x hole clearance) = {c.num(per, '{:,.0f}', 'force')} / ({c.v('sc_t')} x {c.v('sc_d')}) = {c.num(br, '{:.1f}', 'stress')} MPa"),
-            c.P(verdict or c.calc_ph("verdict")), c.P(f"<b>Project-specific safety chain analysis note: </b>{c.text('sc_note')}")]
+           c.P(f"The compressive (bearing) stress induced per bolt = longitudinal force per bolt / (thickness x hole clearance) = {c.num(per, '{:,.0f}', 'force')} / ({c.v('sc_t')} x {c.v('sc_d')}) = {c.num(br, '{:.1f}', 'stress')} MPa"),
+            c.P(verdict or c.calc_ph("verdict"))]
     return out + c.slot("sc_img", "Safety chain mount", 100) + [PageBreak()] + _weld_page(c) + [PageBreak()]
 
 def sec_a7(c):
@@ -1050,7 +1041,7 @@ def sec_a7(c):
     out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} - Coupling", "h16"),
            c.P(f"The pulling force at 1.5G (1.5 x 9.81 x ‘ATM’ kg) is {c.num(F_, '{:,.1f}', 'force')} N. As there are {c.v('cp_n')} bolts, this force per bolt is {c.num(F_, '{:,.1f}', 'force')} / {c.v('cp_n')} = {c.num(per, '{:,.1f}', 'force')} N. The thickness of the coupling plate is {c.v('cp_t')} mm and the bolt size is {c.v('cp_bolt')}."),
            c.P(f"The compressive stress induced per bolt = {c.num(per, '{:,.1f}', 'force')} N / (coupling plate thickness x hole clearance) = {c.num(per, '{:,.1f}', 'force')} / ({c.v('cp_t')} x {c.v('cp_d')}) = {c.num(br, '{:.2f}', 'stress')} MPa"),
-           c.P(v or c.calc_ph("verdict")), c.P(f"<b>Project-specific coupling analysis note: </b>{c.text('cp_note')}")]
+           c.P(v or c.calc_ph("verdict"))]
     out += c.slot("cp_img", "Coupling mount (bolt locations)", 70) + [c.P(f"Note: Bolt grade is assumed to be {c.v('cp_grade')}."), PageBreak()]
     ae = c.n("cp_ae")
     ok = lambda *xs: all(x is not None for x in xs)
@@ -1089,7 +1080,6 @@ def sec_concl(c):
             c.P("<b>This assessment assumes that the trailer is in a new condition with no material degradation, manufacturing defects, or damage.</b> Exposure to environmental and service-related effects, such as corrosion, wear, or mechanical damage, may significantly reduce the structural capacity of the trailer and its ability to safely support the rated ATM."),
             c.P(f"The assessment included static and dynamic load cases in accordance with {escape(_join(_std_codes(c)[:1]) if _std_codes(c) else 'ADR 62/02')} to evaluate the structural response of the trailer, including stress distribution, fatigue performance, and the effects of braking. The applied loading and boundary conditions were selected to represent the actual loading conditions of the trailer, including load transfer through the coupling connection and suspension mounting locations."),
             c.P(f"The results demonstrate that the assessed components satisfy the applicable strength and fatigue requirements of {escape(stds)} for a {a} kg ATM trailer."),
-            c.P("Project conclusion", "h2"), c.P(c.text("conclusion_note")),
             c.P("This assessment is limited to the standards and requirements specified in Chapter 2 – Summary of Compliance."),
             c.P("The periodic inspection and maintenance should be undertaken, and a structural safety reassessment should be conducted if material degradation or damage is identified to ensure continued compliance with the applicable design requirements."),
             PageBreak()]
@@ -1129,13 +1119,12 @@ def _build_compliance_analysis(c, section):
                 out.extend(_body_flowables(c, para.strip()))
     else:
         out.append(c.P("Add the compliance requirement in Summary of Compliance."))
-    stress, loc, de, note = c.n(f"a{n}_stress"), c.raw(f"a{n}_loc"), c.n(f"a{n}_def"), c.raw(f"a{n}_note")
-    if stress is not None or loc or de is not None or note:
+    stress, loc, de = c.n(f"a{n}_stress"), c.raw(f"a{n}_loc"), c.n(f"a{n}_def")
+    if stress is not None or loc or de is not None:
         out.append(c.P("Analysis results", "h2"))
         if stress is not None: out.append(c.P(f"Maximum stress (neglecting local): {c.num(stress, '{:g}', 'stress')} MPa"))
         if loc: out.append(c.P(f"Location of maximum stress: {escape(loc)}"))
         if de is not None: out.append(c.P(f"Maximum deformation: {c.num(de, '{:g}', 'deformation')} mm"))
-    out.append(c.P("Project-specific analysis note: " + c.text(f"a{n}_note")))
     for image in section.get("images", []):
         out += c.slot(image["id"], image["label"], image["h"])
     return out + [PageBreak()]
@@ -1644,6 +1633,7 @@ def _dynamic_analysis_heading(number, standard, requirement):
         candidate = re.sub(r"^\s*[-:–—]\s*", "", candidate).strip()
         # keep only the clause title: drop the formula text ("Longitudinal tension (N) = 9.81 x 'ATM' (kg)...")
         candidate = re.split(r"\s+(?:Longitudinal|Transverse|Vertical)\s+(?:tension|thrust)\b|\s*\(N\)\s*=|\s=\s", candidate, maxsplit=1, flags=re.I)[0].strip(" -–—;,")
+        candidate = re.sub(r"\s+For (?:the )?trailers?\b[\s\S]*$", "", candidate, flags=re.I).strip(" -")
         if candidate and not re.match(
             r"^(?:standard|selected standard|selected clause requirement)\s*:",
             candidate,

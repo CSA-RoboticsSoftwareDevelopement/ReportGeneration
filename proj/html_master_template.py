@@ -68,14 +68,8 @@ def _value_map(data: dict[str, Any]) -> dict[str, str]:
         "Overall length": "length_mm",
         "Overall width": "width_mm",
         "Distance coupling to suspension": "susp_mm",
-        "Geometry design note": "geo_note",
-        "Project scope of work": "background_scope",
-        "Analysis objectives": "background_objectives",
-        "Analysis pre-processing note": "preproc_note",
         "Mesh nodes": "nodes",
         "Mesh elements": "elements",
-        "Project-specific requirements and assumptions": "requirements_note",
-        "Project conclusion": "conclusion_note",
     }
     values.update({label: str(data.get(key, "") or "").strip() for label, key in aliases.items()})
 
