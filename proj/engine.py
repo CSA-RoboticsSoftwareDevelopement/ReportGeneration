@@ -395,11 +395,11 @@ class NumCanvas(rl_canvas.Canvas):
         c.setFont("Helvetica", 10.4); c.drawCentredString(0, 0, "CSA Engineering"); c.restoreState()
         # Shared page badge: inset, rounded, and deliberately independent from
         # the sidebar width so its geometry stays identical on every page.
-        badge_x, badge_y, badge_w, badge_h, badge_r = 5, 98, 44, 48, 8
-        c.setFillColor(BLUE); c.setStrokeColor(colors.white); c.setLineWidth(.75)
+        badge_x, badge_y, badge_w, badge_h, badge_r = 6, 98, 44, 46, 8
+        c.setFillColor(BLUE); c.setStrokeColor(colors.white); c.setLineWidth(.8)
         c.roundRect(badge_x, badge_y, badge_w, badge_h, badge_r, stroke=1, fill=1)
-        c.setFillColor(colors.white); c.setFont("Helvetica", 11.5)
-        c.drawCentredString(badge_x + badge_w / 2, badge_y + (badge_h - 11.5) / 2 + .5, f"{i + 1}/{n}")
+        c.setFillColor(colors.white); c.setFont("Helvetica", 12)
+        c.drawCentredString(badge_x + badge_w / 2, badge_y + (badge_h - 12) / 2 + .5, f"{i + 1}/{n}")
         if i == 0 and self.meta.get("cover"):
             self._draw_cover()
         else:

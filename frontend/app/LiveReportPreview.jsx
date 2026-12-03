@@ -379,12 +379,12 @@ function Chrome({ n, total, cover, data, qr }) {
   const abs = (style) => ({ position: "absolute", ...style });
   const helv = (size) => ({ fontFamily: FAMILY.h, fontSize: pt(size) });
   const carl = (size, lead) => ({ fontFamily: FAMILY.c, fontSize: pt(size), lineHeight: pt(lead), whiteSpace: "nowrap" });
-  const pageBadge = { left: pt(5), bottom: pt(98), width: pt(44), height: pt(48), borderRadius: pt(8), background: BLUE, border: "0.75pt solid #fff", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", ...helv(11.5) };
+  const pageBadge = { left: pt(6), bottom: pt(98), width: pt(44), height: pt(46), borderRadius: pt(8), background: BLUE, border: "0.8pt solid #fff", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", ...helv(12) };
   return (
     <>
       <div style={abs({ left: 0, top: 0, bottom: 0, width: pt(BAR), background: NAVY })}>
-        <div style={abs({ left: pt(BAR / 2 - 4), top: "50%", transform: "translate(-50%,-50%) rotate(-90deg)", whiteSpace: "nowrap", color: "#fff", ...helv(10.4) })}>CSA Engineering</div>
-        <div style={abs(pageBadge)}>{n}/{total}</div>
+       <div style={abs({ left: pt(BAR / 2 - 4), top: "50%", transform: "translate(-50%,-50%) rotate(-90deg)", whiteSpace: "nowrap", color: "#fff", ...helv(10.4) })}>CSA Engineering</div>
+        <div style={abs({ left: pt(8), bottom: pt(120), width: pt(40), height: pt(45), boxSizing: "border-box", border: "1.5pt solid #fff", borderTop: "none", borderBottom: "none", borderRadius: pt(10), background: "#4F81BD", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", ...helv(12) })}>{n}/{total}</div>
       </div>
       {cover ? (
         <>
