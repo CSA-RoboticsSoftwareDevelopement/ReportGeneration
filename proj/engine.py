@@ -776,9 +776,9 @@ def sec_summary(c):
     widths = [26, 109, 255, 78]
     out = [PageMarker("summary", toc=True), c.main(HN("2.", "Summary of Compliance")),
            c.P("The following table evaluates the trailer specifications against the governing requirements of AS 4100-2020: Steel Structures, ADR 62/02 is categorized as follows:"),
-           c.P("Full Compliant (Green): Requirement clearly stated in document.", "legend"),
-           c.P("Partial Compliant (Yellow): Requirement not stated but likely met.", "legend"),
-           c.P("Client Scope (Blue): Outside current assessment scope.", "legend")]
+           c.P('Full Compliant (<font backColor="#33cc33">Green</font>): Requirement clearly stated in document.', "legend"),
+           c.P('Partial Compliant (<font backColor="#ffeb3b">Yellow</font>): Requirement not stated but likely met.', "legend"),
+           c.P('Client Scope (<font backColor="#6fa8dc">Blue</font>): Outside current assessment scope.', "legend")]
     rows = [[Paragraph(x, s["celb"]) for x in ["No.", "Standard", "Compliance requirement", "Conformity"]]]
     standards = c.standards()
     fills = []
@@ -1486,6 +1486,7 @@ class _TocTokens(dict):
 def _html_markup(text):
     """ReportLab paragraph markup -> HTML; field tags -> spans the browser patches on each keystroke."""
     t = re.sub(r'<font\s+color="([^"]+)">', r'<span style="color:\1">', str(text)).replace("</font>", "</span>")
+    t = re.sub(r'<font\s+backColor="([^"]+)">', r'<span style="background-color:\1;color:#000;padding:0 2pt;border-radius:2pt">', t)
     t = t.replace("<super>", "<sup>").replace("</super>", "</sup>")
     t = re.sub(r'<font\s+name="Times-Italic">', "<span style=\"font-family:'Cambria Math',Cambria,'Times New Roman',serif;font-style:italic\">", t)
     t = re.sub("([^]*)([^]*)",
