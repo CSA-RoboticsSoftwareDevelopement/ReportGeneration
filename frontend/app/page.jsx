@@ -200,8 +200,6 @@ As shown above, the following is the deformation of the structure under the Anal
 
 For [ ATM ]kg ATM was used for this load case in the chassis. The structural members of the trailer are analyzed with 1G vertical load & 1G Horizontal load applied simultaneously to check the structural integrity of the trailer as per AS 4100-1998.
 
-As shown below following is the distributed loading applied to the trailer and the restraints. This loading is the worst-case scenario in practical application. 1G vertical load = [ load ] N; total forward & downward force (resultant of 1G vertical and 1G horizontal) = [ load ] N; braking force (0.8 x 9.81 x ATM) = [ load ] N.
-
 As per the result shown in the stress distribution plot, neglecting local stresses, the max stress of [ stress ] MPa was found on the Chassis, which is compared with the yield strength of material [ Material ] which is [ Yield strength ] MPa.
 
 As shown above, the following is the deformation of the structure under the Analysis 5 loading condition. The maximum deformation is [ deformation ] mm.`,
@@ -228,6 +226,16 @@ The compressive stress induced per bolt = [ force ] / (Plate thickness x Hole cl
 
 
 function buildDynamicAnalysisHeading(row, number) {
+  const suppliedTitles = {
+    1: "5.1 ANALYSIS 1(ADR62/02-14.2.1.1.1)-Longitudinal Tension and Compression",
+    2: "5.2 ANALYSIS 2(ADR62/02-14.2.1.2.1)-Transverse thrust",
+    3: "5.3 ANALYSIS 3 (ADR 62/02- 14.2.1.3.1) - Vertical Tension and Compression",
+    4: "5.4 ANALYSIS 4 (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test",
+    5: "5.5 ANALYSIS 5 (AS 4100-2020) - Structural strength of the trailer",
+    6: "5.6 ANALYSIS 6 (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points ",
+    7: "5.7 ANALYSIS 7 - Coupling",
+  };
+  if (suppliedTitles[number]) return suppliedTitles[number];
   const standard = String(row?.standard || "").trim().replace(/^standard\s*:\s*/i, "");
   const requirement = String(row?.requirement || "").trim().replace(/\r\n/g, "\n");
   const lines = requirement.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -3820,7 +3828,10 @@ export default function ReportGenix() {
   const addImageToSection = (sectionId) => pickImageFile((file) => {
     const sec = reportSections.find((item) => item.id === sectionId);
     if (!sec) return;
-    const free = (sec.images || []).find((img) => !files[img.id]);
+    // Added from a page of the live preview: the figure belongs on that page, so it becomes an extra figure anchored
+    // there. A designed slot is filled only when the add didn't start from a page (its position may be on another page).
+    const fromPage = Boolean(livePreviewApi.current?.hasAddTarget?.());
+    const free = fromPage ? undefined : (sec.images || []).find((img) => !files[img.id]);
     let id, title = "";
     if (free) {
       id = free.id;

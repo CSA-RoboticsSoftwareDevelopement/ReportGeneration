@@ -1,5 +1,5 @@
 """CSA trailer certification report engine - reproduces the v2 template layout (US Letter)."""
-import io, os, re, json, functools, hashlib
+import io, os, re, json, functools, hashlib, collections
 from xml.sax.saxutils import escape
 import qrcode
 from reportlab.lib.pagesizes import letter
@@ -121,10 +121,10 @@ SECTIONS = [
     dict(id="meshing", title="Meshing",
          fields=[F("nodes", "Mesh nodes", "number"), F("elements", "Mesh elements", "number")],
          images=[I("mesh", "Meshed model", 135)]),
-    dict(id="a1", title="Analysis 1 - Longitudinal Tension and Compression (14.2.1.1.1)", fields=analysis_fields(1), images=analysis_images(1)),
-    dict(id="a2", title="Analysis 2 - Transverse Thrust (14.2.1.2.1)", fields=analysis_fields(2, "Hanger"), images=analysis_images(2)),
-    dict(id="a3", title="Analysis 3 - Vertical Tension and Compression (14.2.1.3.1)", fields=analysis_fields(3, "Chassis"), images=analysis_images(3)),
-    dict(id="a4", title="Analysis 4 - Drawbar Dynamic Test (14.2.2.1)",
+    dict(id="a1", title="5.1 ANALYSIS 1(ADR62/02-14.2.1.1.1)-Longitudinal Tension and Compression", fields=analysis_fields(1), images=analysis_images(1)),
+    dict(id="a2", title="5.2 ANALYSIS 2(ADR62/02-14.2.1.2.1)-Transverse thrust", fields=analysis_fields(2, "Hanger"), images=analysis_images(2)),
+    dict(id="a3", title="5.3 ANALYSIS 3 (ADR 62/02- 14.2.1.3.1) - Vertical Tension and Compression", fields=analysis_fields(3, "Chassis"), images=analysis_images(3)),
+    dict(id="a4", title="5.4 ANALYSIS 4 (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test",
          fields=[F("tow_mass", "Towing vehicle mass T", "number", unit="t")] + analysis_fields(4) + [
              F("a4_nmodes", "Number of modes", "number"), F("a4_mass", "mass participation", "number", unit="%"),
              F("a4_f1", "f1", "number", unit="Hz"), F("a4_f2", "f2", "number", unit="Hz"),
@@ -136,18 +136,18 @@ SECTIONS = [
                  I("a4_disp", "Displacement Plot for Analysis 4", 99),
                  I("a4_stress_img", "Stress Distribution Plot for Analysis 4", 56), I("a4_probe", "Stress Distribution Plot with the probe", 56),
                  I("a4_harm", "Normal Stress Distribution Plot at Y-axis from Harmonic Response Analysis", 72)]),
-    dict(id="a5", title="Analysis 5 - Structural strength (AS 4100)", fields=analysis_fields(5, "Chassis"),
+    dict(id="a5", title="5.5 ANALYSIS 5 (AS 4100-2020) - Structural strength of the trailer", fields=analysis_fields(5, "Chassis"),
          images=[I("a5_load", "Force acting on Chassis top surface & Spring Hangers", 99), I("a5_remote", "Remote Displacement at Coupling Mount holes and Spring Hanger Bracket", 88),
                  I("a5_react", "Reaction forces at Coupling and Spring Bracket respectively", 78), I("a5_hangers", "Reaction forces at all Hangers", 64),
                  I("a5_disp", "Displacement Plot for Analysis 5", 85), I("a5_stress_img", "Stress Distribution Plot for Analysis 5", 56), I("a5_probe", "Stress Distribution Plot with the probe", 56)]),
-    dict(id="a6", title="Analysis 6 - Drawbar Safety Chain Attachment Points (14.4)",
+    dict(id="a6", title="5.6 ANALYSIS 6 (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points ",
          fields=[F("sc_t", "Plate / RHS thickness", "number", unit="mm"), F("sc_d", "Hole clearance diameter", "number", unit="mm"),
                  F("sc_n", "Number of bolts carrying chain", "number"),
                  F("sc_leg", "Weld size t_w (minimum fillet weld size)", "number", unit="mm"), F("sc_wlen", "Weld length l_w", "number", unit="mm"),
                  F("sc_fuw", "Weld electrode tensile strength Fuw", "number", default="430", unit="MPa"),
                 F("sc_p", "Applied force P on the weld (blank = 0.5 x 9.81 x ATM)", "number", unit="N")],
          images=[I("sc_img", "Safety chain mount", 100)]),
-    dict(id="a7", title="Analysis 7 - Coupling attachment points",
+    dict(id="a7", title="5.7 ANALYSIS 7 - Coupling",
          fields=[F("cp_n", "Number of coupling bolts", "number"), F("cp_bolt", "Bolt size"), F("cp_grade", "Bolt grade"),
                  F("cp_t", "Coupling plate thickness", "number", unit="mm"), F("cp_d", "Hole clearance diameter", "number", unit="mm"),
                  F("cp_df", "Bolt diameter (df)", "number", unit="mm"), F("cp_ae", "Edge distance (ae)", "number", unit="mm")],
@@ -599,9 +599,13 @@ class Ctx:
             except (TypeError, ValueError):
                 height = 75
             slots = self.slot(str(item["id"]), str(item.get("label") or "Additional figure"), height)
+            if slots and self.raw("img_pagetop__" + str(item["id"])):
+                slots = [PageBreak()] + slots   # figure added to a page whose first content is the anchor paragraph: start that page
+            before = str(self.raw("img_before__" + str(item["id"])) or "")
             after = str(self.raw("img_after__" + str(item["id"])) or "")
-            if slots and after.startswith(str(section_id) + "__"):
-                self.anchored.setdefault(section_id, {}).setdefault(after, []).extend(slots)
+            anchor = str(section_id) + "__before__" + before.split(str(section_id) + "__", 1)[-1] if before.startswith(str(section_id) + "__") else after
+            if slots and anchor.startswith(str(section_id) + "__"):
+                self.anchored.setdefault(section_id, {}).setdefault(anchor, []).extend(slots)
             else:
                 out += slots
         return out
@@ -812,9 +816,6 @@ def sec_geometry(c):
            PageMarker("geo", toc=True), c.P("4.1 Geometry", "h16"),
            c.P(f"{c.v('client')} has provided the required 3D geometric data that was required for the structural analysis of the trailer. Shown following are the dimensions of the major structural members of the trailer which was used for the analysis."),
            Spacer(1, 6)]
-    out.append(c.tbl([[Paragraph(x, s["celb"]) for x in ["Overall length", "Overall width", "Coupling to suspension"]],
-                      [Paragraph(f"{c.v(k)} mm", s["cellc"]) for k in ["length_mm", "width_mm", "susp_mm"]]], [FW / 3] * 3, pad=6))
-    out.append(Spacer(1, 8))
     return out + c.slot("geo_iso", "3D Isometric Model", 90) + c.slot("geo_top", "Top View showing the length and width of the trailer", 85) \
         + c.slot("geo_side", "Side View showing the distance of suspension from coupling", 85) + [PageBreak()]
 
@@ -877,7 +878,7 @@ def sec_static(n):
         clause, title, fac, verb, conj, direction, extra = STATIC[n]
         atm = kg(c)
         force = c.num(fac * G * atm if atm else None, "{:,.0f}", f"{fac} x 9.81 x ATM")
-        out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (ADR 62/02- {clause}) - {title}", "h16"),
+        out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or ["", "5.1 ANALYSIS 1(ADR62/02-14.2.1.1.1)-Longitudinal Tension and Compression", "5.2 ANALYSIS 2(ADR62/02-14.2.1.2.1)-Transverse thrust", "5.3 ANALYSIS 3 (ADR 62/02- 14.2.1.3.1) - Vertical Tension and Compression"][d], "h16"),
                c.P(f"Trailer boundary conditions and the force applied as shown in the below image. The trailer coupling was subjected to {verb} {force} N {conj} of ADR 62/02 i.e., {fac} x 9.81 x {c.v('atm')} kg, applied on the coupling holes in the {direction} direction{extra}. All hanger holes faces are fixed in all DOF.")]
         out += c.slot(f"a{n}_load", "Load & constraints applied on the trailer", 100) + [PageBreak()]
         out += c.slot(f"a{n}_disp", f"Displacement Plot for Analysis {d}", 99) + [deform_text(c, n), PageBreak()]
@@ -885,24 +886,47 @@ def sec_static(n):
         return out + strength_block(c, n) + [PageBreak()]
     return f
 
+MATH_FONT = "Times-Italic"
+def _it(t):
+    """Worksheet-style italic variable (serif italic, like Mathcad/Cambria Math)."""
+    return f'<font name="{MATH_FONT}">{t}</font>'
+
 def _math_row(c, cells, align="CENTER", size=11):
-    """One line of worksheet maths: text cells and stacked fractions ((numerator, denominator) tuples) side by side."""
+    """One line of worksheet maths: text cells and stacked fractions ((numerator, denominator) tuples) side by side.
+    PDF: a one-row table whose fractions are small two-row tables with a full-width bar. Live preview: one nowrap inline line."""
     strip = lambda t: re.sub(r"<[^>]+>|[\ue000-\uf8ff]", "", re.sub("\ue000[^\ue003]*\ue003[^\ue001]*\ue001([^\ue002]*)\ue002", r"\1", str(t))).replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
     base = ParagraphStyle("mr", fontName=FONT, fontSize=size, leading=size + 3, alignment=TA_LEFT)
-    fr = ParagraphStyle("mrf", fontName=FONT, fontSize=size - 2.5, leading=size - 1, alignment=TA_CENTER)
+    fr = ParagraphStyle("mrf", fontName=FONT, fontSize=size - 1, leading=size + 1, alignment=TA_CENTER)
     row, widths = [], []
     for cell in cells:
         if isinstance(cell, tuple):
             n, dn = cell
-            row.append(Paragraph(f"<u>&nbsp;{n}&nbsp;</u><br/>{dn}", fr))
-            widths.append(max(pdfmetrics.stringWidth(strip(n), FONT_I, size - 2.5), pdfmetrics.stringWidth(strip(dn), FONT_I, size - 2.5)) + 8)
+            w = max(pdfmetrics.stringWidth(strip(n), FONT_B, size - 1), pdfmetrics.stringWidth(strip(dn), FONT_B, size - 1)) + 6
+            ft = Table([[Paragraph(n, fr)], [Paragraph(dn, fr)]], colWidths=[w], rowHeights=[size + 1, size + 1])
+            ft.setStyle(TableStyle([("LINEBELOW", (0, 0), (0, 0), .7, colors.black), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                                    ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                    ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+            row.append(ft); widths.append(w + 4)
         else:
             row.append(Paragraph(cell, base))
             widths.append(pdfmetrics.stringWidth(strip(cell), FONT_B, size) + 6)
     t = Table([row], colWidths=widths, hAlign=align)
     t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 1),
                            ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+    t.rg_math = (list(cells), align, size)
     return t
+
+def _math_html(cells, align, size):
+    parts = []
+    for cell in cells:
+        if isinstance(cell, tuple):
+            n, dn = cell
+            parts.append(f'<span style="display:inline-block;vertical-align:middle;text-align:center;margin:0 3px;font-size:{size - 1}pt;line-height:1.25">'
+                         f'<span style="display:block;border-bottom:1px solid #000;padding:0 3px">{n}</span><span style="display:block;padding:0 3px">{dn}</span></span>')
+        else:
+            parts.append(cell)
+    st = ParagraphStyle("mrh", fontName=FONT, fontSize=size, leading=size + 3, alignment=TA_CENTER if str(align).upper() == "CENTER" else TA_LEFT, spaceBefore=3, spaceAfter=3)
+    return dict(t="p", html='<span style="white-space:nowrap">' + "&nbsp;".join(_html_markup(x) for x in parts) + "</span>", st=_html_style(st), pid=None)
 
 def sec_a4(c):
     d = active_analysis_number(c, 4)
@@ -915,11 +939,11 @@ def sec_a4(c):
     Cs, Tv = c.num(C, "{:g}", "C"), c.v("tow_mass")
     modes, f1, f2 = c.v("a4_nmodes"), c.v("a4_f1"), c.v("a4_f2")
     left = ParagraphStyle("a4left", parent=c.s["p1"], spaceAfter=0)
-    DC = "<i>D</i><sub><i>C</i></sub>"
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test", "h16"),
+    DC = _it("D") + "<sub>" + _it("C") + "</sub>"
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.4 ANALYSIS 4 (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test", "h16"),
            c.P(f"Trailer boundary conditions and applied force are illustrated in the image below. In the trailers with up to 3.5 tons, the horizontal force of <b>{Fc} N</b> is applied, calculated as <b>0.6 × ‘D<sub>c</sub>’</b> in accordance with <b>clause 14.2.2.1. of ADR 62/02</b>.", "p1"),
            c.P("D-value for this trailer is calculated as shown:", "p1"),
-           _math_row(c, [f"{DC} = <i>g</i>.", ("<i>T</i>·<i>C</i>", "<i>T</i>+<i>C</i>"), "(from AS2213.4:2008- 5.1)"], "CENTER"),
+           _math_row(c, [f"{DC} = {_it('g')}.", (f"{_it('T')}·{_it('C')}", f"{_it('T')}+{_it('C')}"), "(from AS2213.4:2008- 5.1)"], "CENTER"),
            Paragraph(f"Here, T = maximum design total mass in tons of the towing vehicle.<br/>Assuming towing vehicle mass (T) = {Tv}Ton<br/>C = mass in tons transmitted to the ground by the axle of the centre-axle trailer loaded to its maximum design total mass = {Cs} T", left),
            _math_row(c, [f"Therefore, {DC} = 9.81 *", (f"{Tv}*{Cs}", f"{Tv}+{Cs}"), f"= {Dn} N"], "LEFT"),
            Spacer(1, 12),
@@ -948,9 +972,8 @@ def sec_a4(c):
 def sec_a5(c):
     d = active_analysis_number(c, 5)
     a = kg(c); v1 = G * a if a else None
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (AS 4100-2020) - Structural strength of the trailer", "h16"),
-           c.P(f"For {c.v('atm')} kg ATM was used for this load case in the chassis. The structural members of the trailer are analyzed with 1G vertical load & 1G Horizontal load applied simultaneously to check the structural integrity of the trailer as per AS 4100-2020."),
-           c.P(f"As shown below following is the distributed loading applied to the trailer and the restraints. This loading is the worst-case scenario in practical application. 1G vertical load = {c.num(v1, '{:,.0f}', 'load')} N; total forward & downward force (resultant of 1G vertical and 1G horizontal) = {c.num(v1 * 2 ** .5 if v1 else None, '{:,.0f}', 'load')} N; braking force (0.8 x 9.81 x ATM) = {c.num(0.8 * v1 if v1 else None, '{:,.0f}', 'load')} N.")]
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.5 ANALYSIS 5 (AS 4100-2020) - Structural strength of the trailer", "h16"),
+           c.P(f"For {c.v('atm')} kg ATM was used for this load case in the chassis. The structural members of the trailer are analyzed with 1G vertical load & 1G Horizontal load applied simultaneously to check the structural integrity of the trailer as per AS 4100-2020.")]
     out += c.slot("a5_load", "Force acting on Chassis top surface & Spring Hangers", 99) + [PageBreak()]
     out += c.slot("a5_remote", "Remote Displacement at Coupling Mount holes and Spring Hanger Bracket", 88) + c.slot("a5_react", "Reaction forces at Coupling and Spring Bracket respectively", 78) + [PageBreak()]
     out += c.slot("a5_hangers", "Reaction forces at all Hangers", 64) + c.slot("a5_disp", f"Displacement Plot for Analysis {d}", 85) + [deform_text(c, 5), PageBreak()]
@@ -1046,7 +1069,7 @@ def sec_a6(c):
     F_ = G * a if a else None
     per = F_ / nb if F_ and nb else None
     br = per / (t * dd) if per and t and dd else None
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points", "h16"),
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.6 ANALYSIS 6 (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points ", "h16"),
            c.P("The chain will be fitted on either side of the center line of the drawbar, which satisfies ADR62/02 - 14.4.1.")]
     verdict = ""
     if br is not None and fy:
@@ -1072,7 +1095,7 @@ def sec_a7(c):
     if br is not None and fu:
         if br < fu: v = f"The ultimate tensile stress for the material {c.v('material')} is {c.v('fu')} MPa. Thus, the safety factor obtained is {fu / br:.2f}."
         else: v = RED("The bearing stress exceeds the material ultimate tensile strength - engineer review required."); c.warn.append("Analysis 7: bearing stress >= ultimate tensile strength")
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or f"5.{d} ANALYSIS {d} - Coupling", "h16"),
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.7 ANALYSIS 7 - Coupling", "h16"),
            c.P(f"The pulling force at 1.5G (1.5 x 9.81 x ‘ATM’ kg) is {c.num(F_, '{:,.1f}', 'force')} N. As there are {c.v('cp_n')} bolts, this force per bolt is {c.num(F_, '{:,.1f}', 'force')} / {c.v('cp_n')} = {c.num(per, '{:,.1f}', 'force')} N. The thickness of the coupling plate is {c.v('cp_t')} mm and the bolt size is {c.v('cp_bolt')}."),
            c.P(f"The compressive stress induced per bolt = {c.num(per, '{:,.1f}', 'force')} N / (coupling plate thickness x hole clearance) = {c.num(per, '{:,.1f}', 'force')} / ({c.v('cp_t')} x {c.v('cp_d')}) = {c.num(br, '{:.2f}', 'stress')} MPa"),
            c.P(v or c.calc_ph("verdict"))]
@@ -1198,7 +1221,7 @@ def _page_ops(raw, data=None):
     def clean(items):
         out = []
         for index, x in enumerate(items if isinstance(items, list) else []):
-            if isinstance(x, dict):
+            if isinstance(x, dict) and not x.get("at"):   # anchored blank pages are real flowable pages (see _para_overrides)
                 try:
                     item = {"sec": str(x.get("sec") or ""), "rel": int(x.get("rel") or 0)}
                     item["id"] = str(x.get("id") or f"legacy-{index}")
@@ -1246,19 +1269,64 @@ def _para_style(c, pid, f):
     return _keep_marks(f, Paragraph(text, f.style.clone(f"{f.style.name}_s_{pid}", **kw), bulletText=f.bulletText))
 
 
+def _anchored_blanks(c):
+    """Blank pages added in the editor: {id, title, at:{k: before|after, t: p|i, v: paragraph id | image id}}."""
+    if getattr(c, "_blank_pending", None) is None:
+        try:
+            o = json.loads(c.d.get("pgops")) if isinstance(c.d.get("pgops"), str) else (c.d.get("pgops") or {})
+        except (TypeError, ValueError):
+            o = {}
+        pend = {}
+        for x in (o.get("blank") if isinstance(o, dict) and isinstance(o.get("blank"), list) else []):
+            at = x.get("at") if isinstance(x, dict) else None
+            if isinstance(at, dict) and at.get("k") in ("before", "after") and at.get("t") in ("p", "i") and at.get("v") and x.get("id"):
+                pend.setdefault((at["k"], at["t"], str(at["v"])), []).append(x)
+        c._blank_pending = pend
+    return c._blank_pending
+
+def _blank_page(c, sid, op):
+    """A blank page: a report-style heading (editable, same style as the section titles) that figures can be added under."""
+    p = Paragraph(escape(str(op.get("title") or "Add a title here")), c.s["h16"])
+    p.rg_main = True; p.rg_sec = str(sid)
+    p.rg_imgs = any(x["id"] == sid and x["images"] for x in SECTIONS) or bool(re.fullmatch(r"(?:a|analysis-)\d+", str(sid), re.I))
+    p.rg_fixed_pid = f"{sid}__blank_{op['id']}"
+    return [PageBreak(), p, PageBreak()]
+
+def _slot_ids(f):
+    if isinstance(f, Slot): return [f.sid] if f.sid else []
+    if isinstance(f, KeepTogether): return [i for x in f._content for i in _slot_ids(x)]
+    return []
+
 def _para_overrides(c, sid, flowables):
     """Give a section's top-level paragraphs stable ids; data["para__<id>"] replaces that paragraph's text,
     para_align__/pstyle__<id> restyle it. A paragraph whose fixed wording changes (e.g. a verdict flipping)
     gets a new id, so its edits stop applying rather than landing on another paragraph."""
     out, seen = [], {}
-    for f in flowables:
+    pend = _anchored_blanks(c)
+    queue = collections.deque(flowables)
+    def blanks(kind, t, v):
+        ops = pend.pop((kind, t, str(v)), [])
+        return [x for op in ops for x in _blank_page(c, sid, op)]
+    while queue:
+        f = queue.popleft()
+        if pend and not getattr(f, "_rg_blank_done", False) and not hasattr(f, "rg_fixed_pid"):
+            pre = [x for i in _slot_ids(f) for x in blanks("before", "i", i)]
+            if pre:
+                f._rg_blank_done = True; queue.extendleft(reversed(pre + [f])); continue
         if isinstance(f, Paragraph):
             # id from the default wording with values reduced to {field}/{#}: stays with its paragraph when
             # others are added/removed (e.g. compliance rows) or when values change
             sig = re.sub("\ue006[^\ue007]*\ue007", "{#}", re.sub("\ue000([^\ue003]*)\ue003[^\ue001]*\ue001[^\ue002]*\ue002", r"{\1}", f.text))
             h = hashlib.md5(sig.encode()).hexdigest()[:8]
-            seen[h] = seen.get(h, 0) + 1
-            pid = f"{sid}__{h}" + (f"_{seen[h]}" if seen[h] > 1 else "")
+            fixed = getattr(f, "rg_fixed_pid", None)
+            if not fixed: seen[h] = seen.get(h, 0) + 1
+            pid = fixed or f"{sid}__{h}" + (f"_{seen[h]}" if seen[h] > 1 else "")
+            if pend and not getattr(f, "_rg_blank_done", False):   # also applies to another blank page's heading (page added next to it)
+                pre = blanks("before", "p", pid)
+                if pre:
+                    f._rg_blank_done = True; queue.extendleft(reversed(pre + [f]))
+                    if not fixed: seen[h] -= 1
+                    continue
             if c.d.get("para_hidden__" + pid):
                 continue
             text = c.d.get("para__" + pid)
@@ -1274,10 +1342,17 @@ def _para_overrides(c, sid, flowables):
                 g = Paragraph(f.text, f.style.clone(f"{f.style.name}_{pid}", alignment=_align(align)), bulletText=f.bulletText)
                 f = _keep_marks(f, g)
             f.rg_pid = pid
+            out.extend((c.anchored.get(sid) or {}).pop(sid + "__before__" + pid.split(sid + "__", 1)[-1], []))
             out.append(f)
             out.extend((c.anchored.get(sid) or {}).pop(pid, []))
+            if pend:
+                post = blanks("after", "p", pid)
+                if post: queue.extendleft(reversed(post))
             continue
         out.append(f)
+        if pend:
+            post = [x for i in _slot_ids(f) for x in blanks("after", "i", i)]
+            if post: queue.extendleft(reversed(post))
     # anchors whose paragraph no longer exists (wording changed, paragraph hidden) fall back to the end of the section
     left = [x for lst in (c.anchored.pop(sid, None) or {}).values() for x in lst]
     return _add_tail(out, left) if left else out
@@ -1335,6 +1410,10 @@ def _story(c, ids, template):
         story += _para_overrides(c, s["id"], _add_tail(sec, c.extra_slots(s["id"])))
     if dyn and not inserted:
         story += analysis_story()
+    left = [(op) for ops in (_anchored_blanks(c) or {}).values() for op in ops]
+    if left and not template:   # anchor vanished (paragraph reworded / hidden): keep the page at the end rather than lose it
+        story += _para_overrides(c, "tail", [x for op in left for x in _blank_page(c, "tail", op)])
+        _anchored_blanks(c).clear()
     return _squash(story) or [Spacer(1, 1)]
 
 
@@ -1403,6 +1482,7 @@ def _html_markup(text):
     """ReportLab paragraph markup -> HTML; field tags -> spans the browser patches on each keystroke."""
     t = re.sub(r'<font\s+color="([^"]+)">', r'<span style="color:\1">', str(text)).replace("</font>", "</span>")
     t = t.replace("<super>", "<sup>").replace("</super>", "</sup>")
+    t = re.sub(r'<font\s+name="Times-Italic">', "<span style=\"font-family:'Cambria Math',Cambria,'Times New Roman',serif;font-style:italic\">", t)
     t = re.sub("([^]*)([^]*)",
                lambda m: f'<span data-f="{escape(m[1], {chr(34): "&quot;"})}" data-l="{escape(m[2], {chr(34): "&quot;"})}">', t)
     t = t.replace("", "</span>").replace("\ue006", "").replace("\ue007", "")
@@ -1426,6 +1506,8 @@ def _html_block(f):
         if f.bulletText:
             out.update(bullet=f.bulletText, bi=f.style.bulletIndent, bmono=f.style.bulletFontName == "Courier")
         return out
+    if isinstance(f, Table) and getattr(f, "rg_math", None):
+        return _math_html(*f.rg_math)
     if isinstance(f, Table):
         nr, nc = len(f._cellvalues), len(f._argW)
         fills = []
@@ -1638,6 +1720,17 @@ def _resolve_calculation_template(standard, requirement):
 
 def _dynamic_analysis_heading(number, standard, requirement):
     """Format a complete analysis heading from the selected standard and clause."""
+    supplied_titles = {
+        1: "5.1 ANALYSIS 1(ADR62/02-14.2.1.1.1)-Longitudinal Tension and Compression",
+        2: "5.2 ANALYSIS 2(ADR62/02-14.2.1.2.1)-Transverse thrust",
+        3: "5.3 ANALYSIS 3 (ADR 62/02- 14.2.1.3.1) - Vertical Tension and Compression",
+        4: "5.4 ANALYSIS 4 (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test",
+        5: "5.5 ANALYSIS 5 (AS 4100-2020) - Structural strength of the trailer",
+        6: "5.6 ANALYSIS 6 (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points ",
+        7: "5.7 ANALYSIS 7 - Coupling",
+    }
+    if number in supplied_titles:
+        return supplied_titles[number]
     standard = re.sub(r"^standard\s*:\s*", "", str(standard or "").strip(), flags=re.I)
     requirement = str(requirement or "").strip().replace("\r\n", "\n")
     lines = [line.strip() for line in requirement.split("\n") if line.strip()]
