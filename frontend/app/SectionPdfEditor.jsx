@@ -166,6 +166,24 @@ function LiveThumb({ number, active, onClick, renderThumbnail }) {
   );
 }
 
+/* A full-size page for the Preview & Download popup; renders only when it scrolls near the viewport. */
+function LazyPage({ pdf, number, scale, width, height, version }) {
+  const ref = useRef(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return undefined;
+    const io = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { setSeen(true); io.disconnect(); } }, { rootMargin: "600px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  return (
+    <div ref={ref} data-preview-page={number} className="mx-auto bg-white shadow-[0_2px_14px_rgba(0,0,0,.4)]" style={{ width, minHeight: height }}>
+      {seen ? <PageSurface pdf={pdf} pageNumber={number} scale={scale} tool="thumb" version={version} maxDpr={1.5} /> : null}
+    </div>
+  );
+}
+
 const AlignIcon = ({ kind, ...p }) => {
   const d = { left: "M4 6h16M4 10h10M4 14h16M4 18h10", center: "M4 6h16M7 10h10M4 14h16M7 18h10", right: "M4 6h16M10 10h10M4 14h16M10 18h10", justify: "M4 6h16M4 10h16M4 14h16M4 18h16" }[kind];
   return <Glyph {...p}><path d={d} /></Glyph>;
@@ -375,6 +393,11 @@ export default function SectionPdfEditor({
   const [searchResults, setSearchResults] = useState([]);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false); /* Preview & Download popup */
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewPage, setPreviewPage] = useState(1);
+const previewScrollRef = useRef(null);
+const previewThumbsRef = useRef(null);
   // A report variable being typed directly over its grey PDF placeholder.
   const [inlineField, setInlineField] = useState(null);
   const inlineFieldRef = useRef(null);
@@ -1307,7 +1330,7 @@ export default function SectionPdfEditor({
   const idx = sections.findIndex((x) => x.id === section?.id);
   const pageSection = sections.find((x) => x.id === sectionOfPage(page)) || section;
 
-    const analysisNumber = sections.filter((item) => item.dynamicAnalysis).findIndex((item) => item.id === pageSection?.id) + 1;
+  const analysisNumber = sections.filter((item) => item.dynamicAnalysis).findIndex((item) => item.id === pageSection?.id) + 1;
   const subsectionKey = `subsections__${pageSection?.id || ""}`;
   // the dialog may target the analysis whose heading button was clicked, not the section being edited
   const subSec = subDlg?.sec || pageSection?.id;
@@ -1327,7 +1350,7 @@ export default function SectionPdfEditor({
   };
   const removeSubsection = (i) => {
     setData((c) => ({ ...c, [subsectionKey]: JSON.stringify(readSubsections(c[subsectionKey]).filter((_, k) => k !== i)) }));
-      if (!isLivePreview) requestRebuild();
+    if (!isLivePreview) requestRebuild();
   };
 
   /* Scrolling past the top / bottom edge of a page moves to the previous / next page of this section. */
@@ -1447,16 +1470,41 @@ export default function SectionPdfEditor({
   const filledCount = trackedFields.filter((f) => String(data?.[f.id] ?? "").trim() !== "").length;
   const completion = trackedFields.length ? Math.round((filledCount / trackedFields.length) * 100) : 0;
 
-  const goPreview = () => {
-    if (onPreview) onPreview();
-    else if (typeof window !== "undefined") window.location.assign("/issue");
+  /* ---- Preview & Download popup ---- */
+  const openReportPreview = async () => {
+    setPreviewOpen(true);
+    if (isLivePreview) {
+      // In live mode the PDF is only built on demand, so build the latest version when the popup opens.
+      setPreviewBusy(true);
+      try { await rebuildRef.current?.(); } finally { setPreviewBusy(false); }
+    }
   };
+  
+
+  useEffect(() => {
+    if (!previewOpen) return undefined;
+    const onEsc = (e) => { if (e.key === "Escape") setPreviewOpen(false); };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [previewOpen]);
+
+  const previewW = typeof window === "undefined" ? 800 : Math.min(820, window.innerWidth - 72);
+  const downloadBtn = "flex h-11 items-center gap-2 rounded-xl bg-[#f84f63] px-5 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]";
+  const downloadControl = onDownload ? (
+    <button type="button" onClick={onDownload} disabled={previewBusy || !!busy} className={`${downloadBtn} disabled:opacity-50`}>
+      Download <DownloadIcon className="h-5 w-5" />
+    </button>
+  ) : docId && !previewBusy ? (
+    <a href={downloadUrl(docId)} download className={downloadBtn}>Download <DownloadIcon className="h-5 w-5" /></a>
+  ) : (
+    <span className={`${downloadBtn} opacity-40`}>Download <DownloadIcon className="h-5 w-5" /></span>
+  );
 
   return (
     <div className="studio-root flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[#12304a] bg-[#071526]">
       <div className="flex min-h-0 flex-1 gap-4 p-4">
         {/* ---------- left: page thumbnails ---------- */}
-        {pdf && info ? (
+        {!isLivePreview && pdf && info ? (
           <aside data-tour="page-thumbnails" style={{ flex: "0 0 230px", width: 230 }} className="hidden min-h-0 flex-col lg:flex">
             <div ref={thumbsRef} className="studio-scroll thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
               {info.pages.map((p) => {
@@ -1480,76 +1528,63 @@ export default function SectionPdfEditor({
 
         {/* ---------- centre ---------- */}
         <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-          {/* top row */}
           {/* top row: left-aligned while the right panel is open, centred when it is closed */}
-<div className={dockOpen
-  ? "flex flex-wrap items-center gap-3 pl-[78px] xl:flex-nowrap"
-  : "grid grid-cols-[1fr_auto_1fr] items-center gap-3 pl-[78px]"}>
-  {!dockOpen ? <div /> : null}
+          <div className={dockOpen
+            ? "flex flex-wrap items-center gap-3 pl-[78px] xl:flex-nowrap"
+            : "grid grid-cols-[1fr_auto_1fr] items-center gap-3 pl-[78px]"}>
+            {!dockOpen ? <div /> : null}
 
-  {/* middle group: completion · zoom/history/search/fit · section arrows */}
-  <div className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
-    {/* completion */}
-    <div data-tour="progress" className={`${bar} w-[210px] flex-col items-stretch justify-center gap-2 px-4`}>
-      <div className="flex items-baseline justify-between gap-4">
-        <span className="text-xs font-semibold text-white">Completion rate</span>
-        <span className="text-[11px] font-semibold tabular-nums text-[#32cd6a]">{completion}%</span>
-      </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-[#12304a]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion} aria-label="Completion rate">
-        <div className="h-full rounded-full bg-[#27c25c] transition-all duration-500" style={{ width: `${completion}%` }} />
-      </div>
-    </div>
+            {/* middle group: completion · zoom/history/search/fit · section arrows */}
+            <div className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
+              {/* completion */}
+              <div data-tour="progress" className={`${bar} w-[210px] flex-col items-stretch justify-center gap-2 px-4`}>
+                <div className="flex items-baseline justify-between gap-4">
+                  <span className="text-xs font-semibold text-white">Completion rate</span>
+                  <span className="text-[11px] font-semibold tabular-nums text-[#32cd6a]">{completion}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[#12304a]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion} aria-label="Completion rate">
+                  <div className="h-full rounded-full bg-[#27c25c] transition-all duration-500" style={{ width: `${completion}%` }} />
+                </div>
+              </div>
 
-    {/* zoom · history · search · fit */}
-    <div className={`${bar} gap-1 px-2`}>
-      <button type="button" className={cb} onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom((z) => clamp(z - 0.15, 0.3, 3.5)); }} aria-label="Zoom out" title="Zoom out"><Icon name="zoomOut" className="h-5 w-5" /></button>
-      <button type="button" className={cb} onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom((z) => clamp(z + 0.15, 0.3, 3.5)); }} aria-label="Zoom in" title="Zoom in"><Icon name="zoomIn" className="h-5 w-5" /></button>
-      <button type="button" className="h-10 w-14 shrink-0 rounded-xl text-center text-sm font-semibold tabular-nums text-[#c8dfe1] hover:bg-white/10" onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom(1); }} title="Reset to 100%">{Math.round(zoom * 100)}%</button>
+              {/* zoom · history · search · fit */}
+              <div className={`${bar} gap-1 px-2`}>
+                <button type="button" className={cb} onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom((z) => clamp(z - 0.15, 0.3, 3.5)); }} aria-label="Zoom out" title="Zoom out"><Icon name="zoomOut" className="h-5 w-5" /></button>
+                <button type="button" className={cb} onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom((z) => clamp(z + 0.15, 0.3, 3.5)); }} aria-label="Zoom in" title="Zoom in"><Icon name="zoomIn" className="h-5 w-5" /></button>
+                <button type="button" className="h-10 w-14 shrink-0 rounded-xl text-center text-sm font-semibold tabular-nums text-[#c8dfe1] hover:bg-white/10" onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom(1); }} title="Reset to 100%">{Math.round(zoom * 100)}%</button>
 
-      <span className="mx-1.5 h-6 w-px shrink-0 bg-[#16324c]" />
+                <span className="mx-1.5 h-6 w-px shrink-0 bg-[#16324c]" />
 
-      <button type="button" className={cb} onClick={undo} disabled={(!canUndoChange && !info?.can_undo) || !!busy} aria-label="Undo last change" title="Undo last change"><Icon name="undo" className="h-5 w-5" /></button>
-      <button type="button" className={cb} onClick={redo} disabled={(!canRedoChange && !info?.can_redo) || !!busy} aria-label="Redo last change" title="Redo last change"><Icon name="redo" className="h-5 w-5" /></button>
+                <button type="button" className={cb} onClick={undo} disabled={(!canUndoChange && !info?.can_undo) || !!busy} aria-label="Undo last change" title="Undo last change"><Icon name="undo" className="h-5 w-5" /></button>
+                <button type="button" className={cb} onClick={redo} disabled={(!canRedoChange && !info?.can_redo) || !!busy} aria-label="Redo last change" title="Redo last change"><Icon name="redo" className="h-5 w-5" /></button>
 
-      <span className="mx-1.5 h-6 w-px shrink-0 bg-[#16324c]" />
+                <span className="mx-1.5 h-6 w-px shrink-0 bg-[#16324c]" />
 
-      {searchOpen ? (
-        <input autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") search(); if (e.key === "Escape") setSearchOpen(false); }}
-          placeholder={searchBusy ? "Searching…" : "Find in PDF"}
-          className="h-9 w-36 shrink-0 rounded-lg border border-[#2d5871] bg-[#103a55] px-2.5 text-xs text-white outline-none focus:border-[#f84f63]" />
-      ) : null}
-      <button type="button" className={`${cb} ${searchOpen ? "bg-white/10" : ""}`} onClick={() => setSearchOpen((v) => !v)} aria-label="Find in PDF" aria-pressed={searchOpen} title="Find in PDF"><SearchIcon className="h-5 w-5" /></button>
-      <button type="button" className={cb} onClick={() => { if (isLivePreview) { fitAuto.current = false; setLiveZoomControlled(false); onLiveFit?.(); } else { fitAuto.current = true; fit(); } }} aria-label="Fit page to screen" title="Fit page to screen"><Icon name="fit" className="h-5 w-5" /></button>
-    </div>
+                {searchOpen ? (
+                  <input autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") search(); if (e.key === "Escape") setSearchOpen(false); }}
+                    placeholder={searchBusy ? "Searching…" : "Find in PDF"}
+                    className="h-9 w-36 shrink-0 rounded-lg border border-[#2d5871] bg-[#103a55] px-2.5 text-xs text-white outline-none focus:border-[#f84f63]" />
+                ) : null}
+                <button type="button" className={`${cb} ${searchOpen ? "bg-white/10" : ""}`} onClick={() => setSearchOpen((v) => !v)} aria-label="Find in PDF" aria-pressed={searchOpen} title="Find in PDF"><SearchIcon className="h-5 w-5" /></button>
+                <button type="button" className={cb} onClick={() => { if (isLivePreview) { fitAuto.current = false; setLiveZoomControlled(false); onLiveFit?.(); } else { fitAuto.current = true; fit(); } }} aria-label="Fit page to screen" title="Fit page to screen"><Icon name="fit" className="h-5 w-5" /></button>
+              </div>
 
-    {/* section navigation */}
-    <div data-tour="section-navigation" className={`${bar} gap-1.5 px-2`}>
-      <button type="button" onClick={onBack} className={arrowBtn} aria-label="Previous section" title="Previous section"><ArrowLeftIcon className="h-5 w-5" /></button>
-      <button type="button" onClick={onNext} className={arrowBtn} aria-label="Next section" title="Next section"><ArrowRightIcon className="h-5 w-5" /></button>
-    </div>
-  </div>
+              {/* section navigation */}
+              <div data-tour="section-navigation" className={`${bar} gap-1.5 px-2`}>
+                <button type="button" onClick={onBack} className={arrowBtn} aria-label="Previous section" title="Previous section"><ArrowLeftIcon className="h-5 w-5" /></button>
+                <button type="button" onClick={onNext} className={arrowBtn} aria-label="Next section" title="Next section"><ArrowRightIcon className="h-5 w-5" /></button>
+              </div>
+            </div>
 
-  {/* actions, pushed to the right */}
-  <div className={`flex shrink-0 items-center gap-3 ${dockOpen ? "ml-auto" : "justify-self-end"}`}>
-    <button type="button" onClick={goPreview} className={barBtn}>
-      Preview <EyeIcon className="h-5 w-5" />
-    </button>
-    {onDownload ? (
-      <button type="button" onClick={onDownload} disabled={Boolean(busy)} className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63] px-6 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377] disabled:opacity-50">
-        Download <DownloadIcon className="h-5 w-5" />
-      </button>
-    ) : docId ? (
-      <a href={downloadUrl(docId)} download className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63] px-6 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]">
-        Download <DownloadIcon className="h-5 w-5" />
-      </a>
-    ) : (
-      <span className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63]/40 px-6 text-sm font-bold text-[#081f35]">
-        Download <DownloadIcon className="h-5 w-5" />
-      </span>
-    )}
-  </div>
-</div>
+            {/* actions, pushed to the right */}
+            <div className={`flex shrink-0 items-center gap-3 ${dockOpen ? "ml-auto" : "justify-self-end"}`}>
+              <button type="button" onClick={openReportPreview}
+                className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63] px-6 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]">
+                Preview &amp; Download <EyeIcon className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
 
           {/* title line */}
           <div className="flex flex-wrap items-center gap-3 pl-[78px]">
@@ -2070,6 +2105,57 @@ export default function SectionPdfEditor({
           ) : null}
         </div>
       ) : null}
+
+      {/* Preview & Download popup */}
+      {/* Preview & Download popup */}
+{previewOpen ? (
+  <div className="fixed inset-0 z-[130] flex items-center justify-center bg-[#03121f]/90 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Report preview"
+    onMouseDown={(e) => { if (e.target === e.currentTarget) setPreviewOpen(false); }}>
+    <div className="flex h-[70vh] max-h-[640px] w-full max-w-[900px] flex-col overflow-hidden rounded-2xl border border-[#2f5b75] bg-[#0b2038] shadow-2xl">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#16324c] px-4 py-3">
+        <div className="min-w-0">
+          <h3 className="text-base font-semibold text-white">Report preview</h3>
+          <p className="text-[11px] text-[#8faebb]">
+            {previewBusy ? "Building the latest version…" : `Page ${Math.min(previewPage, info?.page_count || 1)} of ${info?.page_count || 0}`}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {downloadControl}
+          <button type="button" onClick={() => setPreviewOpen(false)} aria-label="Close preview" title="Close"
+            className="grid h-9 w-9 place-items-center rounded-full bg-[#16324c] text-[#c8dfe1] hover:bg-[#f84f63] hover:text-[#081f35]"><CloseIcon className="h-4 w-4" /></button>
+        </div>
+      </div>
+
+      {previewBusy || !pdf || !info ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center bg-[#050f1c] text-sm text-[#7f9dab]">
+          {previewBusy || busy
+            ? <span className="inline-flex items-center gap-2"><span className="h-2 w-2 animate-pulse rounded-full bg-[#f84f63]" />Preparing the preview…</span>
+            : "The preview could not be built."}
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          {/* thumbnails */}
+          <div ref={previewThumbsRef} className="studio-scroll thumbnail-scrollbar-hidden hidden w-[132px] shrink-0 space-y-3 overflow-y-auto border-r border-[#16324c] bg-[#071526] p-3 sm:block">
+            {info.pages.map((p) => {
+              const sc = 104 / Math.max(1, p.width);
+              return (
+                <LazyThumb key={p.number} pdf={pdf} number={p.number} scale={sc} height={p.height * sc} version={version}
+                  active={p.number === previewPage} onClick={() => goPreviewPage(p.number)} />
+              );
+            })}
+          </div>
+          {/* pages */}
+          <div ref={previewScrollRef} onScroll={onPreviewScroll} className="studio-scroll min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto bg-[#050f1c] p-4">
+            {info.pages.map((p) => {
+              const scale = previewW / Math.max(1, p.width);
+              return <LazyPage key={p.number} pdf={pdf} number={p.number} scale={scale} width={previewW} height={p.height * scale} version={version} />;
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  </div>
+) : null}
 
       {toast ? (
         <div className={`fixed bottom-4 left-4 z-[140] max-w-[min(92vw,440px)] rounded-xl border px-4 py-3 text-xs shadow-2xl ${toast.kind === "error" ? "border-[#f84f63]/60 bg-[#3a1620] text-[#ffd5da]" : "border-[#3a8f8a]/60 bg-[#0d3739] text-[#d4f5ef]"}`} role="status">

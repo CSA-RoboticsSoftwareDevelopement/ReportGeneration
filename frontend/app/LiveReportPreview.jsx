@@ -23,8 +23,12 @@ const FONT_CSS =
   // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
   ".rg-live [data-f]{font-weight:700}" +
   ".rg-live [data-f] i{font-weight:400}" +
-  ".rg-live [data-page=\"0\"] [data-pid]:has([data-f='applicant']),.rg-live [data-page=\"0\"] [data-pid]:has([data-f='project_name']){font-weight:400 !important}" +
-  ".rg-live [data-page=\"0\"] [data-pid]:has([data-f='applicant']) :is(b,strong,[data-f]),.rg-live [data-page=\"0\"] [data-pid]:has([data-f='project_name']) :is(b,strong,[data-f]){font-weight:400 !important}" +
+    // Cover page: the "Name and address of Applicant:" / "Project Name:" headings stay bold; only the typed values are normal weight.
+   ".rg-live [data-page=\"0\"] [data-pid]:has(:is([data-f='applicant'],[data-f='project_name'],[data-f='cert_no'])){font-weight:700 !important}" +
+  ".rg-live [data-page=\"0\"] [data-pid]:has(:is([data-f='applicant'],[data-f='project_name'],[data-f='cert_no'])) :is(b,strong){font-weight:700 !important}" +
+  ".rg-live [data-page=\"0\"] [data-pid]:has(:is([data-f='applicant'],[data-f='project_name'],[data-f='cert_no'])) [data-f]{font-weight:400 !important}" +
+  // Cover page revision table: the typed values (R0, date, Initial Release, HK, Checked by) are normal weight; the header row stays bold.
+  ".rg-live [data-page=\"0\"] td [data-f]{font-weight:400 !important}" +
   ".rg-edit [data-f]{cursor:text;border-radius:2px;background:#e8f0fa;box-shadow:inset 0 -1.5px 0 #4F81BD;-webkit-box-decoration-break:clone;box-decoration-break:clone}" +
   ".rg-edit [data-f]:hover{background:#d4e3f5}" +
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +

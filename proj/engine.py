@@ -677,7 +677,7 @@ def sec_cert(c):
         applicant += f" <b>{escape(address)}</b>"
     out = [Paragraph(f'RAE No: {c.v("rae_no")}', s["raeno"]),
            b(f'Name and address of Applicant: {applicant}'), b(f'Project Name: {c.v("project_name")}'),
-           b(f'Certification No: {c.v("cert_no")}'), b("Product Classification: Trailer Certification"),
+           b(f'Certification No: {c.v("cert_no")}'),Paragraph("<b>Product Classification:</b> Trailer Certification", s["p1"]),
            b("Certification was carried within following scope"), b("Australian Standards:")]
     codes = [] if c.tpl else _std_codes(c)
     items = [_std_line(x) for x in codes] or [c.ph("Enter standards in Summary of Compliance")]
