@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
 const TOUR_STEPS = [
@@ -55,13 +55,27 @@ const TOUR_STEPS = [
   {
     target: "[data-tour='report-canvas']",
     title: "Report page",
-    description: "Review the current PDF page here. Select grey linked values to edit report inputs, or use the toolbar for other edits.",
+    description: "Review the current PDF page here. Select grey linked values to edit report inputs, or use the toolbar or right-click menu for other edits.",
+    placement: "left",
+  },
+  {
+    target: "[data-tour='report-canvas']",
+    title: "Right-click menu",
+    description: "Right-click anywhere on the report page to open a quick menu at that spot:",
+    items: [
+      ["Edit text", "change the wording of the paragraph you clicked"],
+      ["Add image / Add table", "place a new figure or table at the clicked position"],
+      ["Undo / Redo", "step back or forward through your changes"],
+      ["Go to section", "jump to any report section"],
+      ["Download PDF / Word", "export the report without leaving the page"],
+      ["View", "switch between fit width, fit page, 100% and two pages"],
+    ],
     placement: "left",
   },
   {
     target: "[data-tour='editor-tools']",
     title: "PDF editing tools",
-    description: "Select linked values, edit text, add images or tables, and adjust the page view from this toolbar.",
+    description: "Select linked values, edit text, add images or tables, and adjust the page view from this toolbar. The same tools are available by right-clicking the page.",
     placement: "right",
   },
   {
@@ -123,6 +137,8 @@ export default function TourGuide({ open, onClose }) {
   const [steps, setSteps] = useState(TOUR_STEPS);
   const [rect, setRect] = useState(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const cardRef = useRef(null);
+  const [cardH, setCardH] = useState(270);
   const reduceMotion = useReducedMotion();
   const step = steps[stepIndex] || TOUR_STEPS[0];
 
@@ -173,6 +189,18 @@ export default function TourGuide({ open, onClose }) {
     };
   }, [open, measure, stepIndex]);
 
+  // Measure the real card height (it changes per step, e.g. the right-click list) so it can be placed where it fits.
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!open || !el) return undefined;
+    const update = () => setCardH(el.offsetHeight);
+    update();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open, stepIndex, steps]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event) => {
@@ -191,35 +219,59 @@ export default function TourGuide({ open, onClose }) {
   };
 
   const isMobile = viewport.width > 0 && viewport.width < 640;
+  const margin = 16;
+  const gap = 16;
   const cardWidth = Math.min(380, Math.max(280, viewport.width - 32));
+  const maxCardH = Math.max(200, viewport.height - margin * 2);
+  const h = Math.min(cardH, maxCardH);
+
   let cardStyle = {
     width: cardWidth,
     left: viewport.width ? (viewport.width - cardWidth) / 2 : 16,
-    top: viewport.height ? Math.max(16, (viewport.height - 270) / 2) : 80,
+    top: viewport.height ? Math.max(margin, (viewport.height - h) / 2) : 80,
+    maxHeight: maxCardH,
   };
 
   if (isMobile) {
-    // Keep the tour controls within thumb reach and away from notches/browser edges.
-    cardStyle = { left: 12, right: 12, bottom: 12, width: "auto", top: "auto" };
+    // Bottom sheet: capped so the spotlighted element stays partly visible above it.
+    cardStyle = { left: 12, right: 12, bottom: 12, width: "auto", top: "auto", maxHeight: "55dvh" };
   } else if (rect && viewport.width) {
-    const gap = 16;
-    let left = rect.left + rect.width / 2 - cardWidth / 2;
-    let top = rect.top + rect.height + gap;
+    const right = rect.left + rect.width;
+    const bottom = rect.top + rect.height;
+    const fits = {
+      right: viewport.width - right >= cardWidth + gap + margin,
+      left: rect.left >= cardWidth + gap + margin,
+      bottom: viewport.height - bottom >= h + gap + margin,
+      top: rect.top >= h + gap + margin,
+    };
+    const side = [step.placement, "right", "left", "bottom", "top"].find((s) => fits[s]);
 
-    if (step.placement === "right") {
-      left = rect.left + rect.width + gap;
-      top = rect.top + rect.height / 2 - 115;
-      if (left + cardWidth > viewport.width - 16) left = rect.left - cardWidth - gap;
-    } else if (step.placement === "top") {
-      top = rect.top - 245;
-    } else if (step.placement === "bottom" && top + 270 > viewport.height) {
-      top = rect.top - 245;
+    let left;
+    let top;
+    if (side === "right") {
+      left = right + gap;
+      top = rect.top + rect.height / 2 - h / 2;
+    } else if (side === "left") {
+      left = rect.left - cardWidth - gap;
+      top = rect.top + rect.height / 2 - h / 2;
+    } else if (side === "bottom") {
+      left = rect.left + rect.width / 2 - cardWidth / 2;
+      top = bottom + gap;
+    } else if (side === "top") {
+      left = rect.left + rect.width / 2 - cardWidth / 2;
+      top = rect.top - h - gap;
+    } else {
+      // Target is too large for any side (e.g. the report page on a small window):
+      // dock the card in the bottom-right corner of the viewport.
+      left = viewport.width - cardWidth - margin;
+      top = viewport.height - h - margin;
     }
 
     cardStyle = {
       width: cardWidth,
-      left: clamp(left, 16, Math.max(16, viewport.width - cardWidth - 16)),
-      top: clamp(top, 16, Math.max(16, viewport.height - 285)),
+      left: clamp(left, margin, Math.max(margin, viewport.width - cardWidth - margin)),
+      top: clamp(top, margin, Math.max(margin, viewport.height - h - margin)),
+      maxHeight: maxCardH,
     };
   }
 
@@ -238,7 +290,7 @@ export default function TourGuide({ open, onClose }) {
         >
           <div className="absolute inset-0 bg-[#031323]/75" />
 
-          {rect && !isMobile && (
+          {rect && (
             <motion.div
               className="pointer-events-none fixed z-[101] rounded-xl border-2 border-[#f84f63]"
               animate={{
@@ -254,7 +306,8 @@ export default function TourGuide({ open, onClose }) {
 
           <motion.section
             key={stepIndex}
-            className="fixed z-[102] max-h-[min(82dvh,560px)] overflow-y-auto overscroll-contain rounded-2xl border border-[#2f5b75] bg-[#0e3250] p-4 text-[#f3f8f7] shadow-2xl sm:p-6"
+            ref={cardRef}
+            className="fixed z-[102] overflow-y-auto overscroll-contain rounded-2xl border border-[#2f5b75] bg-[#0e3250] p-4 text-[#f3f8f7] shadow-2xl sm:p-6"
             style={cardStyle}
             initial={reduceMotion ? false : { opacity: 0, y: 14, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -263,17 +316,28 @@ export default function TourGuide({ open, onClose }) {
           >
             <div className="mb-3 flex items-center justify-between gap-3">
               <span className="text-[11px] font-semibold uppercase tracking-[.16em] text-[#f84f63] sm:text-xs">ReportGenix tour</span>
-              <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-xl leading-none text-[#a9c1ca] hover:bg-white/10 hover:text-white" aria-label="Close tour">Ã—</button>
+              <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-xl leading-none text-[#a9c1ca] hover:bg-white/10 hover:text-white" aria-label="Close tour">&times;</button>
             </div>
 
             <div className="mb-4 flex items-center gap-1.5" aria-label={`Step ${stepIndex + 1} of ${steps.length}`}>
               {steps.map((item, index) => (
-                <span key={item.target} className={`h-1.5 flex-1 rounded-full ${index <= stepIndex ? "bg-[#f84f63]" : "bg-[#31556c]"}`} />
+                <span key={item.title} className={`h-1.5 flex-1 rounded-full ${index <= stepIndex ? "bg-[#f84f63]" : "bg-[#31556c]"}`} />
               ))}
             </div>
 
             <h2 className="text-lg font-semibold text-white sm:text-xl">{step.title}</h2>
             <p className="mt-2 text-sm leading-6 text-[#c1d6dc]">{step.description}</p>
+
+            {step.items?.length ? (
+              <ul className="mt-3 space-y-1.5 text-xs leading-5 text-[#c1d6dc]">
+                {step.items.map(([name, text]) => (
+                  <li key={name} className="flex gap-2">
+                    <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#f84f63]" aria-hidden="true" />
+                    <span><b className="font-semibold text-white">{name}</b> &ndash; {text}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
 
             {!rect && (
               <p className="mt-3 text-xs leading-5 text-[#8fbcc0]">This item is not visible on the current page, but you can continue the tour.</p>

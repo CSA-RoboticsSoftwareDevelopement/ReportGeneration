@@ -23,6 +23,8 @@ const FONT_CSS =
   // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
   ".rg-live [data-f]{font-weight:700}" +
   ".rg-live [data-f] i{font-weight:400}" +
+  ".rg-live [data-page=\"0\"] [data-pid]:has([data-f='applicant']),.rg-live [data-page=\"0\"] [data-pid]:has([data-f='project_name']){font-weight:400 !important}" +
+  ".rg-live [data-page=\"0\"] [data-pid]:has([data-f='applicant']) :is(b,strong,[data-f]),.rg-live [data-page=\"0\"] [data-pid]:has([data-f='project_name']) :is(b,strong,[data-f]){font-weight:400 !important}" +
   ".rg-edit [data-f]{cursor:text;border-radius:2px;background:#e8f0fa;box-shadow:inset 0 -1.5px 0 #4F81BD;-webkit-box-decoration-break:clone;box-decoration-break:clone}" +
   ".rg-edit [data-f]:hover{background:#d4e3f5}" +
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
@@ -104,12 +106,17 @@ function HeadTools({ b }) {
   );
 }
 
+/* Highlight the colour words in the compliance legend: (Green) (Yellow) (Blue). */
+const LEGEND_FILL = { Green: "#33cc33", Yellow: "#ffeb3b", Blue: "#6fa8dc" };
+const highlightLegend = (html) => String(html).replace(/\((Green|Yellow|Blue)\)/g,
+  (_, w) => `(<span style="background:${LEGEND_FILL[w]};color:#000;padding:0 2pt;border-radius:2pt;-webkit-box-decoration-break:clone;box-decoration-break:clone">${w}</span>)`);
+
 function Para({ b }) {
   const ctx = useContext(ImgCtx);
   const s = b.st;
   // React 19 diffs dangerouslySetInnerHTML by object identity: reuse one object per block so a
   // re-render doesn't rewrite every paragraph (and wipe the value being typed).
-  const html = b.__h || (b.__h = { __html: b.html });
+  const html = b.__h || (b.__h = { __html: highlightLegend(b.html) });
   if (!s) return <div data-pid={b.pid || undefined} style={{ position: "relative" }}>
     {b.pid && ctx?.editable && <button type="button" className="rg-para-del" title="Delete this text" aria-label="Delete this text"
       onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
@@ -478,7 +485,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [selectedTableId, setSelectedTableId] = useState("");
   const [tableDrag, setTableDrag] = useState(null); // { id, value } while dragging
 
-  /* move / resize table / resize one column border / resize one row border */
+  /* move / resize table / resize one column border / resize one row border / move the heading */
   const startTableGesture = (e, id, value, mode, idx = 0) => {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
@@ -509,6 +516,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
         const r = Math.max(8, s.rowH[idx] + dy);
         next.rowH = s.rowH.map((v, i) => (i === idx ? r : v));
         next.h = Math.min(next.rowH.reduce((a, b) => a + b, 0), PAGE_H - top);
+      } else if (mode === "title") {
+        next.titleDx = (Number(value.titleDx) || 0) + dx;
+        next.titleDy = (Number(value.titleDy) || 0) + dy;
       }
       last = next;
       setTableDrag({ id, value: next });
@@ -1044,7 +1054,15 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
       if (data[`para__${ctx.pid}`]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${ctx.pid}`, "") });
     }
-    items.push(...tidyMenu(contextMenu?.({ field: ctx.field, image: ctx.image, section: ctx.section }) || []));
+    const tidy = tidyMenu(contextMenu?.({ field: ctx.field, image: ctx.image, section: ctx.section }) || []);
+    if (editable && ctx.place && onToolPlace) {
+      const { x: px, y: py, ...where } = ctx.place;
+      const x = clamp(px, FX, FX + FW - 140);
+      const addTable = { label: "Add table", onClick: () => onToolPlace({ kind: "table", ...where, x, y: py, w: Math.max(140, FX + FW - x), h: 60 }) };
+      const at = tidy.findIndex((it) => it.label === "Add image");
+      tidy.splice(at + 1, 0, addTable); // right after "Add image"
+    }
+    items.push(...tidy);
     if (items.length) items.push({ divider: true });
     items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: `${view === key ? "✓ " : ""}${v.label}`, onClick: () => { noteScroll(); setView(key); } })) });
     return items;
@@ -1059,7 +1077,18 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       setMenu({ x: e.clientX, y: e.clientY, ctx: { compl: Number(comp.dataset.complRow), section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "" } });
       return;
     }
+    // where on the page the click landed, so "Add table" can place the table there
+    const pageIdx = pageEl ? Number(pageEl.dataset.page) : -1;
+    const pr = pageEl?.getBoundingClientRect();
+    const sec = pageIdx >= 0 ? pageSection[pageIdx] || "" : "";
+    const firstOfSec = pageSection.indexOf(sec);
+    const place = pr ? {
+      page: pageIdx + 1, sec, rel: firstOfSec < 0 ? 0 : pageIdx - firstOfSec,
+      x: clamp((e.clientX - pr.left) / pr.width, 0, 1) * PAGE_W,
+      y: clamp((e.clientY - pr.top) / pr.height, 0, 1) * PAGE_H,
+    } : null;
     setMenu({ x: e.clientX, y: e.clientY, ctx: {
+      place,
       paraEl, pid: paraEl?.dataset.pid || "",
       field: e.target.closest?.("[data-f]")?.dataset.f || "",
       image: e.target.closest?.("[data-img]")?.dataset.img || "",
@@ -1223,7 +1252,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     );
   };
 
-  /* An added table: selectable, movable, resizable, with draggable column and row borders. */
+  /* An added table: selectable, movable, resizable, with draggable column and row borders and an editable heading below. */
   const renderAddedTable = (id, value) => {
     const v = tableDrag?.id === id ? tableDrag.value : value;
     const s = tblSizes(v);
@@ -1238,7 +1267,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
           onClick={(e) => { e.stopPropagation(); onOverlayTableRemove?.(id); setSelectedTableId(""); }}>
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
         </button>}
-        {v.title ? <div className="px-1 py-0.5 text-center text-xs font-semibold text-black">{v.title}</div> : null}
+
+        {/* the table itself, with the blue outline and the move / resize handles */}
         <div style={{ position: "relative", outline: selected ? "1.5pt solid #2f80ff" : undefined }}>
           <table className="border-collapse text-black" style={{ tableLayout: "fixed", width: "100%", fontSize: pt(Number(v.style?.fontSize) || 10), fontFamily: FAMILY[v.style?.fontFamily] || FAMILY.c }}>
             <colgroup>{s.colW.map((c, i) => <col key={i} style={{ width: `${c * 100}%` }} />)}</colgroup>
@@ -1277,6 +1307,26 @@ export default function LiveReportPreview({ payload, files, request, actions = n
             </>
           ) : null}
         </div>
+
+        {/* heading below the table: click to edit, drag the square to move */}
+        {v.title || selected ? (
+          <div className="relative mt-1 flex items-center justify-center gap-1"
+            style={{ transform: `translate(${pt(Number(v.titleDx) || 0)}, ${pt(Number(v.titleDy) || 0)})` }}>
+            <div contentEditable={editable} suppressContentEditableWarning spellCheck={false} title="Click to edit the heading"
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
+              onBlur={(e) => {
+                const t = (e.currentTarget.textContent || "").trim();
+                if (t !== (v.title || "")) onFieldChange?.(`tbl__${id}`, JSON.stringify({ ...value, title: t }));
+              }}
+              className="min-w-[60px] px-1 py-0.5 text-center text-xs font-semibold text-black outline-none focus:bg-[#fffbe0] empty:before:text-gray-400 empty:before:content-['Add_heading']">{v.title || ""}</div>
+            {selected && editable ? (
+              <span title="Drag to move the heading" onPointerDown={(e) => startTableGesture(e, id, v, "title")}
+                className="grid h-4 w-4 shrink-0 cursor-move touch-none place-items-center rounded-[3px] border border-[#2f80ff] bg-white text-[#2f80ff]">
+                <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></svg>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     );
   };
