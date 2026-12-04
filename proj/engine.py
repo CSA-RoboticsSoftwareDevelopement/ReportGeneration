@@ -547,7 +547,7 @@ class Ctx:
         p = Paragraph(t, style); p.rg_main = True
         # live preview: section heading tools (add image / add-remove analysis)
         p.rg_sec = str(self.active or "")
-        p.rg_imgs = bool(p.rg_sec)
+        p.rg_imgs = bool(re.fullmatch(r"(?:a|analysis-)\d+", p.rg_sec)) or any(s["id"] == p.rg_sec and s["images"] for s in SECTIONS)
         return p
 
     def slot(self, sid, label, h):
@@ -581,7 +581,7 @@ class Ctx:
                 spaceBefore=CAPTION_GAP_PT if caption_position != "above" else 0,
                 spaceAfter=CAPTION_GAP_PT if caption_position == "above" else self.s["cap"].spaceAfter)
         caption = Paragraph(escape(cap), cap_style)
-        try: gap = max(0.0, min(float(self.raw("img_gap__" + sid) or 0), 200))
+        try: gap = max(-150.0, min(float(self.raw("img_gap__" + sid) or 0), 200))
         except ValueError: gap = 0
         parts = [caption, image] if caption_position == "above" else [image, caption]
         if gap: parts.insert(0, Spacer(1, gap * mm))
@@ -1862,13 +1862,10 @@ def build_word(data=None, images=None, selected=None, template=False, layout=Non
     from docx.oxml.ns import qn
 
     # Use precisely the same input and builder as the ordinary PDF download.
-    pdf_bytes, warnings, section_pages = build(
+    pdf_bytes, warnings, _ = build(
         data=data, images=images, selected=selected, template=template,
         layout=layout, extras=extras, removed=removed,
     )
-    if not template:
-        from report_overlays import apply_editor_overlays
-        pdf_bytes, _ = apply_editor_overlays(pdf_bytes, section_pages, data or {}, images, layout)
     pdf = fitz.open(stream=pdf_bytes, filetype="pdf")
     document = Document()
 

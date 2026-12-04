@@ -3062,6 +3062,7 @@ export default function ReportGenix() {
   const buildGenerationPayload = (output) => {
     const extraImagesPayload = {};
     Object.entries(extraImages).forEach(([sid, images]) => {
+      if (!schema?.sections?.find((section) => section.id === sid)?.images?.length) return;
       extraImagesPayload[sid] = images.filter((img) => files[img.id]).map((img) => ({
         id: img.id,
         label: data[`cap__${img.id}`] || img.label || "",
@@ -3821,11 +3822,12 @@ export default function ReportGenix() {
     }));
   };
 
-  // New images are separate figures so inserting one never replaces a designed slot.
+  // Right-click menu on the template: everything that isn't typing a value.
+    // One "Add image" action: fills the next free designed slot, otherwise adds an extra figure,
+  // then asks for the heading straight away.
   const addImageToSection = (sectionId) => pickImageFile((file) => {
     const sec = reportSections.find((item) => item.id === sectionId);
     if (!sec) return;
-<<<<<<< HEAD
     // Added from a page of the live preview: the figure belongs on that page, so it becomes an extra figure anchored
     // there. A designed slot is filled only when the add didn't start from a page (its position may be on another page).
     const fromPage = Boolean(livePreviewApi.current?.hasAddTarget?.());
@@ -3844,18 +3846,11 @@ export default function ReportGenix() {
       setFiles((current) => ({ ...current, [id]: file }));
     }
     setImgTitle({ id, title });
-=======
-    const id = `extra_${sec.id}_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
-    setExtraImages((current) => ({ ...current, [sec.id]: [...(current[sec.id] || []), { id, label: "", h: 50 }] }));
-    setData((current) => ({ ...current, [`cap__${id}`]: "" }));
-    setFiles((current) => ({ ...current, [id]: file }));
-    setImgTitle({ id, title: "" });
->>>>>>> cb1681ff8cdca28d1d1f3feee5240510d560af87
   });
 
   const imageAddItems = (sectionId) => {
     const sec = reportSections.find((item) => item.id === sectionId);
-    return sec
+    return sec?.images?.length
       ? [{ label: "Add image", onClick: () => addImageToSection(sec.id) }]
       : [{ label: "This section has no image slots", disabled: true }];
   };
@@ -3874,7 +3869,7 @@ export default function ReportGenix() {
         { label: "Remove image", onClick: () => templateImageAction("remove", image, section) },
       );
     }
-     if (sec) items.push(...imageAddItems(sec.id));
+     if (sec?.images?.length) items.push(...imageAddItems(sec.id));
     if (items.length) items.push({ divider: true });
     items.push(
       { label: "Undo", disabled: !changeHistory.length, onClick: undoChange },

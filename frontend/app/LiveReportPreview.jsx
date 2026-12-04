@@ -243,7 +243,7 @@ function ImgBlock({ b, src, onImg }) {
       if (Math.abs(ddx) + Math.abs(ddy) > 1) moved = true;
       if (mode === "move") {
         const l = Math.min(Math.max(left + ddx, 0), room);
-        last = { id: b.id, dx: l - room * factor, h: H, dy: Math.max(ddy, -gap0) };
+        last = { id: b.id, dx: l - room * factor, h: H, dy: Math.max(ddy, -150 * MM - gap0) };
       } else {
         last = { id: b.id, dx: left - room * factor, h: Math.min(Math.max(H + ddy, 20 * MM), 140 * MM), dy: 0 };
       }
@@ -255,13 +255,9 @@ function ImgBlock({ b, src, onImg }) {
       if (!moved) { ctx.setDrag(null); return; }
       if (mode === "move") {
         ctx.commit(`img_offset_x__${b.id}`, (last.dx / MM).toFixed(1));
-<<<<<<< HEAD
         // dropped above / below the page's text: re-anchor the figure so it really sits there
         if (Math.abs(last.dy) > 0.5 && mode === "move" && ctx.reanchor?.(b.id, imgEl, rect0.top + rect0.height / 2 + (ev.clientY - y0))) ctx.commit(`img_gap__${b.id}`, "0");
         else if (Math.abs(last.dy) > 0.5) ctx.commit(`img_gap__${b.id}`, Math.min(200, Math.max(-150, (gap0 + last.dy) / MM)).toFixed(1));
-=======
-        if (Math.abs(last.dy) > 0.5) ctx.commit(`img_gap__${b.id}`, Math.min(200, Math.max(0, (gap0 + last.dy) / MM)).toFixed(1));
->>>>>>> cb1681ff8cdca28d1d1f3feee5240510d560af87
       } else ctx.commit(`img_height__${b.id}`, (last.h / MM).toFixed(0));
     };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
@@ -570,15 +566,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
   const pageSectionRef = useRef([]);
   const data = payload?.data || {};
-  const addTargetRef = useRef(null), newImageRef = useRef(null), prevImageIdsRef = useRef(null), heightsRef = useRef([]);
-  const armAdd = (pageIdx, x, y) => {
-    if (!Number.isFinite(pageIdx) || pageIdx < 0) return;
-    const page = viewRef.current?.querySelector(`[data-page="${pageIdx}"]`);
-    const direct = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y)?.closest?.("[data-pid]") : null;
-    const paragraphs = [...(page?.querySelectorAll("[data-pid]") || [])].filter((el) => !el.dataset.pid.startsWith("added-"));
-    const nearest = Number.isFinite(y) ? paragraphs.filter((el) => el.getBoundingClientRect().top <= y).pop() : paragraphs.at(-1);
-    addTargetRef.current = { page: pageIdx, pid: direct?.dataset.pid || nearest?.dataset.pid || "", at: Date.now() };
-  };
 
   // A table added between paragraphs flows with the text: a spacer block as tall as the table is inserted after the
   // anchor block (`after`, e.g. "p:<pid>"), so the paragraphs that follow move down. flowKey keeps the memo stable.
@@ -599,6 +586,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     });
     return out;
   }, [serverBlocks, flowKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Add image" placement: remember which page the add was started from, so the new image can be fitted onto it.
+  const addTargetRef = useRef(null), newImageRef = useRef(null), prevImageIdsRef = useRef(null), heightsRef = useRef([]);
+  const armAdd = (pageIdx) => { if (Number.isFinite(pageIdx) && pageIdx >= 0) addTargetRef.current = { page: pageIdx, at: Date.now() }; };
 
   // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
   const { pages, pageMeta } = useMemo(() => {
@@ -649,6 +639,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     else if (m.blank) o.blank.splice(m.op, 1); else o.del.push({ sec: m.sec, rel: m.rel });
     onFieldChange?.("pgops", JSON.stringify(o));
   };
+
   useEffect(() => {
     onPageCount?.(pages.length);
     onRegisterApi?.({
@@ -779,7 +770,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (added && target && Date.now() - target.at < 300000) {
       newImageRef.current = { id: added, page: target.page };
       addTargetRef.current = null;
-<<<<<<< HEAD
       // Place the figure immediately before the last editable paragraph on the page. This keeps it above
       // content such as the deformation result, and ties it to that content if pagination changes.
       const onPage = pages[target.page] || [];
@@ -794,9 +784,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
           break;
         }
       }
-=======
-      if (target.pid) onFieldChange?.(`img_after__${added}`, target.pid);
->>>>>>> cb1681ff8cdca28d1d1f3feee5240510d560af87
     }
   }, [imageIds]);
   useEffect(() => {
@@ -1099,7 +1086,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const paraEl = e.target.closest?.("[data-pid]");
     const pageEl = e.target.closest?.("[data-page]");
     e.preventDefault();
-    armAdd(pageEl ? Number(pageEl.dataset.page) : -1, e.clientX, e.clientY);
+    armAdd(pageEl ? Number(pageEl.dataset.page) : -1);
     const comp = e.target.closest?.("[data-compl-row]");
     if (editable && comp) {
       setMenu({ x: e.clientX, y: e.clientY, ctx: { compl: Number(comp.dataset.complRow), section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "" } });
@@ -1109,7 +1096,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       paraEl, pid: paraEl?.dataset.pid || "",
       field: e.target.closest?.("[data-f]")?.dataset.f || "",
       image: e.target.closest?.("[data-img]")?.dataset.img || "",
-      section: paraEl?.dataset.pid?.split("__")[0] || (pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : ""),
+      section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "",
     } });
   };
 
@@ -1256,7 +1243,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     subMenu: (x, y, sec) => setMenu({ x, y, ctx: { only: "compliance", subSec: sec } }),
     table: (act, kind, index, x, y, section) => {
       if (act === "add") {
-        if (kind === "images") armAdd(Number(document.elementFromPoint(x, y)?.closest?.("[data-page]")?.dataset.page), x, y);
+        if (kind === "images") armAdd(Number(document.elementFromPoint(x, y)?.closest?.("[data-page]")?.dataset.page));
         setMenu({ x, y, ctx: { only: kind, section } });
       } else onTableRemove?.(kind, index);
     },
