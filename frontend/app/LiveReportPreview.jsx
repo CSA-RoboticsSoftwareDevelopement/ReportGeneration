@@ -21,13 +21,15 @@ const FONT_CSS =
     .map(([f, w, s]) => `@font-face{font-family:Carlito;src:url(${ASSET}Carlito-${f}.ttf) format("truetype");font-weight:${w};font-style:${s};font-display:block}`)
     .join("") + ".rg-live sup,.rg-live sub{font-size:70%;line-height:0}" +
   // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
+  ".rg-live [data-f]{font-weight:700}" +
+  ".rg-live [data-f] i{font-weight:400}" +
   ".rg-edit [data-f]{cursor:text;border-radius:2px;background:#e8f0fa;box-shadow:inset 0 -1.5px 0 #4F81BD;-webkit-box-decoration-break:clone;box-decoration-break:clone}" +
   ".rg-edit [data-f]:hover{background:#d4e3f5}" +
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
   // empty while focused: show the field name as a hint so the box keeps its size
   ".rg-edit [data-pid]:hover{outline:1px dashed #b8c4d4;outline-offset:2px}" +
   ".rg-para-del{position:absolute;right:0;top:-20pt;z-index:30;display:grid;place-items:center;width:17pt;height:17pt;border:1px solid #ff9cab;border-radius:50%;background:#fff;color:#d51e3c;box-shadow:0 1pt 4pt rgba(0,0,0,.22);cursor:pointer;opacity:0;transition:opacity .15s,transform .15s,background .15s}" +
-  ".rg-edit [data-pid]:hover .rg-para-del,.rg-para-del:focus-visible{opacity:1}" +
+  ".rg-edit [data-pid]:hover .rg-para-del,.rg-edit [data-table-overlay]:hover .rg-para-del,.rg-para-del:focus-visible{opacity:1}" +
   ".rg-para-del:hover{background:#fff0f2;transform:scale(1.08)}.rg-para-del:focus-visible{outline:2px solid #4F81BD;outline-offset:2px}" +
   // table row remove (on hover) and add icons for the compliance / materials tables
   ".rg-row-x{position:absolute;top:2pt;right:2pt;width:13pt;height:13pt;border-radius:50%;border:0;background:#B00020;color:#fff;font:700 7.5pt/13pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:0;transition:opacity .15s;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
@@ -63,6 +65,15 @@ const VIEWS = {
   page: { label: "Fit page", zoom: (w, h) => Math.min(w / (PAGE_W * PX), h / (PAGE_H * PX)) },
   actual: { label: "Actual size (100%)", zoom: () => 1 },
   spread: { label: "Two pages", zoom: (w) => (w - 12) / (2 * PAGE_W * PX) },
+};
+
+/* Stable identity of a top-level block, used to anchor a table (or figure) right after it. */
+const blockKey = (b) => {
+  if (!b) return "";
+  if (b.t === "p" && b.pid) return `p:${b.pid}`;
+  if (b.t === "img") return `i:${b.id}`;
+  if (b.t === "keep") { const im = b.items?.find((x) => x.t === "img"); return im ? `i:${im.id}` : ""; }
+  return "";
 };
 
 /* Added-table geometry: colW = column fractions (sum 1), rowH = row heights in points. */
@@ -222,6 +233,7 @@ function ImgBlock({ b, src, onImg }) {
     document.activeElement?.blur?.(); // release a heading/field still being edited so held reflow is applied
     e.preventDefault(); e.stopPropagation();
     ctx.select(b.id);
+    ctx.setGrid?.(true);
     const x0 = e.clientX, y0 = e.clientY, scale = ctx.zoom() * PX;
     const gap0 = ctx.gap(b.id) * MM;
     let moved = false, last = { id: b.id, dx: left - room * factor, h: H, dy: 0 };
@@ -238,6 +250,7 @@ function ImgBlock({ b, src, onImg }) {
     };
     const up = () => {
       window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      ctx.setGrid?.(false);
       if (!moved) { ctx.setDrag(null); return; }
       if (mode === "move") {
         ctx.commit(`img_offset_x__${b.id}`, (last.dx / MM).toFixed(1));
@@ -347,7 +360,7 @@ function patch(root, data, toc, editable, only = null) {
     el.dataset.empty = v ? "" : "1";
     if (!v) {
       const s = document.createElement("span"), i = document.createElement("i");
-      s.style.color = GREY; i.textContent = `[ ${el.dataset.l} ]`; s.append(i); el.append(s);
+      s.style.color = GREY; s.style.fontWeight = 400; i.textContent = `[ ${el.dataset.l} ]`; s.append(i); el.append(s);
       return;
     }
     v.split("\n").forEach((line, n) => { if (n) el.append(document.createElement("br")); el.append(line); });
@@ -428,7 +441,7 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "", onAddSubsection = null }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, onOverlayTableRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "", onAddSubsection = null }) {
   const editable = Boolean(onFieldChange);
   const dataRef = useRef({});
   const pendingRef = useRef(null), scrolledRef = useRef("");
@@ -436,7 +449,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]")
     || toolbarRef.current?.contains(document.activeElement);
   const [menu, setMenu] = useState(null);
-  const [blocks, setBlocks] = useState(null);
+  const [serverBlocks, setBlocks] = useState(null); // blocks as sent by the report engine
   const [error, setError] = useState("");
   const [rawPages, setRawPages] = useState([]);
   const [fontsReady, setFontsReady] = useState(false);
@@ -454,8 +467,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const zoomRef = useRef(zoom); zoomRef.current = zoom;
   useEffect(() => { onZoomValue?.(zoom); }, [zoom, onZoomValue]);
   const [selImg, setSelImg] = useState(null);
+  const [gridOn, setGridOn] = useState(false); // light alignment grid, shown while an image is moved / resized
   const [drag, setDrag] = useState(null); // live move/resize until the refreshed story arrives
-  useEffect(() => setDrag(null), [blocks]);
+  useEffect(() => setDrag(null), [serverBlocks]);
   const [paraTool, setParaTool] = useState(null); // { pid, top, left, align } while a paragraph is edited
   const [placementDrag, setPlacementDrag] = useState(null);
   const [selectedTextId, setSelectedTextId] = useState("");
@@ -504,6 +518,13 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       setTableDrag(null);
+      if (mode === "move" && last !== value && value.after !== undefined) {
+        // dropped somewhere else: re-anchor to the paragraph above the new position
+        const pageIdx = Number(pageEl.dataset.page);
+        const after = anchorKeyFor(pageIdx, last.top, id);
+        const firstOfSec = pageSection.indexOf(pageSection[pageIdx]);
+        last = { ...last, after, flow: Boolean(after), page: pageIdx + 1, sec: pageSection[pageIdx] || last.sec, rel: firstOfSec < 0 ? last.rel : pageIdx - firstOfSec };
+      }
       if (last !== value) onFieldChange?.(`tbl__${id}`, JSON.stringify(last));
     };
     window.addEventListener("pointermove", move);
@@ -542,15 +563,35 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
   const pageSectionRef = useRef([]);
   const data = payload?.data || {};
-  const addTargetRef = useRef(null), prevImageIdsRef = useRef(null);
+  const addTargetRef = useRef(null), newImageRef = useRef(null), prevImageIdsRef = useRef(null), heightsRef = useRef([]);
   const armAdd = (pageIdx, x, y) => {
     if (!Number.isFinite(pageIdx) || pageIdx < 0) return;
     const page = viewRef.current?.querySelector(`[data-page="${pageIdx}"]`);
     const direct = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y)?.closest?.("[data-pid]") : null;
     const paragraphs = [...(page?.querySelectorAll("[data-pid]") || [])].filter((el) => !el.dataset.pid.startsWith("added-"));
     const nearest = Number.isFinite(y) ? paragraphs.filter((el) => el.getBoundingClientRect().top <= y).pop() : paragraphs.at(-1);
-    addTargetRef.current = { pid: direct?.dataset.pid || nearest?.dataset.pid || "", at: Date.now() };
+    addTargetRef.current = { page: pageIdx, pid: direct?.dataset.pid || nearest?.dataset.pid || "", at: Date.now() };
   };
+
+  // A table added between paragraphs flows with the text: a spacer block as tall as the table is inserted after the
+  // anchor block (`after`, e.g. "p:<pid>"), so the paragraphs that follow move down. flowKey keeps the memo stable.
+  const flowSpacers = Object.entries(data).flatMap(([key, raw]) => {
+    if (!key.startsWith("tbl__")) return [];
+    let v;
+    try { v = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return []; }
+    if (!v || typeof v !== "object" || !v.flow || !v.after) return [];
+    return [{ id: key.slice(5), after: String(v.after), h: Math.round((tblSizes(v).h + (v.title ? 16 : 0) + 8) * 10) / 10 }];
+  }).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const flowKey = JSON.stringify(flowSpacers);
+  const blocks = useMemo(() => {
+    if (!serverBlocks || !flowSpacers.length) return serverBlocks;
+    const out = serverBlocks.slice();
+    flowSpacers.forEach((sp) => {
+      const at = out.findIndex((b) => blockKey(b) === sp.after);
+      if (at >= 0) out.splice(at + 1, 0, { t: "sp", h: sp.h, tbl: sp.id });
+    });
+    return out;
+  }, [serverBlocks, flowKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
   const { pages, pageMeta } = useMemo(() => {
@@ -581,7 +622,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (m.blank) o.blank.splice(m.op, 1); else o.del.push({ sec: m.sec, rel: m.rel });
     onFieldChange?.("pgops", JSON.stringify(o));
   };
-
   useEffect(() => {
     onPageCount?.(pages.length);
     onRegisterApi?.({
@@ -647,6 +687,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (!blocks || !fontsReady || !measureRef.current) return;
     const kids = measureRef.current.children;
     const heights = blocks.map((_, i) => (kids[i]?.getBoundingClientRect().height || 0) / PX);
+    heightsRef.current = heights;
     setRawPages(paginate(blocks, heights, FRAME_H));
   }, [blocks, fontsReady, imgTick]);
 
@@ -662,6 +703,44 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   }, [pages, blocks]);
   pageSectionRef.current = pageSection;
 
+  const pageIndexOf = (value) => {
+    let index = Math.max(0, Math.floor(Number(value.page || 1)) - 1);
+    if (value.sec && value.rel != null) {
+      const start = pageSection.indexOf(value.sec);
+      if (start >= 0) index = start + Math.max(0, Math.floor(Number(value.rel) || 0));
+    }
+    return index;
+  };
+  // The block a table dropped at `top` (page points) sits right after: the last block whose middle is above it.
+  const anchorKeyFor = (pageIdx, top, selfId) => {
+    const list = pages[pageIdx];
+    if (!list || !blocks || heightsRef.current.length !== blocks.length) return "";
+    const rel = top - FRAME_TOP;
+    let off = 0, best = "";
+    for (const i of list) {
+      const b = blocks[i], h = heightsRef.current[i] || 0;
+      if (b && !(b.t === "sp" && b.tbl === selfId) && off + h / 2 <= rel) best = blockKey(b) || best;
+      off += h;
+    }
+    return best;
+  };
+  // A table just added from the toolbar / right-click menu is anchored to the paragraph above where it was dropped.
+  useEffect(() => {
+    if (!onFieldChange || !blocks || !pages.length || heightsRef.current.length !== blocks.length) return;
+    Object.entries(data).forEach(([key, raw]) => {
+      if (!key.startsWith("tbl__")) return;
+      const id = key.slice(5);
+      if (!(Date.now() - parseInt(id.slice(3), 36) < 60000)) return; // ids are tbl<timestamp>: only fresh tables
+      let v;
+      try { v = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
+      if (!v || typeof v !== "object" || v.after !== undefined) return;
+      const after = anchorKeyFor(pageIndexOf(v), Number(v.top), id);
+      onFieldChange(key, JSON.stringify({ ...v, after, flow: Boolean(after) }));
+    });
+  }, [data, pages, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A newly added image that does not fit in the space left on the page it was added from is pushed to the next
+  // page by the paginator. Detect that and shrink the image (img_height__) so it stays on the page it was added to.
   useEffect(() => {
     const prev = prevImageIdsRef.current;
     prevImageIdsRef.current = new Set(imageIds);
@@ -669,10 +748,29 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const added = imageIds.find((id) => !prev.has(id));
     const target = addTargetRef.current;
     if (added && target && Date.now() - target.at < 45000) {
+      newImageRef.current = { id: added, page: target.page };
       addTargetRef.current = null;
       if (target.pid) onFieldChange?.(`img_after__${added}`, target.pid);
     }
   }, [imageIds]);
+  useEffect(() => {
+    const job = newImageRef.current;
+    if (!job || !blocks || !pages.length || !onFieldChange) return;
+    const { id, page: target } = job;
+    const idx = blocks.findIndex((b) => (b.t === "img" && b.id === id) || (b.t === "keep" && b.items?.some((x) => x.t === "img" && x.id === id)));
+    if (idx < 0) return;
+    const img = measureRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`);
+    if (!img || !img.complete || !img.naturalWidth) return; // wait until it is loaded and measured
+    const at = pages.findIndex((p) => p.includes(idx));
+    if (at < 0) return;
+    newImageRef.current = null;
+    if (at !== target + 1 || !pages[target]) return; // already on its page, or not simply pushed one page down
+    if (pages[at].filter((i) => blocks[i]?.t !== "mark")[0] !== idx) return;
+    const used = pages[target].reduce((sum, i) => sum + (heightsRef.current[i] || 0), 0);
+    const overflow = (heightsRef.current[idx] || 0) - (FRAME_H - used);
+    const newH = Math.floor(img.getBoundingClientRect().height / PX - overflow - 4);
+    if (overflow > 0 && newH >= 28) onFieldChange(`img_height__${id}`, (newH / MM).toFixed(0));
+  }, [pages, blocks, imgTick, onFieldChange]);
 
   const editorOverlays = useMemo(() => {
     const result = pages.map(() => []);
@@ -682,6 +780,16 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       let value;
       try { value = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
       if (!value || typeof value !== "object") return;
+      if (kind === "table" && value.flow && value.after && blocks && heightsRef.current.length === blocks.length) {
+        const bi = blocks.findIndex((b) => b.t === "sp" && b.tbl === key.slice(5));
+        const pi = bi >= 0 ? pages.findIndex((p) => p.includes(bi)) : -1;
+        if (pi >= 0 && result[pi]) {
+          let off = 0;
+          for (const i of pages[pi]) { if (i === bi) break; off += heightsRef.current[i] || 0; }
+          result[pi].push({ id: key.slice(5), kind, value: { ...value, top: FRAME_TOP + off } });
+          return;
+        }
+      }
       let index = Math.max(0, Math.floor(Number(value.page || 1)) - 1);
       if (value.sec && value.rel != null) {
         const start = pageSection.indexOf(value.sec);
@@ -690,7 +798,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       if (result[index]) result[index].push({ id: key.slice(5), kind, value });
     });
     return result;
-  }, [data, pages.length, pageSection]);
+  }, [data, pages, blocks, pageSection]);
 
   const placementPoint = (event, pageEl) => {
     const r = pageEl.getBoundingClientRect();
@@ -1073,7 +1181,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   } : {};
 
   const imgCtx = useMemo(() => editable ? {
-    editable: true, selected: selImg, drag, setDrag, select: setSelImg, zoom: () => zoomRef.current,
+    editable: true, selected: selImg, drag, setDrag, setGrid: setGridOn, select: setSelImg, zoom: () => zoomRef.current,
     commit: (k, v) => onFieldChange(k, v),
     gap: (id) => Number(dataRef.current[`img_gap__${id}`]) || 0,
     addSub: (sec) => onAddSubsection?.(sec),
@@ -1125,6 +1233,11 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       <div key={`tbl-${id}`} data-tool-overlay data-table-overlay
         onMouseDown={() => setSelectedTableId(id)}
         style={{ position: "absolute", left: pt(v.x ?? FX), top: pt(v.top ?? 160), width: pt(s.w), zIndex: selected ? 6 : 5, background: v.style?.bodyFill || "#fff", pointerEvents: "auto" }}>
+        {editable && <button type="button" className="rg-para-del" title="Delete this table" aria-label="Delete this table"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onOverlayTableRemove?.(id); setSelectedTableId(""); }}>
+          <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
+        </button>}
         {v.title ? <div className="px-1 py-0.5 text-center text-xs font-semibold text-black">{v.title}</div> : null}
         <div style={{ position: "relative", outline: selected ? "1.5pt solid #2f80ff" : undefined }}>
           <table className="border-collapse text-black" style={{ tableLayout: "fixed", width: "100%", fontSize: pt(Number(v.style?.fontSize) || 10), fontFamily: FAMILY[v.style?.fontFamily] || FAMILY.c }}>
@@ -1215,6 +1328,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
               {/* pages can lag one render behind new blocks (re-paginated before paint): skip stale indices */}
               {page.map((i) => blocks[i] && <div key={i}><Block b={blocks[i]} urls={urls} onImg={onImg} /></div>)}
             </div>
+            {gridOn ? <div aria-hidden="true" style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), zIndex: 4, pointerEvents: "none", boxSizing: "border-box",
+              // one light line grid that fits the report text frame exactly (12 columns x 15 rows)
+              backgroundImage: "linear-gradient(to right, rgba(47,128,255,.28) 0.6pt, transparent 0.6pt), linear-gradient(to bottom, rgba(47,128,255,.28) 0.6pt, transparent 0.6pt)",
+              backgroundSize: `${FW / 12}pt ${FRAME_H / 15}pt`, borderRight: "0.6pt solid rgba(47,128,255,.28)", borderBottom: "0.6pt solid rgba(47,128,255,.28)" }} /> : null}
             {(editorOverlays[k] || []).map(({ id, kind, value }) => kind === "text" ? (
               <TextOverlay key={`txt-${id}`} id={id} value={textDrag?.id === id ? { ...value, x: textDrag.x, top: textDrag.top } : value}
                 editable={editable} editing={paraTool?.kind === "overlay" && paraTool.id === id} autoFocus={id === focusTextId} selected={selectedTextId === id}

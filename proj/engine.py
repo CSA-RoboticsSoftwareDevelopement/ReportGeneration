@@ -406,8 +406,9 @@ class NumCanvas(rl_canvas.Canvas):
         for k, (txt, filled) in enumerate(self.meta.get("footer", [])):
             if k:
                 c.setFillColor(colors.black); c.setFont(FONT, 10.6); c.drawString(x, 29.5, " | "); x += c.stringWidth(" | ", FONT, 10.6)
-            c.setFillColor(colors.black if filled else colors.HexColor("#9A9A9A")); c.setFont(FONT, 10.6)
-            c.drawString(x, 29.5, txt); x += c.stringWidth(txt, FONT, 10.6)
+            ff = FONT_B if filled else FONT   # filled (dynamic) footer values are bold
+            c.setFillColor(colors.black if filled else colors.HexColor("#9A9A9A")); c.setFont(ff, 10.6)
+            c.drawString(x, 29.5, txt); x += c.stringWidth(txt, ff, 10.6)
 
 
 # ----------------------------------------------------------------- context
@@ -493,7 +494,7 @@ class Ctx:
             field_key = "placeholder__" + re.sub(r"[^a-z0-9]+", "_", str(label).casefold()).strip("_")
         value = str(self.d.get(self._dynamic_key(field_key)) or "").strip()
         if value:
-            return escape(value)
+            return f"<b>{escape(value)}</b>"
         placeholder = f'<font color="#9A9A9A"><i>[ {escape(label)} ]</i></font>'
         # Direct hints need stable keys so every grey placeholder opens the dialog
         # and retains its value on the next preview render.
@@ -502,7 +503,7 @@ class Ctx:
         x = self.raw(k)
         if k in ("date", "rev_date") and len(x) == 10 and x[4:5] == "-" and x[7:8] == "-":
             x = f"{x[8:10]}-{x[5:7]}-{x[:4]}"
-        return self._tag(k, escape(x) if x else self.ph(self.labels.get(k, k), key=k))
+        return self._tag(k, f"<b>{escape(x)}</b>" if x else self.ph(self.labels.get(k, k), key=k))
     def text(self, k):
         x = self.raw(k)
         return self._tag(k, escape(x).replace("\n", "<br/>") if x else self.ph(self.labels.get(k, k), key=k))
@@ -518,7 +519,7 @@ class Ctx:
         field: it fills itself in as soon as the input values it depends on are entered."""
         return f'<font color="#9A9A9A"><i>[ {escape(label)} ]</i></font>'
     def num(self, x, fmt="{:,.2f}", label="calc"):
-        out = fmt.format(x) if x is not None else self.calc_ph(label)
+        out = f"<b>{fmt.format(x)}</b>" if x is not None else self.calc_ph(label)   # dynamic values are bold
         # calculated values are marked (not editable) so a paragraph keeps its id when they change
         return f"\ue006{out}\ue007" if (self.html or self.mark) else out
     def nv(self, k, fmt="{:g}", label="calc"):
@@ -526,7 +527,7 @@ class Ctx:
         value = self.n(k)
         # Keep the editable placeholder under a single field marker. Using num()
         # here nests a generic calculation hint inside the actual field tag.
-        out = fmt.format(value) if value is not None else self.ph(self.labels.get(k, label), key=k)
+        out = f"<b>{fmt.format(value)}</b>" if value is not None else self.ph(self.labels.get(k, label), key=k)
         return self._tag(k, out)
 
     def P(self, t, st="body"):
@@ -645,7 +646,7 @@ def strength_block(c, n):
     st, fy = c.n(f"a{n}_stress"), c.n("fy")
     lim = 0.9 * fy if fy else None
     loc = c.raw(f"a{n}_loc").lower()
-    locs = escape(loc) if loc else c.ph("Location of max stress")
+    locs = f"<b>{escape(loc)}</b>" if loc else c.ph("Location of max stress")
     stress = c.nv(f"a{n}_stress", "{:g}", "stress")
     out = [c.P(f"As per the stress distribution results obtained from the finite element analysis, the maximum Von Mises stress of {stress} MPa was observed on {locs}.", "tight"),
            c.P("This value represents the design action effect SX."),
@@ -669,7 +670,7 @@ def sec_cert(c):
     applicant = c.v("applicant")
     address = " ".join(c.raw("applicant_address").split())
     if address:
-        applicant += f" {escape(address)}"
+        applicant += f" <b>{escape(address)}</b>"
     out = [Paragraph(f'RAE No: {c.v("rae_no")}', s["raeno"]),
            b(f'Name and address of Applicant: {applicant}'), b(f'Project Name: {c.v("project_name")}'),
            b(f'Certification No: {c.v("cert_no")}'), b("Product Classification: Trailer Certification"),
@@ -777,8 +778,8 @@ def sec_summary(c):
             rows.append([Paragraph(str(i + 1), s["cellc"]), CellField(widths[1] - 4, f"standard_{i + 1}"), CellField(widths[2] - 4, f"requirement_{i + 1}"), CellField(widths[3] - 4, f"conformity_{i + 1}")])
     elif standards:
         for i, item in enumerate(standards):
-            rows.append([Paragraph(str(i + 1), s["cellc"]), Paragraph(escape(item["standard"]).replace("\n", "<br/>"), s["cell"]),
-                         Paragraph(escape(item["requirement"]).replace("\n", "<br/>"), s["cell"]), Paragraph(escape(item["conformity"]), s["cellc"])])
+            rows.append([Paragraph(str(i + 1), s["cellc"]), Paragraph("<b>" + escape(item["standard"]).replace("\n", "<br/>") + "</b>", s["cell"]),
+                         Paragraph(escape(item["requirement"]).replace("\n", "<br/>"), s["cell"]), Paragraph("<b>" + escape(item["conformity"]) + "</b>", s["cellc"])])
             conformity_key = " ".join(item["conformity"].split()).casefold()
             fill = CONF_FILL.get(conformity_key)
             if fill:
@@ -824,7 +825,7 @@ def _tagged(t, kind, removable):
 def sec_methodology(c):
     s = c.s
     material_rows = c.materials()
-    material_names = [escape(row["material"]) for row in material_rows if row["material"]]
+    material_names = [f"<b>{escape(row['material'])}</b>" for row in material_rows if row["material"]]
     material_description = ", ".join(material_names) if material_names else c.v("material")
     steps = [("Model Preparation:", [f"The CAD model of the {c.v('project_name')} was imported into the FEA software.",
                                      "Geometric simplifications were applied where appropriate to improve computational efficiency without affecting the structural behaviour of the trailer."]),
@@ -846,12 +847,12 @@ def sec_methodology(c):
     elif material_rows:
         for row in material_rows:
             mat.append([
-                Paragraph(escape(str(row["material"] or "—")), s["cellc"]),
-                Paragraph(escape(str(row["fu"] if row["fu"] not in (None, "") else "—")), s["cellc"]),
-                Paragraph(escape(str(row["fy"] if row["fy"] not in (None, "") else "—")), s["cellc"]),
-                Paragraph(escape(str(row["young"] if row["young"] not in (None, "") else "—")), s["cellc"]),
-                Paragraph(escape(str(row["nu"] if row["nu"] not in (None, "") else "—")), s["cellc"]),
-                Paragraph(escape(str(row["rho"] if row["rho"] not in (None, "") else "—")), s["cellc"]),
+                Paragraph("<b>" + escape(str(row["material"] or "—")) + "</b>", s["cellc"]),
+                Paragraph("<b>" + escape(str(row["fu"] if row["fu"] not in (None, "") else "—")) + "</b>", s["cellc"]),
+                Paragraph("<b>" + escape(str(row["fy"] if row["fy"] not in (None, "") else "—")) + "</b>", s["cellc"]),
+                Paragraph("<b>" + escape(str(row["young"] if row["young"] not in (None, "") else "—")) + "</b>", s["cellc"]),
+                Paragraph("<b>" + escape(str(row["nu"] if row["nu"] not in (None, "") else "—")) + "</b>", s["cellc"]),
+                Paragraph("<b>" + escape(str(row["rho"] if row["rho"] not in (None, "") else "—")) + "</b>", s["cellc"]),
             ])
     else:
         mat.append([Paragraph(c.v(k), s["cellc"]) for k in ("material", "fu", "fy", "young", "nu", "rho")])
@@ -897,7 +898,7 @@ def _math_row(c, cells, align="CENTER", size=11):
             widths.append(max(pdfmetrics.stringWidth(strip(n), FONT_I, size - 2.5), pdfmetrics.stringWidth(strip(dn), FONT_I, size - 2.5)) + 8)
         else:
             row.append(Paragraph(cell, base))
-            widths.append(pdfmetrics.stringWidth(strip(cell), FONT, size) + 6)
+            widths.append(pdfmetrics.stringWidth(strip(cell), FONT_B, size) + 6)
     t = Table([row], colWidths=widths, hAlign=align)
     t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 1),
                            ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
@@ -939,7 +940,7 @@ def sec_a4(c):
     else:
         verdict = RED("This exceeds the 82 MPa fatigue limit - engineer review required."); c.warn.append(f"Analysis {d}: harmonic stress {ns:g} MPa > 82 MPa fatigue limit")
     loc = c.raw("a4_hloc").lower()
-    out += [c.P(f"As per the analysis, the maximum normal stress observed on the {escape(loc) if loc else c.ph('Harmonic stress location')} is {c.nv('a4_nstress', '{:g}', 'Harmonic normal stress')} MPa, which is significantly lower than the allowable yield strength of {c.v('fy')} MPa for {c.v('material')}. The fatigue limit for the material, as specified in AS 4100-2020, Clause 11.6, is 82 MPa for 2 million cycles. This indicates that the trailer is capable of withstanding at least 2 million cycles as required in clause 14.2.2.1. of ADR 62/02 under the specified oscillating force. {verdict}")]
+    out += [c.P(f"As per the analysis, the maximum normal stress observed on the {('<b>' + escape(loc) + '</b>') if loc else c.ph('Harmonic stress location')} is {c.nv('a4_nstress', '{:g}', 'Harmonic normal stress')} MPa, which is significantly lower than the allowable yield strength of {c.v('fy')} MPa for {c.v('material')}. The fatigue limit for the material, as specified in AS 4100-2020, Clause 11.6, is 82 MPa for 2 million cycles. This indicates that the trailer is capable of withstanding at least 2 million cycles as required in clause 14.2.2.1. of ADR 62/02 under the specified oscillating force. {verdict}")]
     if os.path.isfile(FATIGUE):
         out.append(KeepTogether([Slot(open(FATIGUE, "rb").read(), "Fatigue", 73), c.P("Fatigue Criteria as stated in AS 4100-2020", "cap")]))
     return out + [PageBreak()]
@@ -1109,10 +1110,10 @@ def sec_concl(c):
     a = c.v("atm")
     stds = _join(_std_codes(c)) if _std_codes(c) else "ADR 62/02 and AS 4100:2020"
     return [PageMarker("concl", toc=True), c.main(HN("6.", "CONCLUSION")),
-            c.P(f"The structural assessment of the {a} kg ATM trailer was carried out in accordance with the requirements of {escape(stds)}."),
+            c.P(f"The structural assessment of the {a} kg ATM trailer was carried out in accordance with the requirements of <b>{escape(stds)}</b>."),
             c.P("<b>This assessment assumes that the trailer is in a new condition with no material degradation, manufacturing defects, or damage.</b> Exposure to environmental and service-related effects, such as corrosion, wear, or mechanical damage, may significantly reduce the structural capacity of the trailer and its ability to safely support the rated ATM."),
-            c.P(f"The assessment included static and dynamic load cases in accordance with {escape(_join(_std_codes(c)[:1]) if _std_codes(c) else 'ADR 62/02')} to evaluate the structural response of the trailer, including stress distribution, fatigue performance, and the effects of braking. The applied loading and boundary conditions were selected to represent the actual loading conditions of the trailer, including load transfer through the coupling connection and suspension mounting locations."),
-            c.P(f"The results demonstrate that the assessed components satisfy the applicable strength and fatigue requirements of {escape(stds)} for a {a} kg ATM trailer."),
+            c.P(f"The assessment included static and dynamic load cases in accordance with <b>{escape(_join(_std_codes(c)[:1]) if _std_codes(c) else 'ADR 62/02')}</b> to evaluate the structural response of the trailer, including stress distribution, fatigue performance, and the effects of braking. The applied loading and boundary conditions were selected to represent the actual loading conditions of the trailer, including load transfer through the coupling connection and suspension mounting locations."),
+            c.P(f"The results demonstrate that the assessed components satisfy the applicable strength and fatigue requirements of <b>{escape(stds)}</b> for a {a} kg ATM trailer."),
             c.P("This assessment is limited to the standards and requirements specified in Chapter 2 – Summary of Compliance."),
             c.P("The periodic inspection and maintenance should be undertaken, and a structural safety reassessment should be conducted if material degradation or damage is identified to ensure continued compliance with the applicable design requirements."),
             PageBreak()]
@@ -1156,7 +1157,7 @@ def _build_compliance_analysis(c, section):
     if stress is not None or loc or de is not None:
         out.append(c.P("Analysis results", "h2"))
         if stress is not None: out.append(c.P(f"Maximum stress (neglecting local): {c.num(stress, '{:g}', 'stress')} MPa"))
-        if loc: out.append(c.P(f"Location of maximum stress: {escape(loc)}"))
+        if loc: out.append(c.P(f"Location of maximum stress: <b>{escape(loc)}</b>"))
         if de is not None: out.append(c.P(f"Maximum deformation: {c.num(de, '{:g}', 'deformation')} mm"))
     for image in section.get("images", []):
         out += c.slot(image["id"], image["label"], image["h"])
