@@ -499,11 +499,12 @@ class Ctx:
         # Direct hints need stable keys so every grey placeholder opens the dialog
         # and retains its value on the next preview render.
         return self._tag(field_key, placeholder, label=label) if key is None else placeholder
-    def v(self, k):
+    def v(self, k, bold=True):
         x = self.raw(k)
         if k in ("date", "rev_date") and len(x) == 10 and x[4:5] == "-" and x[7:8] == "-":
             x = f"{x[8:10]}-{x[5:7]}-{x[:4]}"
-        return self._tag(k, f"<b>{escape(x)}</b>" if x else self.ph(self.labels.get(k, k), key=k))
+        shown = (f"<b>{escape(x)}</b>" if bold else escape(x)) if x else self.ph(self.labels.get(k, k), key=k)
+        return self._tag(k, shown)
     def text(self, k):
         x = self.raw(k)
         return self._tag(k, escape(x).replace("\n", "<br/>") if x else self.ph(self.labels.get(k, k), key=k))
@@ -671,13 +672,17 @@ def deform_text(c, n):
 def sec_cert(c):
     s = c.s
     b = lambda t: Paragraph(t, s["p1b"])
-    applicant = c.v("applicant")
+    # label bold, typed value regular weight
+    kv = lambda label, value: Paragraph(f"<b>{label}</b> {value}", s["p1"])
+    applicant = c.v("applicant", bold=False)
     address = " ".join(c.raw("applicant_address").split())
     if address:
-        applicant += f" <b>{escape(address)}</b>"
+        applicant += f" {escape(address)}"
     out = [Paragraph(f'RAE No: {c.v("rae_no")}', s["raeno"]),
-           b(f'Name and address of Applicant: {applicant}'), b(f'Project Name: {c.v("project_name")}'),
-           b(f'Certification No: {c.v("cert_no")}'),Paragraph("<b>Product Classification:</b> Trailer Certification", s["p1"]),
+           kv("Name and address of Applicant:", applicant),
+           kv("Project Name:", c.v("project_name", bold=False)),
+           kv("Certification No:", c.v("cert_no", bold=False)),
+           Paragraph("<b>Product Classification:</b> Trailer Certification", s["p1"]),
            b("Certification was carried within following scope"), b("Australian Standards:")]
     codes = [] if c.tpl else _std_codes(c)
     items = [_std_line(x) for x in codes] or [c.ph("Enter standards in Summary of Compliance")]
@@ -685,7 +690,7 @@ def sec_cert(c):
     out += [Spacer(1, 16), Paragraph("The assessment process has been carried out in accordance with the individual rules and conditions agreed with the applicant.", s["p1"]),
             Paragraph("<b>Valid till: 5 Years From issue date (Yearly Inspection required)</b>", s["p1"]), Spacer(1, 18)]
     hdr = [Paragraph(x, s["celb"]) for x in ["Revision", "Date", "Revision Details", "Prepared By", "Checked By"]]
-    row = [Paragraph(c.v(k), s["cellc"]) for k in ["rev", "rev_date", "rev_details", "prepared_by", "checked_by"]]
+    row = [Paragraph(c.v(k, bold=False), s["cellc"]) for k in ["rev", "rev_date", "rev_details", "prepared_by", "checked_by"]]
     out.append(c.tbl([hdr, row], [52, 63, 195, 83, 75], pad=6))
     return out + [PageBreak()]
 

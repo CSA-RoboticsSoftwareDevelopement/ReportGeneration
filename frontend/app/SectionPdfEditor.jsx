@@ -396,8 +396,11 @@ export default function SectionPdfEditor({
   const [previewOpen, setPreviewOpen] = useState(false); /* Preview & Download popup */
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewPage, setPreviewPage] = useState(1);
-const previewScrollRef = useRef(null);
-const previewThumbsRef = useRef(null);
+  const [previewView, setPreviewView] = useState({ mode: "width", z: 1 }); /* "width" | "page" | "custom" (z = multiple of fit-width) */
+  const [previewBox, setPreviewBox] = useState({ w: 0, h: 0 });
+  const previewRatio = useRef(0);
+  const previewScrollRef = useRef(null);
+  const previewThumbsRef = useRef(null);
   // A report variable being typed directly over its grey PDF placeholder.
   const [inlineField, setInlineField] = useState(null);
   const inlineFieldRef = useRef(null);
@@ -1479,7 +1482,6 @@ const previewThumbsRef = useRef(null);
       try { await rebuildRef.current?.(); } finally { setPreviewBusy(false); }
     }
   };
-  
 
   useEffect(() => {
     if (!previewOpen) return undefined;
@@ -1488,7 +1490,65 @@ const previewThumbsRef = useRef(null);
     return () => window.removeEventListener("keydown", onEsc);
   }, [previewOpen]);
 
-  const previewW = typeof window === "undefined" ? 800 : Math.min(820, window.innerWidth - 72);
+  /* Preview popup: clicking a thumbnail scrolls to that page; scrolling the pages updates the active thumbnail. */
+  const goPreviewPage = (n) => {
+    setPreviewPage(n);
+    previewScrollRef.current
+      ?.querySelector(`[data-preview-page="${n}"]`)
+      ?.scrollIntoView({ block: "start" });
+  };
+  const onPreviewScroll = () => {
+    const root = previewScrollRef.current;
+    if (!root) return;
+    const top = root.getBoundingClientRect().top;
+    let active = 1, closest = Infinity;
+    root.querySelectorAll("[data-preview-page]").forEach((el) => {
+      const d = Math.abs(el.getBoundingClientRect().top - top);
+      if (d < closest) { closest = d; active = Number(el.dataset.previewPage); }
+    });
+    setPreviewPage((current) => (current === active ? current : active));
+  };
+  useEffect(() => {
+    if (!previewOpen) return;
+    previewThumbsRef.current?.querySelector(`[data-thumb="${previewPage}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [previewOpen, previewPage]);
+
+  /* Preview popup sizing: pages are sized from the real width of the pages area, so nothing is cut off. */
+  useEffect(() => {
+    if (!previewOpen || previewBusy || !pdf || !info) return undefined;
+    const el = previewScrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(([entry]) => setPreviewBox({ w: entry.contentRect.width, h: entry.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [previewOpen, previewBusy, pdf, info]);
+
+  const previewScaleFor = (p) => {
+    const aw = Math.max(200, previewBox.w - 32), ah = Math.max(200, previewBox.h - 32); /* minus the p-4 padding */
+    const fitW = aw / Math.max(1, p.width);
+    if (previewView.mode === "page") return Math.min(fitW, ah / Math.max(1, p.height));
+    if (previewView.mode === "custom") return fitW * previewView.z;
+    return fitW;
+  };
+  const notePreviewScroll = () => {
+    const el = previewScrollRef.current;
+    if (el) previewRatio.current = el.scrollTop / Math.max(1, el.scrollHeight);
+  };
+  const setPreviewMode = (mode) => { notePreviewScroll(); setPreviewView({ mode, z: 1 }); };
+  const zoomPreview = (factor) => {
+    const p0 = info?.pages?.[0];
+    if (!p0) return;
+    notePreviewScroll();
+    const fitW = Math.max(200, previewBox.w - 32) / p0.width;
+    const current = previewScaleFor(p0) / fitW;
+    setPreviewView({ mode: "custom", z: clamp(Math.round(current * factor * 20) / 20, 0.25, 4) });
+  };
+  useEffect(() => {
+    const el = previewScrollRef.current;
+    if (el && previewRatio.current) el.scrollTop = previewRatio.current * el.scrollHeight;
+    previewRatio.current = 0;
+  }, [previewView, previewBox.w]);
+
   const downloadBtn = "flex h-11 items-center gap-2 rounded-xl bg-[#f84f63] px-5 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]";
   const downloadControl = onDownload ? (
     <button type="button" onClick={onDownload} disabled={previewBusy || !!busy} className={`${downloadBtn} disabled:opacity-50`}>
@@ -2091,55 +2151,68 @@ const previewThumbsRef = useRef(null);
       ) : null}
 
       {/* Preview & Download popup */}
-      {/* Preview & Download popup */}
-{previewOpen ? (
-  <div className="fixed inset-0 z-[130] flex items-center justify-center bg-[#03121f]/90 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Report preview"
-    onMouseDown={(e) => { if (e.target === e.currentTarget) setPreviewOpen(false); }}>
-    <div className="flex h-[70vh] max-h-[640px] w-full max-w-[900px] flex-col overflow-hidden rounded-2xl border border-[#2f5b75] bg-[#0b2038] shadow-2xl">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#16324c] px-4 py-3">
-        <div className="min-w-0">
-          <h3 className="text-base font-semibold text-white">Report preview</h3>
-          <p className="text-[11px] text-[#8faebb]">
-            {previewBusy ? "Building the latest version…" : `Page ${Math.min(previewPage, info?.page_count || 1)} of ${info?.page_count || 0}`}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {downloadControl}
-          <button type="button" onClick={() => setPreviewOpen(false)} aria-label="Close preview" title="Close"
-            className="grid h-9 w-9 place-items-center rounded-full bg-[#16324c] text-[#c8dfe1] hover:bg-[#f84f63] hover:text-[#081f35]"><CloseIcon className="h-4 w-4" /></button>
-        </div>
-      </div>
+      {previewOpen ? (
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-[#03121f]/90 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Report preview"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setPreviewOpen(false); }}>
+          <div className="flex h-[90vh] max-h-[960px] w-full max-w-[1100px] flex-col overflow-hidden rounded-2xl border border-[#2f5b75] bg-[#0b2038] shadow-2xl">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#16324c] px-4 py-3">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-white">Report preview</h3>
+                <p className="text-[11px] text-[#8faebb]">
+                  {previewBusy ? "Building the latest version…" : `Page ${Math.min(previewPage, info?.page_count || 1)} of ${info?.page_count || 0}`}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {!previewBusy && pdf && info ? (
+                  <div className="flex items-center overflow-hidden rounded-xl border border-[#2f5b75] bg-[#0f2a47] text-xs font-semibold text-[#c8dfe1]" role="group" aria-label="Zoom">
+                    <button type="button" onClick={() => zoomPreview(1 / 1.15)} aria-label="Zoom out" title="Zoom out" className="h-9 w-9 text-base hover:bg-[#16395e]">−</button>
+                    <button type="button" onClick={() => setPreviewMode("width")} title="Fit width"
+                      className="h-9 min-w-[54px] border-x border-[#2f5b75] px-2 tabular-nums hover:bg-[#16395e]">
+                      {Math.round(previewScaleFor(info.pages[0]) * 100)}%
+                    </button>
+                    <button type="button" onClick={() => zoomPreview(1.15)} aria-label="Zoom in" title="Zoom in" className="h-9 w-9 text-base hover:bg-[#16395e]">+</button>
+                    <button type="button" onClick={() => setPreviewMode("width")} aria-pressed={previewView.mode === "width"} title="Fit width"
+                      className={`h-9 border-l border-[#2f5b75] px-2.5 ${previewView.mode === "width" ? "bg-[#4F81BD] text-white" : "hover:bg-[#16395e]"}`}>Fit width</button>
+                    <button type="button" onClick={() => setPreviewMode("page")} aria-pressed={previewView.mode === "page"} title="Fit whole page"
+                      className={`h-9 border-l border-[#2f5b75] px-2.5 ${previewView.mode === "page" ? "bg-[#4F81BD] text-white" : "hover:bg-[#16395e]"}`}>Fit page</button>
+                  </div>
+                ) : null}
+                {downloadControl}
+                <button type="button" onClick={() => setPreviewOpen(false)} aria-label="Close preview" title="Close"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-[#16324c] text-[#c8dfe1] hover:bg-[#f84f63] hover:text-[#081f35]"><CloseIcon className="h-4 w-4" /></button>
+              </div>
+            </div>
 
-      {previewBusy || !pdf || !info ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center bg-[#050f1c] text-sm text-[#7f9dab]">
-          {previewBusy || busy
-            ? <span className="inline-flex items-center gap-2"><span className="h-2 w-2 animate-pulse rounded-full bg-[#f84f63]" />Preparing the preview…</span>
-            : "The preview could not be built."}
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1">
-          {/* thumbnails */}
-          <div ref={previewThumbsRef} className="studio-scroll thumbnail-scrollbar-hidden hidden w-[132px] shrink-0 space-y-3 overflow-y-auto border-r border-[#16324c] bg-[#071526] p-3 sm:block">
-            {info.pages.map((p) => {
-              const sc = 104 / Math.max(1, p.width);
-              return (
-                <LazyThumb key={p.number} pdf={pdf} number={p.number} scale={sc} height={p.height * sc} version={version}
-                  active={p.number === previewPage} onClick={() => goPreviewPage(p.number)} />
-              );
-            })}
+            {previewBusy || !pdf || !info ? (
+              <div className="flex min-h-0 flex-1 items-center justify-center bg-[#050f1c] text-sm text-[#7f9dab]">
+                {previewBusy || busy
+                  ? <span className="inline-flex items-center gap-2"><span className="h-2 w-2 animate-pulse rounded-full bg-[#f84f63]" />Preparing the preview…</span>
+                  : "The preview could not be built."}
+              </div>
+            ) : (
+              <div className="flex min-h-0 flex-1">
+                {/* thumbnails */}
+                <div ref={previewThumbsRef} className="studio-scroll thumbnail-scrollbar-hidden hidden w-[132px] shrink-0 space-y-3 overflow-y-auto border-r border-[#16324c] bg-[#071526] p-3 sm:block">
+                  {info.pages.map((p) => {
+                    const sc = 104 / Math.max(1, p.width);
+                    return (
+                      <LazyThumb key={p.number} pdf={pdf} number={p.number} scale={sc} height={p.height * sc} version={version}
+                        active={p.number === previewPage} onClick={() => goPreviewPage(p.number)} />
+                    );
+                  })}
+                </div>
+                {/* pages */}
+                <div ref={previewScrollRef} onScroll={onPreviewScroll} className="studio-scroll min-h-0 min-w-0 flex-1 space-y-4 overflow-auto bg-[#050f1c] p-4">
+                  {info.pages.map((p) => {
+                    const scale = previewScaleFor(p);
+                    return <LazyPage key={p.number} pdf={pdf} number={p.number} scale={scale} width={p.width * scale} height={p.height * scale} version={version} />;
+                  })}
+                </div>
+              </div>
+            )}
           </div>
-          {/* pages */}
-          <div ref={previewScrollRef} onScroll={onPreviewScroll} className="studio-scroll min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto bg-[#050f1c] p-4">
-            {info.pages.map((p) => {
-              const scale = previewW / Math.max(1, p.width);
-              return <LazyPage key={p.number} pdf={pdf} number={p.number} scale={scale} width={previewW} height={p.height * scale} version={version} />;
-            })}
-          </div>
         </div>
-      )}
-    </div>
-  </div>
-) : null}
+      ) : null}
 
       {toast ? (
         <div className={`fixed bottom-4 left-4 z-[140] max-w-[min(92vw,440px)] rounded-xl border px-4 py-3 text-xs shadow-2xl ${toast.kind === "error" ? "border-[#f84f63]/60 bg-[#3a1620] text-[#ffd5da]" : "border-[#3a8f8a]/60 bg-[#0d3739] text-[#d4f5ef]"}`} role="status">
