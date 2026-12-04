@@ -34,20 +34,39 @@ function withTextBox(el) {
 }
 
 function bbox(el) {
-  if (el.type === "arrow") {
+  if (el.type === "arrow" || el.type === "line") {
     return { x: Math.min(el.x, el.x2), y: Math.min(el.y, el.y2), w: Math.abs(el.x2 - el.x), h: Math.abs(el.y2 - el.y) };
   }
   return { x: el.x, y: el.y, w: el.w, h: el.h };
 }
 
+const isLine = (el) => el.type === "arrow" || el.type === "line";
+const isShape = (el) => ["rect", "oval", "angle", "callout"].includes(el.type);
+function rotatePoint(p, cx, cy, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle), x = p.x - cx, y = p.y - cy;
+  return { x: cx + x * c - y * s, y: cy + x * s + y * c };
+}
+function localPoint(el, p) {
+  return rotatePoint(p, el.x + el.w / 2, el.y + el.h / 2, -(el.rotation || 0) * Math.PI / 180);
+}
+function contentBounds(el) {
+  const b = bbox(el);
+  if (!isShape(el) || !el.rotation) return b;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const points = [[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]].map(([x,y]) => rotatePoint({x,y}, cx, cy, el.rotation * Math.PI / 180));
+  const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+
 function handlesOf(el) {
-  if (el.type === "arrow") return [{ name: "start", x: el.x, y: el.y }, { name: "end", x: el.x2, y: el.y2 }];
-  return [
+  if (isLine(el)) return [{ name: "start", x: el.x, y: el.y }, { name: "end", x: el.x2, y: el.y2 }];
+  const handles = [
     { name: "nw", x: el.x, y: el.y },
     { name: "ne", x: el.x + el.w, y: el.y },
     { name: "sw", x: el.x, y: el.y + el.h },
     { name: "se", x: el.x + el.w, y: el.y + el.h },
   ];
+  return isShape(el) && el.rotation ? handles.map((h) => ({ ...h, ...rotatePoint(h, el.x + el.w / 2, el.y + el.h / 2, el.rotation * Math.PI / 180) })) : handles;
 }
 
 function distToSegment(p, el) {
@@ -61,7 +80,8 @@ function distToSegment(p, el) {
 function hitEl(el, p, k) {
   if (!el.visible || el.locked) return false;
   const tol = 8 * k;
-  if (el.type === "arrow") return distToSegment(p, el) <= Math.max(tol, el.lineWidth);
+  if (isLine(el)) return distToSegment(p, el) <= Math.max(tol, el.lineWidth);
+  if (isShape(el) && el.rotation) p = localPoint(el, p);
   return p.x >= el.x - tol / 2 && p.x <= el.x + el.w + tol / 2 && p.y >= el.y - tol / 2 && p.y <= el.y + el.h + tol / 2;
 }
 
@@ -74,6 +94,11 @@ function drawEl(ctx, el) {
   ctx.lineWidth = el.lineWidth || 3;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+  if (isShape(el) && el.rotation) {
+    ctx.translate(el.x + el.w / 2, el.y + el.h / 2);
+    ctx.rotate(el.rotation * Math.PI / 180);
+    ctx.translate(-el.x - el.w / 2, -el.y - el.h / 2);
+  }
   if (el.type === "image") {
     if (el.img) {
       const c = el.crop;
@@ -86,6 +111,16 @@ function drawEl(ctx, el) {
     ctx.beginPath();
     ctx.ellipse(el.x + el.w / 2, el.y + el.h / 2, Math.abs(el.w / 2), Math.abs(el.h / 2), 0, 0, Math.PI * 2);
     ctx.stroke();
+  } else if (el.type === "angle") {
+    ctx.beginPath(); ctx.moveTo(el.x, el.y); ctx.lineTo(el.x, el.y + el.h); ctx.lineTo(el.x + el.w, el.y + el.h); ctx.stroke();
+  } else if (el.type === "callout") {
+    ctx.beginPath();
+    ctx.moveTo(el.x, el.y); ctx.lineTo(el.x + el.w * 0.65, el.y);
+    ctx.lineTo(el.x + el.w, el.y + el.h / 2);
+    ctx.lineTo(el.x + el.w * 0.65, el.y + el.h); ctx.lineTo(el.x, el.y + el.h);
+    ctx.closePath(); ctx.stroke();
+  } else if (el.type === "line") {
+    ctx.beginPath(); ctx.moveTo(el.x, el.y); ctx.lineTo(el.x2, el.y2); ctx.stroke();
   } else if (el.type === "arrow") {
     const head = Math.max(12, el.lineWidth * 4);
     const angle = Math.atan2(el.y2 - el.y, el.x2 - el.x);
@@ -115,7 +150,11 @@ function drawSelection(ctx, el, k) {
   ctx.strokeStyle = "#38bdf8";
   ctx.lineWidth = 1.5 * k;
   ctx.setLineDash([6 * k, 4 * k]);
-  if (el.type !== "arrow") ctx.strokeRect(b.x, b.y, b.w, b.h);
+  if (!isLine(el)) {
+    ctx.save();
+    if (isShape(el) && el.rotation) { ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.rotate(el.rotation * Math.PI / 180); ctx.translate(-b.x - b.w / 2, -b.y - b.h / 2); }
+    ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.restore();
+  }
   ctx.setLineDash([]);
   if (!el.locked) {
     for (const h of handlesOf(el)) {
@@ -184,6 +223,9 @@ const PATHS = {
   arrow: "M5 19L19 5M9 5h10v10",
   rect: "M4 6h16v12H4z",
   oval: "M12 5c5 0 9 3 9 7s-4 7-9 7-9-3-9-7 4-7 9-7z",
+  line: "M4 20L20 4",
+  angle: "M5 4v15h15",
+  callout: "M3 5h12l6 7-6 7H3z",
   text: "M5 6V4h14v2M12 4v16M9 20h6",
   overlay: "M3 5h14v14H3zM3 15l4-4 4 4 3-3 3 3M19 3v6M16 6h6",
   crop: "M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14",
@@ -263,9 +305,10 @@ const TOOLS = [
   { id: "arrow", label: "Arrow (A)", icon: "arrow" },
   { id: "rect", label: "Rectangle (R)", icon: "rect" },
   { id: "oval", label: "Oval (O)", icon: "oval" },
+  { id: "callout", label: "Directional callout", icon: "callout" },
   { id: "text", label: "Text box (T)", icon: "text" },
 ];
-const LABELS = { image: "Image", arrow: "Arrow", rect: "Box", oval: "Oval", text: "Text" };
+const LABELS = { image: "Image", arrow: "Arrow", line: "Line", angle: "Angle", callout: "Directional callout", rect: "Box", oval: "Oval", text: "Text" };
 
 /**
  * Props
@@ -282,6 +325,8 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
   const fileRef = useRef(null);
   const textInputRef = useRef(null);
   const elsRef = useRef([]);
+  const sizeRef = useRef({ w: 900, h: 600 });
+  const whiteRef = useRef(false);
   const hist = useRef({ stack: [], i: -1 });
   const drag = useRef(null);
   const layerCounter = useRef(2);
@@ -292,6 +337,8 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
 
   const [els, setEls] = useState([]);
   const [size, setSize] = useState({ w: 900, h: 600 });
+  const [whiteCanvas, setWhiteCanvas] = useState(false);
+  const canvasDrag = useRef(null);
   const [selectedId, setSelectedId] = useState(null);
   const [tool, setTool] = useState("select");
   const [color, setColor] = useState(COLORS[1]);
@@ -306,13 +353,17 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
   const unit = Math.max(0.5, size.w / 900);
   const selected = els.find((e) => e.id === selectedId) || null;
 
-  const setAll = useCallback((next, record) => {
+  const setAll = useCallback((next, record, canvasSize = sizeRef.current, white = whiteRef.current) => {
     elsRef.current = next;
     setEls(next);
+    sizeRef.current = canvasSize;
+    whiteRef.current = white;
+    setSize(canvasSize);
+    setWhiteCanvas(white);
     if (record) {
       const h = hist.current;
       h.stack = h.stack.slice(0, h.i + 1);
-      h.stack.push(next.map((e) => ({ ...e })));
+      h.stack.push({ elements: next.map((e) => ({ ...e })), size: { ...canvasSize }, white });
       if (h.stack.length > MAX_HISTORY) h.stack.shift();
       h.i = h.stack.length - 1;
       setTick((t) => t + 1);
@@ -367,10 +418,9 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
         if (dead) return;
         layerCounter.current = list.length + 1;
         hist.current = { stack: [], i: -1 };
-        setSize(initialState?.canvas || { w: base.naturalWidth, h: base.naturalHeight });
         setSelectedId(null);
         setCrop(null);
-        setAll(list, true);
+        setAll(list, true, initialState?.canvas || { w: base.naturalWidth, h: base.naturalHeight }, !!initialState?.whiteCanvas);
       } catch {
         /* image failed to load */
       } finally {
@@ -406,6 +456,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
     if (!cv) return;
     const ctx = cv.getContext("2d");
     ctx.clearRect(0, 0, cv.width, cv.height);
+    if (whiteCanvas) { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height); }
     for (const el of els) drawEl(ctx, el);
     const r = cv.getBoundingClientRect();
     const k = r.width ? cv.width / r.width : 1;
@@ -501,7 +552,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
       id: uid(tool), type: tool, name: nextName(tool), color, lineWidth: Math.round(3 * unit * 10) / 10,
       opacity: 1, visible: true, locked: false,
     };
-    const el = tool === "arrow" ? { ...base, x: p.x, y: p.y, x2: p.x, y2: p.y } : { ...base, x: p.x, y: p.y, w: 0, h: 0 };
+    const el = isLine(base) ? { ...base, x: p.x, y: p.y, x2: p.x, y2: p.y } : { ...base, x: p.x, y: p.y, w: 0, h: 0 };
     setAll([...list, el], false);
     setSelectedId(el.id);
     drag.current = { mode: "create", id: el.id, start: p, moved: false };
@@ -527,15 +578,15 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
     const list = elsRef.current.map((el) => {
       if (el.id !== d.id) return el;
       if (d.mode === "create") {
-        if (el.type === "arrow") return { ...el, x2: p.x, y2: p.y };
+        if (isLine(el)) return { ...el, x2: p.x, y2: p.y };
         return { ...el, x: Math.min(d.start.x, p.x), y: Math.min(d.start.y, p.y), w: Math.abs(dx), h: Math.abs(dy) };
       }
       const o = d.orig;
       if (d.mode === "move") {
-        if (el.type === "arrow") return { ...el, x: o.x + dx, y: o.y + dy, x2: o.x2 + dx, y2: o.y2 + dy };
+        if (isLine(el)) return { ...el, x: o.x + dx, y: o.y + dy, x2: o.x2 + dx, y2: o.y2 + dy };
         return { ...el, x: o.x + dx, y: o.y + dy };
       }
-      if (el.type === "arrow") return d.handle === "start" ? { ...el, x: p.x, y: p.y } : { ...el, x2: p.x, y2: p.y };
+      if (isLine(el)) return d.handle === "start" ? { ...el, x: p.x, y: p.y } : { ...el, x2: p.x, y2: p.y };
       const west = d.handle.includes("w"), north = d.handle.includes("n");
       const ax = west ? o.x + o.w : o.x;
       const ay = north ? o.y + o.h : o.y;
@@ -544,7 +595,8 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
         const w = o.w * sc, h = o.h * sc;
         return { ...el, fontSize: Math.max(6, o.fontSize * sc), w, h, x: west ? ax - w : ax, y: north ? ay - h : ay };
       }
-      let nx = p.x, ny = p.y;
+      const local = isShape(o) && o.rotation ? localPoint(o, p) : p;
+      let nx = local.x, ny = local.y;
       if (el.lockAspect) {
         const aspect = o.w / o.h;
         const w = Math.max(8, Math.abs(nx - ax));
@@ -552,7 +604,13 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
         nx = ax + (nx >= ax ? w : -w);
         ny = ay + (ny >= ay ? h : -h);
       }
-      return { ...el, x: Math.min(ax, nx), y: Math.min(ay, ny), w: Math.max(8, Math.abs(nx - ax)), h: Math.max(8, Math.abs(ny - ay)) };
+      const w = Math.max(8, Math.abs(nx - ax)), h = Math.max(8, Math.abs(ny - ay));
+      const x = Math.min(ax, nx), y = Math.min(ay, ny);
+      if (isShape(o) && o.rotation) {
+        const center = rotatePoint({ x: x + w / 2, y: y + h / 2 }, o.x + o.w / 2, o.y + o.h / 2, o.rotation * Math.PI / 180);
+        return { ...el, x: center.x - w / 2, y: center.y - h / 2, w, h };
+      }
+      return { ...el, x, y, w, h };
     });
     liveSet(list);
   };
@@ -569,7 +627,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
     let list = elsRef.current;
     if (d.mode === "create") {
       const el = list.find((x) => x.id === d.id);
-      const tiny = el && (el.type === "arrow" ? Math.hypot(el.x2 - el.x, el.y2 - el.y) < 8 * unit : el.w < 6 && el.h < 6);
+      const tiny = el && (isLine(el) ? Math.hypot(el.x2 - el.x, el.y2 - el.y) < 8 * unit : el.w < 6 && el.h < 6);
       if (tiny) {
         list = list.filter((x) => x.id !== d.id);
         setSelectedId(null);
@@ -596,14 +654,16 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
     const h = hist.current;
     if (h.i <= 0) return;
     h.i -= 1;
-    setAll(h.stack[h.i].map((x) => ({ ...x })), false);
+    const entry = h.stack[h.i];
+    setAll(entry.elements.map((x) => ({ ...x })), false, entry.size, entry.white);
     setTick((t) => t + 1);
   };
   const redo = () => {
     const h = hist.current;
     if (h.i >= h.stack.length - 1) return;
     h.i += 1;
-    setAll(h.stack[h.i].map((x) => ({ ...x })), false);
+    const entry = h.stack[h.i];
+    setAll(entry.elements.map((x) => ({ ...x })), false, entry.size, entry.white);
     setTick((t) => t + 1);
   };
 
@@ -618,7 +678,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
     if (!selected || selected.isBase) return;
     const off = 20 * unit;
     const copy = { ...selected, id: uid(selected.type), name: nextName(selected.type), x: selected.x + off, y: selected.y + off };
-    if (selected.type === "arrow") { copy.x2 = selected.x2 + off; copy.y2 = selected.y2 + off; }
+    if (isLine(selected)) { copy.x2 = selected.x2 + off; copy.y2 = selected.y2 + off; }
     setAll([...elsRef.current, copy], true);
     setSelectedId(copy.id);
   };
@@ -658,6 +718,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
     out.width = size.w;
     out.height = size.h;
     const ctx = out.getContext("2d");
+    if (whiteCanvas) { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, out.width, out.height); }
     for (const el of elsRef.current) drawEl(ctx, el);
     return out;
   };
@@ -666,6 +727,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
     const base = elsRef.current.find((e) => e.isBase);
     return {
       canvas: { w: size.w, h: size.h },
+      whiteCanvas,
       base: base
         ? { x: base.x, y: base.y, w: base.w, h: base.h, crop: base.crop || null, visible: base.visible, opacity: base.opacity, lockAspect: base.lockAspect }
         : null,
@@ -715,8 +777,42 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
         ? { ...e, x: e.x + dx, y: e.y + dy, x2: e.x2 + dx, y2: e.y2 + dy }
         : { ...e, x: e.x + dx, y: e.y + dy }
     );
-    setSize({ w: Math.max(20, Math.round(b.w)), h: Math.max(20, Math.round(b.h)) });
-    setAll(next, true);
+    setAll(next, true, { w: Math.max(20, Math.round(b.w)), h: Math.max(20, Math.round(b.h)) });
+  };
+
+  const startCanvasDrag = (event, handle) => {
+    event.preventDefault(); event.stopPropagation();
+    const bounds = canvasRef.current.getBoundingClientRect();
+    canvasDrag.current = { handle, x: event.clientX, y: event.clientY, scale: bounds.width / size.w,
+      size: { ...size }, elements: elsRef.current.map((el) => ({ ...el })), white: whiteRef.current, changed: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveCanvasDrag = (event) => {
+    const d = canvasDrag.current;
+    if (!d) return;
+    const dx = Math.round((event.clientX - d.x) / d.scale), dy = Math.round((event.clientY - d.y) / d.scale);
+    const bounds = d.elements.map(contentBounds);
+    const minX = Math.min(...bounds.map((b) => b.x), d.size.w), minY = Math.min(...bounds.map((b) => b.y), d.size.h);
+    const maxX = Math.max(...bounds.map((b) => b.x + b.w), 0), maxY = Math.max(...bounds.map((b) => b.y + b.h), 0);
+    const left = d.handle.includes("w") ? Math.max(-dx, Math.ceil(-minX)) : 0;
+    const top = d.handle.includes("n") ? Math.max(-dy, Math.ceil(-minY)) : 0;
+    const right = d.handle.includes("e") ? Math.max(dx, Math.ceil(maxX - d.size.w)) : 0;
+    const bottom = d.handle.includes("s") ? Math.max(dy, Math.ceil(maxY - d.size.h)) : 0;
+    const nextSize = { w: d.size.w + left + right, h: d.size.h + top + bottom };
+    if (nextSize.w < 1 || nextSize.h < 1 || nextSize.w > 16000 || nextSize.h > 16000 || nextSize.w * nextSize.h > 64000000) return;
+    const next = d.elements.map((el) => isLine(el)
+      ? { ...el, x: el.x + left, y: el.y + top, x2: el.x2 + left, y2: el.y2 + top }
+      : { ...el, x: el.x + left, y: el.y + top });
+    d.changed = left !== 0 || right !== 0 || top !== 0 || bottom !== 0;
+    setAll(next, false, nextSize, d.changed || d.white);
+  };
+  const finishCanvasDrag = (event, cancel = false) => {
+    const d = canvasDrag.current;
+    if (!d) return;
+    canvasDrag.current = null;
+    try { event.currentTarget.releasePointerCapture(event.pointerId); } catch {}
+    if (cancel) setAll(d.elements, false, d.size, d.white);
+    else if (d.changed) setAll(elsRef.current, true);
   };
 
   const startCrop = () => {
@@ -775,7 +871,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
         const step = (e.shiftKey ? 10 : 1) * unit;
         const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-        patch(selected.id, selected.type === "arrow"
+        patch(selected.id, isLine(selected)
           ? { x: selected.x + dx, y: selected.y + dy, x2: selected.x2 + dx, y2: selected.y2 + dy }
           : { x: selected.x + dx, y: selected.y + dy });
         return;
@@ -798,7 +894,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
     if (!selected || selected.locked) return;
     const v = parseFloat(value);
     if (!Number.isFinite(v)) return;
-    if (selected.type === "arrow") {
+    if (isLine(selected)) {
       const b = bbox(selected);
       const dx = key === "x" ? v - b.x : 0, dy = key === "y" ? v - b.y : 0;
       patch(selected.id, { x: selected.x + dx, y: selected.y + dy, x2: selected.x2 + dx, y2: selected.y2 + dy });
@@ -815,7 +911,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
 
   const setScale = (value) => {
     const pct = parseFloat(value);
-    if (!selected || selected.locked || selected.type === "arrow" || !Number.isFinite(pct) || pct < 5) return;
+    if (!selected || selected.locked || isLine(selected) || !Number.isFinite(pct) || pct < 5) return;
     const f = pct / 100;
     if (!selected.w0) patch(selected.id, { w0: selected.w, h0: selected.h, fs0: selected.fontSize });
     const w0 = selected.w0 || selected.w, h0 = selected.h0 || selected.h;
@@ -877,8 +973,24 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
           <>
             <span className="max-w-[160px] truncate text-xs font-semibold text-[#38bdf8]">{selected.name}</span>
             {numInput("X", "x")}{numInput("Y", "y")}
-            {selected.type !== "arrow" && <>{numInput("W", "w")}{numInput("H", "h")}</>}
-            {selected.type !== "arrow" && (
+            {!isLine(selected) && <>{numInput("W", "w")}{numInput("H", "h")}</>}
+            {(isShape(selected) || isLine(selected)) && (
+              <>
+                <label className="flex items-center gap-1 text-[11px] text-[#9bbcc0]">Thickness
+                  <input type="number" min="0.5" max="100" step="0.5" value={selected.lineWidth || 3} disabled={selected.locked}
+                    onChange={(event) => { const v = Number(event.target.value); if (v >= 0.5 && v <= 100) patch(selected.id, { lineWidth: v }); }}
+                    className="w-16 rounded-md border border-[#2f5b75] bg-[#0a1f36] px-1.5 py-1 text-xs text-white" />
+                </label>
+                <label className="flex items-center gap-1 text-[11px] text-[#9bbcc0]">Rotation °
+                  <input type="number" value={Math.round(isLine(selected) ? Math.atan2(selected.y2 - selected.y, selected.x2 - selected.x) * 180 / Math.PI : selected.rotation || 0)} disabled={selected.locked}
+                    onChange={(event) => { const degrees = Number(event.target.value); if (!Number.isFinite(degrees)) return;
+                      if (isLine(selected)) { const len = Math.hypot(selected.x2 - selected.x, selected.y2 - selected.y), a = degrees * Math.PI / 180; patch(selected.id, { x2: selected.x + len * Math.cos(a), y2: selected.y + len * Math.sin(a) }); }
+                      else patch(selected.id, { rotation: degrees }); }}
+                    className="w-16 rounded-md border border-[#2f5b75] bg-[#0a1f36] px-1.5 py-1 text-xs text-white" />
+                </label>
+              </>
+            )}
+            {!isLine(selected) && (
               <label className="flex items-center gap-1 text-[11px] text-[#9bbcc0]">
                 Scale %
                 <input
@@ -945,6 +1057,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
       >
         <div className="absolute inset-0 flex items-center justify-center" style={{ paddingBottom: avail.dock + 20 }}>
           {loading && <p className="absolute text-sm text-[#9bbcc0]">Loading imageâ€¦</p>}
+          <div className="relative" style={{ width: dispW, height: dispH }}>
           <canvas
             ref={canvasRef}
             width={size.w}
@@ -960,6 +1073,16 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
             }}
             className="rounded-sm bg-[#06182b] shadow-[0_10px_40px_rgba(0,0,0,.45)] ring-1 ring-black"
           />
+          {!loading && !crop && CROP_HANDLES.map((handle) => {
+            const positions = { nw: [0, 0], n: [50, 0], ne: [100, 0], e: [100, 50], se: [100, 100], s: [50, 100], sw: [0, 100], w: [0, 50] };
+            const cursors = { nw: "nwse-resize", n: "ns-resize", ne: "nesw-resize", e: "ew-resize", se: "nwse-resize", s: "ns-resize", sw: "nesw-resize", w: "ew-resize" };
+            return <button key={handle} type="button" aria-label={`Resize canvas ${handle}`} title="Drag to adjust white space"
+              onPointerDown={(event) => startCanvasDrag(event, handle)} onPointerMove={moveCanvasDrag}
+              onPointerUp={(event) => finishCanvasDrag(event)} onPointerCancel={(event) => finishCanvasDrag(event, true)}
+              style={{ position: "absolute", left: `${positions[handle][0]}%`, top: `${positions[handle][1]}%`, transform: "translate(-50%, -50%)", cursor: cursors[handle], touchAction: "none" }}
+              className="z-10 h-3 w-3 rounded-sm border border-white bg-[#f84f63] shadow" />;
+          })}
+          </div>
         </div>
 
         {/* layers card */}
