@@ -35,8 +35,10 @@ const FONT_CSS =
   // empty while focused: show the field name as a hint so the box keeps its size
   ".rg-edit [data-pid]:hover{outline:1px dashed #b8c4d4;outline-offset:2px}" +
   ".rg-para-del{position:absolute;right:0;top:-20pt;z-index:30;display:grid;place-items:center;width:17pt;height:17pt;border:1px solid #ff9cab;border-radius:50%;background:#fff;color:#d51e3c;box-shadow:0 1pt 4pt rgba(0,0,0,.22);cursor:pointer;opacity:0;transition:opacity .15s,transform .15s,background .15s}" +
-  ".rg-edit [data-pid]:hover .rg-para-del,.rg-edit [data-table-overlay]:hover .rg-para-del,.rg-para-del:focus-visible{opacity:1}" +
+  ".rg-text-del{top:0;height:min(17pt,100%)}.rg-text-del svg{max-width:80%;max-height:80%}" +
+  ".rg-edit [data-pid]:hover .rg-para-del,.rg-edit [data-pid]:focus-within .rg-text-del,.rg-edit [data-table-overlay]:hover .rg-para-del,.rg-para-del:focus-visible{opacity:1}" +
   ".rg-para-del:hover{background:#fff0f2;transform:scale(1.08)}.rg-para-del:focus-visible{outline:2px solid #4F81BD;outline-offset:2px}" +
+  ".rg-text-del:hover{transform:none}" +
   // table row remove (on hover) and add icons for the compliance / materials tables
   ".rg-row-x{position:absolute;top:2pt;right:2pt;width:13pt;height:13pt;border-radius:50%;border:0;background:#B00020;color:#fff;font:700 7.5pt/13pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:0;transition:opacity .15s;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-row:hover .rg-row-x,.rg-row-x:focus-visible{opacity:1}" +
@@ -122,7 +124,7 @@ function Para({ b }) {
   // re-render doesn't rewrite every paragraph (and wipe the value being typed).
   const html = b.__h || (b.__h = { __html: highlightLegend(b.html) });
   if (!s) return <div data-pid={b.pid || undefined} style={{ position: "relative" }}>
-    {b.pid && ctx?.editable && <button type="button" className="rg-para-del" title="Delete this text" aria-label="Delete this text"
+    {b.pid && ctx?.editable && <button type="button" className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
       onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
       <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
     </button>}
@@ -138,7 +140,7 @@ function Para({ b }) {
       <div
         data-pid={b.pid || undefined}
         style={{ ...font, position: "relative", color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined }}>
-        {b.pid && ctx?.editable && <button type="button" className="rg-para-del" title="Delete this text" aria-label="Delete this text"
+        {b.pid && ctx?.editable && <button type="button" className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
           onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
         </button>}
@@ -684,7 +686,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const imageIds = useMemo(() => Object.keys(files || {}).filter((k) => files[k]).sort(), [files]);
   const urls = useMemo(() => Object.fromEntries(imageIds.map((id) => [id, URL.createObjectURL(files[id])])), [files, imageIds]);
   useEffect(() => () => Object.values(urls).forEach((u) => URL.revokeObjectURL(u)), [urls]);
-  const body = JSON.stringify({ ...payload, images: imageIds });
+  // Positioned text, table and PDF image overlays are rendered locally; they do not affect
+  // the engine's HTML story. Avoid rebuilding that story for each overlay edit or drag.
+  const storyData = Object.fromEntries(Object.entries(data).filter(([key]) => !/^(?:txt__|tbl__|img_dx__|img_dy__|img_scale__)/.test(key)));
+  const body = JSON.stringify({ ...payload, data: storyData, images: imageIds });
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -782,7 +787,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const added = imageIds.find((id) => !prev.has(id));
     const target = addTargetRef.current;
     if (added && target && Date.now() - target.at < 300000) {
-      newImageRef.current = { id: added, page: target.page };
+      newImageRef.current = { id: added, page: target.page, blank: Boolean(blankIdOf(target.page) || pageMeta[target.page]?.blank) };
       addTargetRef.current = null;
       // Place the figure immediately before the last editable paragraph on the page. This keeps it above
       // content such as the deformation result, and ties it to that content if pagination changes.
@@ -803,6 +808,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useEffect(() => {
     const job = newImageRef.current;
     if (!job || !blocks || !pages.length || !onFieldChange) return;
+    if (job.blank) { newImageRef.current = null; return; }
     const { id, page: target } = job;
     const idx = blocks.findIndex((b) => (b.t === "img" && b.id === id) || (b.t === "keep" && b.items?.some((x) => x.t === "img" && x.id === id)));
     if (idx < 0) return;

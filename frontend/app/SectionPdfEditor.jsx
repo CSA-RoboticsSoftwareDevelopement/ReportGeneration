@@ -1964,6 +1964,22 @@ export default function SectionPdfEditor({
                   </div>
                 </div>
                 <div className="studio-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 pb-4">
+                  {![
+                    ...(Array.isArray(schema?.general) ? schema.general : []),
+                    ...(Array.isArray(schema?.sections) ? schema.sections.flatMap((item) => item?.fields || []) : []),
+                  ].some((field) => field?.id === "trailer_name") ? (
+                    <label className="block">
+                      <span className={LABEL}>Trailer name</span>
+                      <textarea
+                        className={`${INPUT} mt-1 min-h-[88px] resize-y`}
+                        rows={3}
+                        value={data?.trailer_name ?? ""}
+                        placeholder="Enter the trailer name"
+                        aria-label="Trailer name"
+                        onChange={(event) => setData((current) => ({ ...current, trailer_name: event.target.value }))}
+                      />
+                    </label>
+                  ) : null}
                   {fieldsPanel}
                   <div>
                     {pageSection?.dynamicAnalysis && readSubsections(data[subsectionKey]).length ? (

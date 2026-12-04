@@ -1867,10 +1867,13 @@ def build_word(data=None, images=None, selected=None, template=False, layout=Non
     from docx.oxml.ns import qn
 
     # Use precisely the same input and builder as the ordinary PDF download.
-    pdf_bytes, warnings, _ = build(
+    pdf_bytes, warnings, section_pages = build(
         data=data, images=images, selected=selected, template=template,
         layout=layout, extras=extras, removed=removed,
     )
+    if not template:
+        from report_overlays import apply_editor_overlays
+        pdf_bytes, _ = apply_editor_overlays(pdf_bytes, section_pages, data or {}, images, layout)
     pdf = fitz.open(stream=pdf_bytes, filetype="pdf")
     document = Document()
 

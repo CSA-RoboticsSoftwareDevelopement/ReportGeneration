@@ -3062,7 +3062,6 @@ export default function ReportGenix() {
   const buildGenerationPayload = (output) => {
     const extraImagesPayload = {};
     Object.entries(extraImages).forEach(([sid, images]) => {
-      if (!schema?.sections?.find((section) => section.id === sid)?.images?.length) return;
       extraImagesPayload[sid] = images.filter((img) => files[img.id]).map((img) => ({
         id: img.id,
         label: data[`cap__${img.id}`] || img.label || "",
