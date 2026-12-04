@@ -29,7 +29,7 @@ const FONT_CSS =
   // empty while focused: show the field name as a hint so the box keeps its size
   ".rg-edit [data-pid]:hover{outline:1px dashed #b8c4d4;outline-offset:2px}" +
   ".rg-para-del{position:absolute;right:0;top:-20pt;z-index:30;display:grid;place-items:center;width:17pt;height:17pt;border:1px solid #ff9cab;border-radius:50%;background:#fff;color:#d51e3c;box-shadow:0 1pt 4pt rgba(0,0,0,.22);cursor:pointer;opacity:0;transition:opacity .15s,transform .15s,background .15s}" +
-  ".rg-edit [data-pid]:hover .rg-para-del,.rg-para-del:focus-visible{opacity:1}" +
+  ".rg-edit [data-pid]:hover .rg-para-del,.rg-edit [data-table-overlay]:hover .rg-para-del,.rg-para-del:focus-visible{opacity:1}" +
   ".rg-para-del:hover{background:#fff0f2;transform:scale(1.08)}.rg-para-del:focus-visible{outline:2px solid #4F81BD;outline-offset:2px}" +
   // table row remove (on hover) and add icons for the compliance / materials tables
   ".rg-row-x{position:absolute;top:2pt;right:2pt;width:13pt;height:13pt;border-radius:50%;border:0;background:#B00020;color:#fff;font:700 7.5pt/13pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:0;transition:opacity .15s;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
@@ -441,7 +441,7 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "", onAddSubsection = null }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, onOverlayTableRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "", onAddSubsection = null }) {
   const editable = Boolean(onFieldChange);
   const dataRef = useRef({});
   const pendingRef = useRef(null), scrolledRef = useRef("");
@@ -1234,6 +1234,11 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       <div key={`tbl-${id}`} data-tool-overlay data-table-overlay
         onMouseDown={() => setSelectedTableId(id)}
         style={{ position: "absolute", left: pt(v.x ?? FX), top: pt(v.top ?? 160), width: pt(s.w), zIndex: selected ? 6 : 5, background: v.style?.bodyFill || "#fff", pointerEvents: "auto" }}>
+        {editable && <button type="button" className="rg-para-del" title="Delete this table" aria-label="Delete this table"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onOverlayTableRemove?.(id); setSelectedTableId(""); }}>
+          <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
+        </button>}
         {v.title ? <div className="px-1 py-0.5 text-center text-xs font-semibold text-black">{v.title}</div> : null}
         <div style={{ position: "relative", outline: selected ? "1.5pt solid #2f80ff" : undefined }}>
           <table className="border-collapse text-black" style={{ tableLayout: "fixed", width: "100%", fontSize: pt(Number(v.style?.fontSize) || 10), fontFamily: FAMILY[v.style?.fontFamily] || FAMILY.c }}>

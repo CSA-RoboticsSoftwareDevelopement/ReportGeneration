@@ -1413,6 +1413,11 @@ export default function SectionPdfEditor({
       delete next[`txt__${id}`];
       return next;
     }),
+    onOverlayTableRemove: (id) => setData((current) => {
+      const next = { ...current };
+      delete next[`tbl__${id}`];
+      return next;
+    }),
     toolMode: tool === "textbox" || tool === "table" ? tool : null,
     onToolPlace: ({ kind, page: targetPage, sec, rel, x, y, w, h }) => {
       if (kind === "table") {
