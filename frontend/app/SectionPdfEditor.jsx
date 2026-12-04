@@ -358,7 +358,7 @@ export default function SectionPdfEditor({
   const [version, setVersion] = useState(0);
   const [sectionPages, setSectionPages] = useState({});
   const [page, setPage] = useState(1);
-  const [zoom, setZoom] = useState(1.35);
+  const [zoom, setZoom] = useState(0.95);
   const [liveZoomControlled, setLiveZoomControlled] = useState(false);
   const [autoFit, setAutoFit] = useState(true);
   const [tool, setTool] = useState("select");
@@ -1361,7 +1361,7 @@ export default function SectionPdfEditor({
     const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
     const zw = (el.clientWidth - padX) / pg.width;
     const zh = (el.clientHeight - padY) / pg.height;
-    const next = clamp(Math.min(zw, zh) * 0.99, 0.3, 3.5);
+    const next = clamp(Math.min(zw, zh, 0.95), 0.3, 3.5);
     setZoom((z) => (Math.abs(z - next) < 0.005 ? z : next));
   };
   fitRef.current = fit;

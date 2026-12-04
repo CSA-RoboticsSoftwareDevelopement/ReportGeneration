@@ -243,25 +243,28 @@ function ImgBlock({ b, src, onImg }) {
     ctx.setGrid?.(true);
     const x0 = e.clientX, y0 = e.clientY, scale = ctx.zoom() * PX;
     const gap0 = ctx.gap(b.id) * MM;
+    const rect0 = e.currentTarget.getBoundingClientRect(), imgEl = e.currentTarget;
     let moved = false, last = { id: b.id, dx: left - room * factor, h: H, dy: 0 };
     const move = (ev) => {
       const ddx = (ev.clientX - x0) / scale, ddy = (ev.clientY - y0) / scale;
       if (Math.abs(ddx) + Math.abs(ddy) > 1) moved = true;
       if (mode === "move") {
         const l = Math.min(Math.max(left + ddx, 0), room);
-        last = { id: b.id, dx: l - room * factor, h: H, dy: Math.max(ddy, -gap0) };
+        last = { id: b.id, dx: l - room * factor, h: H, dy: Math.max(ddy, -150 * MM - gap0) };
       } else {
         last = { id: b.id, dx: left - room * factor, h: Math.min(Math.max(H + ddy, 20 * MM), 140 * MM), dy: 0 };
       }
       ctx.setDrag(last);
     };
-    const up = () => {
+    const up = (ev) => {
       window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
       ctx.setGrid?.(false);
       if (!moved) { ctx.setDrag(null); return; }
       if (mode === "move") {
         ctx.commit(`img_offset_x__${b.id}`, (last.dx / MM).toFixed(1));
-        if (Math.abs(last.dy) > 0.5) ctx.commit(`img_gap__${b.id}`, Math.min(200, Math.max(0, (gap0 + last.dy) / MM)).toFixed(1));
+        // dropped above / below the page's text: re-anchor the figure so it really sits there
+        if (Math.abs(last.dy) > 0.5 && mode === "move" && ctx.reanchor?.(b.id, imgEl, rect0.top + rect0.height / 2 + (ev.clientY - y0))) ctx.commit(`img_gap__${b.id}`, "0");
+        else if (Math.abs(last.dy) > 0.5) ctx.commit(`img_gap__${b.id}`, Math.min(200, Math.max(-150, (gap0 + last.dy) / MM)).toFixed(1));
       } else ctx.commit(`img_height__${b.id}`, (last.h / MM).toFixed(0));
     };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
@@ -463,7 +466,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [imgTick, setImgTick] = useState(0);
   const [box, setBox] = useState({ w: 800, h: 600 });
   const [view, setViewState] = useState("width");
-  const [custom, setCustom] = useState(null); // manual zoom (1 = actual size); null = follow the view
+  const [custom, setCustom] = useState(0.95); // open at 95%; null = follow the selected view
   useEffect(() => {
     const v = localStorage.getItem("rg-view"), z = Number(localStorage.getItem("rg-zoom"));
     if (VIEWS[v]) setViewState(v);
@@ -573,15 +576,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
   const pageSectionRef = useRef([]);
   const data = payload?.data || {};
-  const addTargetRef = useRef(null), newImageRef = useRef(null), prevImageIdsRef = useRef(null), heightsRef = useRef([]);
-  const armAdd = (pageIdx, x, y) => {
-    if (!Number.isFinite(pageIdx) || pageIdx < 0) return;
-    const page = viewRef.current?.querySelector(`[data-page="${pageIdx}"]`);
-    const direct = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y)?.closest?.("[data-pid]") : null;
-    const paragraphs = [...(page?.querySelectorAll("[data-pid]") || [])].filter((el) => !el.dataset.pid.startsWith("added-"));
-    const nearest = Number.isFinite(y) ? paragraphs.filter((el) => el.getBoundingClientRect().top <= y).pop() : paragraphs.at(-1);
-    addTargetRef.current = { page: pageIdx, pid: direct?.dataset.pid || nearest?.dataset.pid || "", at: Date.now() };
-  };
 
   // A table added between paragraphs flows with the text: a spacer block as tall as the table is inserted after the
   // anchor block (`after`, e.g. "p:<pid>"), so the paragraphs that follow move down. flowKey keeps the memo stable.
@@ -602,6 +596,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     });
     return out;
   }, [serverBlocks, flowKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Add image" placement: remember which page the add was started from, so the new image can be fitted onto it.
+  const addTargetRef = useRef(null), newImageRef = useRef(null), prevImageIdsRef = useRef(null), heightsRef = useRef([]);
+  const armAdd = (pageIdx) => { if (Number.isFinite(pageIdx) && pageIdx >= 0) addTargetRef.current = { page: pageIdx, at: Date.now() }; };
 
   // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
   const { pages, pageMeta } = useMemo(() => {
@@ -619,22 +616,45 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       } else {
         out.push([...carry, ...p]); meta.push({ sec, rel }); carry = [];
       }
-      ops.blank.forEach((o, op) => { if (o.sec === sec && o.rel === rel) { out.push([]); meta.push({ sec, rel, blank: true, op, id: o.id || `legacy-${op}`, title: o.title || "Add a title here" }); } });
+      ops.blank.forEach((o, op) => { if (!o.at && o.sec === sec && o.rel === rel) { out.push([]); meta.push({ sec, rel, blank: true, op, id: o.id || `legacy-${op}`, title: o.title || "Add a title here" }); } });
     });
     if (carry.length) { out.push(carry); meta.push({ sec: "", rel: 0 }); }
     return { pages: out, pageMeta: meta };
   }, [rawPages, blocks, data.pgops]);
 
-  const addBlankAfter = (m) => { const o = parseOps(data.pgops); o.blank.push({ sec: m.sec, rel: m.rel, id: globalThis.crypto?.randomUUID?.() || `page-${Date.now()}-${Math.random().toString(36).slice(2)}`, title: "Add a title here" }); onFieldChange?.("pgops", JSON.stringify(o)); };
-  const deletePage = (m) => {
-    if (!window.confirm(m.blank ? "Remove this blank page?" : "Delete this page and its content?")) return;
-    const o = parseOps(data.pgops);
-    if (m.blank) o.blank.splice(m.op, 1); else o.del.push({ sec: m.sec, rel: m.rel });
+  // A blank page is a real page of the story (report-style heading you can edit and add figures under). It is tied to the
+  // content that follows it (or, failing that, the content before it) so page numbers and the index move with it.
+  const anchorFor = (k) => {
+    const real = (idxs) => (idxs || []).map((i) => blocks?.[i]).filter((x) => x && x.t !== "mark" && x.t !== "sp" && x.t !== "br");
+    const ref = (x) => !x ? null : x.t === "p" ? (x.pid ? { t: "p", v: x.pid } : null)
+      : x.t === "img" ? { t: "i", v: x.id }
+      : x.t === "keep" ? (() => { const y = (x.items || []).find((z) => z.t === "img"); return y ? { t: "i", v: y.id } : null; })() : null;
+    let j = k + 1; while (j < pages.length && !real(pages[j]).length) j++;
+    const next = real(pages[j])[0], nref = ref(next);
+    if (nref) return { k: "before", ...nref };
+    const prev = real(pages[k]).slice(-1)[0], pref = ref(prev);
+    return pref ? { k: "after", ...pref } : null;
+  };
+  const blankIdOf = (k) => { for (const i of pages[k] || []) { const m = /__blank_(.+)$/.exec(blocks?.[i]?.pid || ""); if (m) return m[1]; } return ""; };
+  const addBlankAfter = (m, k) => {
+    const o = parseOps(data.pgops), at = Number.isFinite(k) ? anchorFor(k) : null;
+    o.blank.push({ sec: m.sec, rel: m.rel, id: globalThis.crypto?.randomUUID?.() || `page-${Date.now()}-${Math.random().toString(36).slice(2)}`, title: "Add a title here", ...(at ? { at } : {}) });
     onFieldChange?.("pgops", JSON.stringify(o));
   };
+  const deletePage = (m, k) => {
+    const bid = Number.isFinite(k) ? blankIdOf(k) : "";
+    if (!window.confirm(m.blank || bid ? "Remove this blank page?" : "Delete this page and its content?")) return;
+    const o = parseOps(data.pgops);
+    if (bid) o.blank = o.blank.filter((x) => x.id !== bid);
+    else if (m.blank) o.blank.splice(m.op, 1); else o.del.push({ sec: m.sec, rel: m.rel });
+    onFieldChange?.("pgops", JSON.stringify(o));
+  };
+
   useEffect(() => {
     onPageCount?.(pages.length);
     onRegisterApi?.({
+      // true while an "add image" started from a page is pending: the figure belongs on that page, not in a designed slot elsewhere
+      hasAddTarget: () => Boolean(addTargetRef.current && Date.now() - addTargetRef.current.at < 300000),
       scrollToPage: (number) => viewRef.current?.querySelector(`[data-page="${Math.max(0, number - 1)}"]`)?.scrollIntoView({ block: "start" }),
       renderThumbnail: (number) => thumbnailRenderRef.current?.(number),
       fitToWidth: () => setView("width"),
@@ -757,10 +777,23 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (!prev) return;
     const added = imageIds.find((id) => !prev.has(id));
     const target = addTargetRef.current;
-    if (added && target && Date.now() - target.at < 45000) {
+    if (added && target && Date.now() - target.at < 300000) {
       newImageRef.current = { id: added, page: target.page };
       addTargetRef.current = null;
-      if (target.pid) onFieldChange?.(`img_after__${added}`, target.pid);
+      // Place the figure immediately before the last editable paragraph on the page. This keeps it above
+      // content such as the deformation result, and ties it to that content if pagination changes.
+      const onPage = pages[target.page] || [];
+      for (let k = onPage.length - 1; k >= 0; k--) {
+        const b = blocks?.[onPage[k]];
+        if (b?.t === "p" && b.pid && /__blank_/.test(b.pid)) { onFieldChange?.(`img_after__${added}`, b.pid); break; } // blank page: figure goes under its title
+        if (b?.t === "p" && b.pid) {
+          onFieldChange?.(`img_before__${added}`, b.pid);
+          // That paragraph starts its page (e.g. the deformation text alone on a page): the figure must start the
+          // page too, otherwise it fills the free space left on the previous page and the paragraph stays behind.
+          if (onPage.find((i) => blocks?.[i]?.t !== "mark") === onPage[k]) onFieldChange?.(`img_pagetop__${added}`, "1");
+          break;
+        }
+      }
     }
   }, [imageIds]);
   useEffect(() => {
@@ -1071,7 +1104,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const paraEl = e.target.closest?.("[data-pid]");
     const pageEl = e.target.closest?.("[data-page]");
     e.preventDefault();
-    armAdd(pageEl ? Number(pageEl.dataset.page) : -1, e.clientX, e.clientY);
+    armAdd(pageEl ? Number(pageEl.dataset.page) : -1);
     const comp = e.target.closest?.("[data-compl-row]");
     if (editable && comp) {
       setMenu({ x: e.clientX, y: e.clientY, ctx: { compl: Number(comp.dataset.complRow), section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "" } });
@@ -1092,7 +1125,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       paraEl, pid: paraEl?.dataset.pid || "",
       field: e.target.closest?.("[data-f]")?.dataset.f || "",
       image: e.target.closest?.("[data-img]")?.dataset.img || "",
-      section: paraEl?.dataset.pid?.split("__")[0] || (pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : ""),
+      section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "",
     } });
   };
 
@@ -1209,15 +1242,37 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     },
   } : {};
 
+  const layoutRef = useRef(null); layoutRef.current = { pages, blocks };
   const imgCtx = useMemo(() => editable ? {
     editable: true, selected: selImg, drag, setDrag, setGrid: setGridOn, select: setSelImg, zoom: () => zoomRef.current,
     commit: (k, v) => onFieldChange(k, v),
     gap: (id) => Number(dataRef.current[`img_gap__${id}`]) || 0,
+    reanchor: (id, imgEl, y) => {
+      const pageEl = imgEl.closest("[data-page]");
+      if (!pageEl) return false;
+      const paras = [...pageEl.querySelectorAll("[data-pid]")].filter((el) => el.dataset.pid);
+      if (!paras.length) return false;
+      const above = paras.filter((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 < y; });
+      const d = dataRef.current, mode = above.length ? "after" : "before";
+      const pid = (above.length ? above[above.length - 1] : paras[0]).dataset.pid;
+      if (mode === "after" ? (d[`img_after__${id}`] === pid && !d[`img_before__${id}`]) : (d[`img_before__${id}`] === pid)) return false;
+      const pageIdx = Number(pageEl.dataset.page), { pages: pg, blocks: bl } = layoutRef.current || {};
+      let top = false;
+      if (mode === "before") {
+        const first = (pg?.[pageIdx] || []).map((i) => bl?.[i]).find((x) => x && x.t !== "mark" && !(x.t === "img" && x.id === id) && !(x.t === "keep" && x.items?.some((y) => y.t === "img" && y.id === id)));
+        top = first?.t === "p" && first.pid === pid; // the text starts the page: the figure must start it too
+      }
+      onFieldChange(`img_before__${id}`, mode === "before" ? pid : "");
+      onFieldChange(`img_after__${id}`, mode === "after" ? pid : "");
+      onFieldChange(`img_pagetop__${id}`, top ? "1" : "");
+      newImageRef.current = { id, page: pageIdx }; // keep it on this page if it would be pushed to the next one
+      return true;
+    },
     addSub: (sec) => onAddSubsection?.(sec),
     subMenu: (x, y, sec) => setMenu({ x, y, ctx: { only: "compliance", subSec: sec } }),
     table: (act, kind, index, x, y, section) => {
       if (act === "add") {
-        if (kind === "images") armAdd(Number(document.elementFromPoint(x, y)?.closest?.("[data-page]")?.dataset.page), x, y);
+        if (kind === "images") armAdd(Number(document.elementFromPoint(x, y)?.closest?.("[data-page]")?.dataset.page));
         setMenu({ x, y, ctx: { only: kind, section } });
       } else onTableRemove?.(kind, index);
     },
@@ -1358,10 +1413,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
           <Fragment key={k}>
           <div data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)", cursor: toolMode === "textbox" ? "crosshair" : undefined }}>
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} />
-            {editable && (pageMeta[k]?.blank || view === "spread") ? (
+            {editable && (pageMeta[k]?.blank || blankIdOf(k) || view === "spread") ? (
               <span className="rg-pgtools" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
-                {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addBlankAfter(pageMeta[k])}>+</button> : null}
-                {pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn rg-pgbtn-del" title="Delete this added page" aria-label="Delete this added page" onClick={() => deletePage(pageMeta[k])}>−</button> : null}
+                {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addBlankAfter(pageMeta[k], k)}>+</button> : null}
+                {pageMeta[k]?.blank || blankIdOf(k) ? <button type="button" className="rg-pgbtn rg-pgbtn-del" title="Delete this added page" aria-label="Delete this added page" onClick={() => deletePage(pageMeta[k], k)}>−</button> : null}
               </span>
             ) : null}
             {pageMeta[k]?.blank ? (() => {
@@ -1396,7 +1451,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
             })() : null}
           </div>
           {editable && pageMeta[k] && !pageMeta[k].blank && view !== "spread" ? <div className="rg-page-insert" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
-            <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addBlankAfter(pageMeta[k])}>+</button>
+            <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addBlankAfter(pageMeta[k], k)}>+</button>
           </div> : null}
           </Fragment>
         ))}
