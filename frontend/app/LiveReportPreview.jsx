@@ -230,7 +230,7 @@ function ImgBlock({ b, src, onImg }) {
       if (Math.abs(ddx) + Math.abs(ddy) > 1) moved = true;
       if (mode === "move") {
         const l = Math.min(Math.max(left + ddx, 0), room);
-        last = { id: b.id, dx: l - room * factor, h: H, dy: Math.max(ddy, -150 * MM - gap0) };
+        last = { id: b.id, dx: l - room * factor, h: H, dy: Math.max(ddy, -gap0) };
       } else {
         last = { id: b.id, dx: left - room * factor, h: Math.min(Math.max(H + ddy, 20 * MM), 140 * MM), dy: 0 };
       }
@@ -241,7 +241,7 @@ function ImgBlock({ b, src, onImg }) {
       if (!moved) { ctx.setDrag(null); return; }
       if (mode === "move") {
         ctx.commit(`img_offset_x__${b.id}`, (last.dx / MM).toFixed(1));
-        if (Math.abs(last.dy) > 0.5) ctx.commit(`img_gap__${b.id}`, Math.min(200, Math.max(-150, (gap0 + last.dy) / MM)).toFixed(1));
+        if (Math.abs(last.dy) > 0.5) ctx.commit(`img_gap__${b.id}`, Math.min(200, Math.max(0, (gap0 + last.dy) / MM)).toFixed(1));
       } else ctx.commit(`img_height__${b.id}`, (last.h / MM).toFixed(0));
     };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
@@ -542,9 +542,15 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
   const pageSectionRef = useRef([]);
   const data = payload?.data || {};
-  // "Add image" placement: remember which page the add was started from, so the new image can be fitted onto it.
-  const addTargetRef = useRef(null), newImageRef = useRef(null), prevImageIdsRef = useRef(null), heightsRef = useRef([]);
-  const armAdd = (pageIdx) => { if (Number.isFinite(pageIdx) && pageIdx >= 0) addTargetRef.current = { page: pageIdx, at: Date.now() }; };
+  const addTargetRef = useRef(null), prevImageIdsRef = useRef(null);
+  const armAdd = (pageIdx, x, y) => {
+    if (!Number.isFinite(pageIdx) || pageIdx < 0) return;
+    const page = viewRef.current?.querySelector(`[data-page="${pageIdx}"]`);
+    const direct = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y)?.closest?.("[data-pid]") : null;
+    const paragraphs = [...(page?.querySelectorAll("[data-pid]") || [])].filter((el) => !el.dataset.pid.startsWith("added-"));
+    const nearest = Number.isFinite(y) ? paragraphs.filter((el) => el.getBoundingClientRect().top <= y).pop() : paragraphs.at(-1);
+    addTargetRef.current = { pid: direct?.dataset.pid || nearest?.dataset.pid || "", at: Date.now() };
+  };
 
   // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
   const { pages, pageMeta } = useMemo(() => {
@@ -641,7 +647,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (!blocks || !fontsReady || !measureRef.current) return;
     const kids = measureRef.current.children;
     const heights = blocks.map((_, i) => (kids[i]?.getBoundingClientRect().height || 0) / PX);
-    heightsRef.current = heights;
     setRawPages(paginate(blocks, heights, FRAME_H));
   }, [blocks, fontsReady, imgTick]);
 
@@ -657,8 +662,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   }, [pages, blocks]);
   pageSectionRef.current = pageSection;
 
-  // A newly added image that does not fit in the space left on the page it was added from is pushed to the next
-  // page by the paginator. Detect that and shrink the image (img_height__) so it stays on the page it was added to.
   useEffect(() => {
     const prev = prevImageIdsRef.current;
     prevImageIdsRef.current = new Set(imageIds);
@@ -666,35 +669,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const added = imageIds.find((id) => !prev.has(id));
     const target = addTargetRef.current;
     if (added && target && Date.now() - target.at < 45000) {
-      newImageRef.current = { id: added, page: target.page };
       addTargetRef.current = null;
-      // Anchor the figure to the last editable paragraph on the page it was added from, so the report puts it
-      // right there (on that page) instead of at the end of the whole section.
-      const onPage = pages[target.page] || [];
-      for (let k = onPage.length - 1; k >= 0; k--) {
-        const b = blocks?.[onPage[k]];
-        if (b?.t === "p" && b.pid) { onFieldChange?.(`img_after__${added}`, b.pid); break; }
-      }
+      if (target.pid) onFieldChange?.(`img_after__${added}`, target.pid);
     }
   }, [imageIds]);
-  useEffect(() => {
-    const job = newImageRef.current;
-    if (!job || !blocks || !pages.length || !onFieldChange) return;
-    const { id, page: target } = job;
-    const idx = blocks.findIndex((b) => (b.t === "img" && b.id === id) || (b.t === "keep" && b.items?.some((x) => x.t === "img" && x.id === id)));
-    if (idx < 0) return;
-    const img = measureRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`);
-    if (!img || !img.complete || !img.naturalWidth) return; // wait until it is loaded and measured
-    const at = pages.findIndex((p) => p.includes(idx));
-    if (at < 0) return;
-    newImageRef.current = null;
-    if (at !== target + 1 || !pages[target]) return; // already on its page, or not simply pushed one page down
-    if (pages[at].filter((i) => blocks[i]?.t !== "mark")[0] !== idx) return;
-    const used = pages[target].reduce((sum, i) => sum + (heightsRef.current[i] || 0), 0);
-    const overflow = (heightsRef.current[idx] || 0) - (FRAME_H - used);
-    const newH = Math.floor(img.getBoundingClientRect().height / PX - overflow - 4);
-    if (overflow > 0 && newH >= 40) onFieldChange(`img_height__${id}`, (newH / MM).toFixed(0));
-  }, [pages, blocks, imgTick, onFieldChange]);
 
   const editorOverlays = useMemo(() => {
     const result = pages.map(() => []);
@@ -967,7 +945,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const paraEl = e.target.closest?.("[data-pid]");
     const pageEl = e.target.closest?.("[data-page]");
     e.preventDefault();
-    armAdd(pageEl ? Number(pageEl.dataset.page) : -1);
+    armAdd(pageEl ? Number(pageEl.dataset.page) : -1, e.clientX, e.clientY);
     const comp = e.target.closest?.("[data-compl-row]");
     if (editable && comp) {
       setMenu({ x: e.clientX, y: e.clientY, ctx: { compl: Number(comp.dataset.complRow), section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "" } });
@@ -977,7 +955,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       paraEl, pid: paraEl?.dataset.pid || "",
       field: e.target.closest?.("[data-f]")?.dataset.f || "",
       image: e.target.closest?.("[data-img]")?.dataset.img || "",
-      section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "",
+      section: paraEl?.dataset.pid?.split("__")[0] || (pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : ""),
     } });
   };
 
@@ -1102,7 +1080,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     subMenu: (x, y, sec) => setMenu({ x, y, ctx: { only: "compliance", subSec: sec } }),
     table: (act, kind, index, x, y, section) => {
       if (act === "add") {
-        if (kind === "images") armAdd(Number(document.elementFromPoint(x, y)?.closest?.("[data-page]")?.dataset.page));
+        if (kind === "images") armAdd(Number(document.elementFromPoint(x, y)?.closest?.("[data-page]")?.dataset.page), x, y);
         setMenu({ x, y, ctx: { only: kind, section } });
       } else onTableRemove?.(kind, index);
     },
