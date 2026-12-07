@@ -124,7 +124,7 @@ function Para({ b }) {
   // re-render doesn't rewrite every paragraph (and wipe the value being typed).
   const html = b.__h || (b.__h = { __html: highlightLegend(b.html) });
   if (!s) return <div data-pid={b.pid || undefined} style={{ position: "relative" }}>
-    {b.pid && ctx?.editable && <button type="button" className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
+    {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
       onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
       <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
     </button>}
@@ -140,7 +140,7 @@ function Para({ b }) {
       <div
         data-pid={b.pid || undefined}
         style={{ ...font, position: "relative", color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined }}>
-        {b.pid && ctx?.editable && <button type="button" className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
+        {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
           onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
         </button>}
@@ -1023,7 +1023,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       return;
     }
     const text = el.innerText.trim(); // keep non-breaking spaces: they are part of the default wording (bullets)
-    if (text !== (el.dataset.orig || "").trim()) onFieldChange(`para__${el.dataset.pid}`, text); // "" restores the default
+    if (text !== (el.dataset.orig || "").trim()) onFieldChange(/^cap__/.test(el.dataset.pid) ? el.dataset.pid : `para__${el.dataset.pid}`, text); // "" restores the default (a figure title is saved as cap__<id>)
     else el.innerHTML = el.rgHtml; // unchanged: put this paragraph's own live value spans back
     delete el.dataset.orig;
     delete el.rgHtml;
@@ -1101,7 +1101,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const items = [];
     if (editable && ctx.pid) {
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
-      if (data[`para__${ctx.pid}`]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(`para__${ctx.pid}`, "") });
+      { const k = /^cap__/.test(ctx.pid) ? ctx.pid : `para__${ctx.pid}`; if (data[k]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(k, "") }); }
     }
     const tidy = tidyMenu(contextMenu?.({ field: ctx.field, image: ctx.image, section: ctx.section }) || []);
     if (editable && ctx.place && onToolPlace) {
@@ -1266,7 +1266,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     reanchor: (id, imgEl, y) => {
       const pageEl = imgEl.closest("[data-page]");
       if (!pageEl) return false;
-      const paras = [...pageEl.querySelectorAll("[data-pid]")].filter((el) => el.dataset.pid);
+      const paras = [...pageEl.querySelectorAll("[data-pid]")].filter((el) => el.dataset.pid && !/^cap__/.test(el.dataset.pid));
       if (!paras.length) return false;
       const above = paras.filter((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 < y; });
       const d = dataRef.current, mode = above.length ? "after" : "before";

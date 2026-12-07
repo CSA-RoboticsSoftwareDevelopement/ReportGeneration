@@ -582,6 +582,7 @@ class Ctx:
                 spaceBefore=CAPTION_GAP_PT if caption_position != "above" else 0,
                 spaceAfter=CAPTION_GAP_PT if caption_position == "above" else self.s["cap"].spaceAfter)
         caption = Paragraph(escape(cap), cap_style)
+        caption.rg_pid = "cap__" + sid   # live preview: the figure title is editable in place (saved as cap__<id>)
         try: gap = max(-150.0, min(float(self.raw("img_gap__" + sid) or 0), 200))
         except ValueError: gap = 0
         parts = [caption, image] if caption_position == "above" else [image, caption]
