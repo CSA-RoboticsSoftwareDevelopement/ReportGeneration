@@ -1,4 +1,4 @@
-import collections, hashlib, io, json, os, secrets, time, urllib.parse
+import collections, hashlib, io, json, logging, os, secrets, time, urllib.parse
 from fastapi import FastAPI, Request, UploadFile, File, Form
 from fastapi.responses import RedirectResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -89,7 +89,17 @@ def require_csrf(request: Request):
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    response = await call_next(request)
+    report_store = request.url.path.startswith("/api/report-store/")
+    started = time.perf_counter() if report_store else 0
+    try:
+        response = await call_next(request)
+    except Exception:
+        if report_store:
+            logging.getLogger("uvicorn.error").exception("Report store request failed: %s %s after %.0f ms", request.method, request.url.path, (time.perf_counter() - started) * 1000)
+        raise
+    if report_store:
+        logger = logging.getLogger("uvicorn.error")
+        (logger.warning if response.status_code >= 400 else logger.info)("Report store request: %s %s status=%s duration_ms=%.0f", request.method, request.url.path, response.status_code, (time.perf_counter() - started) * 1000)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")

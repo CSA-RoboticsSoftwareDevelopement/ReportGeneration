@@ -9,6 +9,7 @@ import PdfEditor from "./PdfEditor";
 import TourGuide from "./TourGuide";
 import SectionPdfEditor from "./SectionPdfEditor";
 import LiveReportPreview from "./LiveReportPreview";
+import { mergeRestoredMedia, restoreReportMedia, retryRequest } from "./reportMediaRestore.mjs";
 import {   useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 
@@ -2314,6 +2315,10 @@ export default function ReportGenix() {
   const syncedImages = useRef({});           // { [reportId]: { current: {imageId: File}, original: {...} } }
   const lastSaved = useRef({});              // { [reportId]: change key }
   const hydratedRef = useRef("");
+  const restoreRef = useRef({ sequence: 0, controller: null, pending: null, cache: {} });
+  const [restoreState, setRestoreState] = useState({ status: "idle", id: "" });
+  const mediaSnapshotRef = useRef(null);
+  const [reportListAttempt, setReportListAttempt] = useState(0);
   const historyCurrent = useRef(null);
   const skipHistory = useRef(false);
 
@@ -2388,6 +2393,7 @@ export default function ReportGenix() {
   const [editingImage, setEditingImage] = useState(null); /* { id, label, url, originalFile } */
   const [originals, setOriginals] = useState(() => navigationMedia.originals); /* { [imageId]: untouched original File } */
   const [editorStates, setEditorStates] = useState(() => navigationMedia.editorStates); /* { [imageId]: saved layers } */
+  mediaSnapshotRef.current = { files, originals, editorStates };
   const [preview, setPreview] = useState(null); /* { pages: [{page,dataUrl}], section_pages: {...} } */
   const [previewSectionId, setPreviewSectionId] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -2833,6 +2839,9 @@ export default function ReportGenix() {
       syncedImages.current = {};
       lastSaved.current = {};
       hydratedRef.current = ""; 
+      restoreRef.current.controller?.abort();
+      restoreRef.current = { sequence: restoreRef.current.sequence + 1, controller: null, pending: null, cache: {} };
+      setRestoreState({ status: "idle", id: "" });
       MEDIA.files = {}; MEDIA.originals = {}; MEDIA.editorStates = {};
       navigationMedia = { files: {}, originals: {}, editorStates: {}, extraImages: {}, removedSchemaImages: {} };
       WORK.data = null;
@@ -3235,22 +3244,24 @@ export default function ReportGenix() {
   useEffect(() => {
     if (!userKey || !csrf) return;
     let dead = false;
+    const controller = new AbortController();
     (async () => {
       try {
-        const [r, f] = await Promise.all([request("/api/report-store/reports"), request("/api/report-store/folders")]);
+        const [r, f] = await Promise.all([retryRequest(request, "/api/report-store/reports", { signal: controller.signal }), retryRequest(request, "/api/report-store/folders", { signal: controller.signal })]);
         const rj = await r.json();
         const fj = await f.json();
         if (dead) return;
         rj.reports.forEach((x) => syncedReports.current.add(x.id));
         setReports(rj.reports);
         setFolders(fj.folders);
+        setReportsLoaded(true);
+        setRestoreState((state) => state.status === "list-error" ? { status: "idle", id: "" } : state);
       } catch (e) {
-        console.error("Could not load reports", e);
+        if (!dead && e.name !== "AbortError") { console.error("Could not load reports", e); setRestoreState({ status: "list-error", id: "" }); }
       }
-      if (!dead) setReportsLoaded(true);
     })();
-    return () => { dead = true; };
-  }, [userKey, csrf, request]);
+    return () => { dead = true; controller.abort(); };
+  }, [userKey, csrf, request, reportListAttempt]);
 
   // The session draft can outlive its report. Clear that stale selection before
   // the autosave effects below get a chance to recreate the deleted server row.
@@ -3263,6 +3274,7 @@ export default function ReportGenix() {
   /* Keep the current report's card up to date (only when something really changed). */
   useEffect(() => {
     if (!schema || !reportsLoaded || !user) return;
+    if (restoreState.status === "loading" || restoreState.status === "error" || (activeReportId && syncedReports.current.has(activeReportId) && hydratedRef.current !== activeReportId)) return;
     if (activeReportId && invalidReportIds.current.has(activeReportId)) return;
     const hasComplianceContent = hasCustomComplianceRows(standards);
     const hasContent = [data.rae_no, data.project_name, data.report_title].some((v) => String(v ?? "").trim()) || hasComplianceContent;
@@ -3293,7 +3305,7 @@ export default function ReportGenix() {
       if (prev) return cur.map((r) => (r.id === id ? { ...r, ...meta } : r));
       return [{ id, status: "draft", starred: false, pinned: false, folder: "", thumb: "", createdAt: now, lastViewedAt: now, ...meta }, ...cur];
     });
-  }, [schema, reportsLoaded, user, data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages, files, activeReportId]);
+  }, [schema, reportsLoaded, user, data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages, files, activeReportId, restoreState]);
 
   /* Card thumbnail = first attached figure */
   useEffect(() => {
@@ -3310,6 +3322,7 @@ export default function ReportGenix() {
 
   useEffect(() => {
     if (!reportsLoaded || !activeReportId || !userKey || !csrf) return;
+    if (restoreState.status === "loading" || restoreState.status === "error" || (syncedReports.current.has(activeReportId) && hydratedRef.current !== activeReportId)) return;
     const r = reports.find((x) => x.id === activeReportId);
     if (!r || !r.snapshot) return;
     const key = `${r.sig}|${r.figures}|${r.thumb?.length || 0}|${JSON.stringify(editorStates).length}`;
@@ -3325,6 +3338,7 @@ export default function ReportGenix() {
             snapshot: r.snapshot, editor_states: editorStates,
           }),
         });
+        if (!syncedReports.current.has(r.id)) hydratedRef.current = r.id;
         syncedReports.current.add(r.id);
         lastSaved.current[r.id] = key;
         setSyncTick((n) => n + 1);
@@ -3333,11 +3347,12 @@ export default function ReportGenix() {
       }
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [reports, activeReportId, editorStates, reportsLoaded, userKey, csrf, request]);
+  }, [reports, activeReportId, editorStates, reportsLoaded, userKey, csrf, request, restoreState]);
 
   useEffect(() => {
     const id = activeReportId;
     if (!id || !userKey || !csrf || !syncedReports.current.has(id)) return;
+    if (restoreState.status === "loading" || restoreState.status === "error" || hydratedRef.current !== id) return;
     const timer = window.setTimeout(async () => {
       const rec = (syncedImages.current[id] ||= { current: {}, original: {} });
       try {
@@ -3360,44 +3375,69 @@ export default function ReportGenix() {
       }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [files, originals, activeReportId, syncTick, userKey, csrf, request]);
+  }, [files, originals, activeReportId, syncTick, userKey, csrf, request, restoreState]);
 
-  const loadServerMedia = async (id) => {
-    const res = await request(`/api/report-store/reports/${id}`);
-    const full = await res.json();
-    const f = {};
-    const o = {};
-    await Promise.all(full.images.map(async (im) => {
-      try {
-        const r = await request(`/api/report-store/reports/${id}/images/${im.image_id}?kind=${im.kind}`);
-        const blob = await r.blob();
-        const file = new File([blob], im.filename || `${im.image_id}.png`, { type: im.mime || blob.type });
-        (im.kind === "original" ? o : f)[im.image_id] = file;
-      } catch (error) {
-        // A stale image row should not prevent the rest of the report from loading.
-        if (error.status !== 404) throw error;
+  const loadServerMedia = (id, onMetadata) => {
+    const state = restoreRef.current;
+    if (state.pending?.id === id) return state.pending.promise;
+    state.controller?.abort();
+    const controller = new AbortController(), sequence = ++state.sequence;
+    state.controller = controller;
+    state.baseline = id === activeReportId ? mediaSnapshotRef.current : { files: {}, originals: {}, editorStates: {} };
+    setRestoreState({ status: "loading", id, loaded: 0, total: 0 });
+    const promise = restoreReportMedia(request, id, {
+      signal: controller.signal, cached: state.cache[id],
+      onMetadata: (full) => { if (state.sequence === sequence) onMetadata?.(full); },
+      onProgress: (progress) => { if (state.sequence === sequence) setRestoreState({ status: "loading", id, ...progress }); },
+    }).then((result) => {
+      if (controller.signal.aborted || state.sequence !== sequence) throw new DOMException("Aborted", "AbortError");
+      delete state.cache[id];
+      return result;
+    }).catch((error) => {
+      if (state.sequence === sequence && error.name !== "AbortError") {
+        if (error.partial) state.cache[id] = error.partial;
+        setRestoreState({ status: "error", id, message: error.message });
+        console.error("[report restore] failed", { reportId: id, message: error.message });
       }
-    }));
-    syncedImages.current[id] = { current: { ...f }, original: { ...o } };
-    return { full, files: f, originals: o };
+      throw error;
+    }).finally(() => { if (state.pending?.promise === promise) state.pending = null; });
+    state.pending = { id, promise };
+    return promise;
+  };
+
+  const applyRestoredMedia = (id, media) => {
+    if (restoreRef.current.appliedSequence === restoreRef.current.sequence) return;
+    restoreRef.current.appliedSequence = restoreRef.current.sequence;
+    const baseline = restoreRef.current.baseline || { files: {}, originals: {}, editorStates: {} };
+    syncedImages.current[id] = { current: { ...media.files }, original: { ...media.originals } };
+    setFiles((current) => mergeRestoredMedia(media.files, baseline.files, current));
+    setOriginals((current) => mergeRestoredMedia(media.originals, baseline.originals, current));
+    setEditorStates((current) => mergeRestoredMedia(media.full.editor_states || {}, baseline.editorStates, current));
+    hydratedRef.current = id;
+    setRestoreState({ status: "ready", id });
   };
 
   useEffect(() => {
     if (!reportsLoaded || !activeReportId || hydratedRef.current === activeReportId) return;
-    hydratedRef.current = activeReportId;
-    if (Object.values(files).some(Boolean) || !syncedReports.current.has(activeReportId)) return;
-    loadServerMedia(activeReportId)
+    if (!syncedReports.current.has(activeReportId)) return;
+    let active = true;
+    const pending = loadServerMedia(activeReportId), sequence = restoreRef.current.sequence;
+    pending
       .then((m) => {
-        setFiles(m.files);
-        setOriginals(m.originals);
-        setEditorStates(m.full.editor_states || {});
+        if (active && restoreRef.current.sequence === sequence) applyRestoredMedia(activeReportId, m);
       })
-      .catch((e) => console.error(e));
+      .catch((e) => { if (e.name !== "AbortError") console.error("[report restore] hydration failed", e); });
+    return () => { active = false; };
   }, [reportsLoaded, activeReportId]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   const resetWorkspace = () => {
     if (!schema) return;
+    restoreRef.current.controller?.abort();
+    restoreRef.current.sequence += 1;
+    restoreRef.current.pending = null;
+    hydratedRef.current = "";
+    setRestoreState({ status: "idle", id: "" });
     const blank = Object.fromEntries(
       schema.general.map((f) => [f.id, f.default || (f.type === "date" ? new Date().toISOString().slice(0, 10) : "")])
     );
@@ -3443,39 +3483,46 @@ export default function ReportGenix() {
   const openReport = async (id) => {
     if (!reports.find((r) => r.id === id)) return;
     try {
-      if (id !== activeReportId) {
+      if (id === activeReportId && hydratedRef.current === id && restoreState.id !== id && ["loading", "error"].includes(restoreState.status)) {
+        restoreRef.current.controller?.abort(); restoreRef.current.sequence += 1; restoreRef.current.pending = null;
+        setRestoreState({ status: "ready", id });
+      }
+      if (id !== activeReportId || hydratedRef.current !== id) {
         invalidReportIds.current.delete(id);
-        const { full, files: f, originals: o } = await loadServerMedia(id);
-        const s = full.snapshot || {};
-        const mat = { material_type: "", category: "steel", source_standard_id: "", notes: "" };
-        hydratedRef.current = id;
-        pendingId.current = "";
-        setData(s.data || {});
-        setStandards(normalizeComplianceRows(s.standards));
-        setSelected(s.selected || schema.sections.map((x) => x.id));
-        setLayout(s.layout || layout);
-        setMaterialMode(s.materialMode === "manual" ? "manual" : "library");
-        setSelectedMaterialId(s.selectedMaterialId || "");
-        setMaterialMeta(s.materialMeta || mat);
-        setExtraImages(s.extraImages || {});
-        setRemovedSchemaImages(s.removedSchemaImages || {});
-        setFiles(f);
-        setOriginals(o);
-        setEditorStates(full.editor_states || {});
-        setEditingImage(null);
-        setPreview(null);
-        setReports((cur) => cur.map((r) => (r.id === id ? { ...r, snapshot: s } : r)));
-        setActiveReportId(id);
-        writeDraft({
-          data: s.data || {}, standards: s.standards || [], selected: s.selected || schema.sections.map((x) => x.id),
-          layout: s.layout || layout, materialMode: s.materialMode === "manual" ? "manual" : "library",
-          selectedMaterialId: s.selectedMaterialId || "", materialMeta: s.materialMeta || mat,
-          activeReportId: id, extraImages: s.extraImages || {}, removedSchemaImages: s.removedSchemaImages || {},
-        });
+        const pending = loadServerMedia(id, (full) => {
+          if (id === activeReportId) return;
+          const s = full.snapshot || {};
+          const mat = { material_type: "", category: "steel", source_standard_id: "", notes: "" };
+          pendingId.current = "";
+          setData(s.data || {});
+          setStandards(normalizeComplianceRows(s.standards));
+          setSelected(s.selected || schema.sections.map((x) => x.id));
+          setLayout(s.layout || layout);
+          setMaterialMode(s.materialMode === "manual" ? "manual" : "library");
+          setSelectedMaterialId(s.selectedMaterialId || "");
+          setMaterialMeta(s.materialMeta || mat);
+          setExtraImages(s.extraImages || {});
+          setRemovedSchemaImages(s.removedSchemaImages || {});
+          setFiles({}); setOriginals({}); setEditorStates({});
+          setEditingImage(null); setPreview(null);
+          setReports((cur) => cur.map((r) => (r.id === id ? { ...r, snapshot: s } : r)));
+          setActiveReportId(id);
+          writeDraft({
+            data: s.data || {}, standards: s.standards || [], selected: s.selected || schema.sections.map((x) => x.id),
+            layout: s.layout || layout, materialMode: s.materialMode === "manual" ? "manual" : "library",
+            selectedMaterialId: s.selectedMaterialId || "", materialMeta: s.materialMeta || mat,
+            activeReportId: id, extraImages: s.extraImages || {}, removedSchemaImages: s.removedSchemaImages || {},
+          });
+          router.push(`/${encodeURIComponent(reportSections[0]?.id || "cert")}`);
+        }), sequence = restoreRef.current.sequence;
+        if (id === activeReportId && route === "dashboard") router.push(`/${encodeURIComponent(reportSections[0]?.id || "cert")}`);
+        const media = await pending;
+        if (restoreRef.current.sequence === sequence) applyRestoredMedia(id, media);
+        return;
       }
       router.push(`/${encodeURIComponent(reportSections[0]?.id || "cert")}`);
     } catch (e) {
-      window.alert(e.message || "Could not open this report.");
+      if (e.name !== "AbortError") console.error("[report restore] could not open report", e);
     }
   };
 
@@ -3932,6 +3979,15 @@ export default function ReportGenix() {
   return (
     <Shell>
         <div>
+       {(restoreState.status === "error" || restoreState.status === "list-error") && (
+         <div role="status" className="fixed left-1/2 top-3 z-[100] flex -translate-x-1/2 items-center gap-3 rounded-lg border border-[#2f5b75] bg-[#081c33] px-4 py-3 text-sm text-white shadow-xl">
+           {restoreState.status === "list-error" ? "Unable to connect to the report service." : "Some images could not be loaded. Retry to resume saving."}
+           <button type="button" className="rounded bg-[#f84f63] px-3 py-1 font-semibold text-[#081c33]" onClick={() => {
+             if (restoreState.status === "list-error") { setRestoreState({ status: "idle", id: "" }); setReportListAttempt((n) => n + 1); }
+             else openReport(restoreState.id);
+           }}>Retry</button>
+         </div>
+       )}
        <header className={`sticky top-0 z-30 w-full min-w-0 border-b border-white/5 bg-[#030b14]/95 backdrop-blur ${route === "section" ? "px-2 py-1 sm:px-4 lg:px-6" : "px-2 py-2.5 sm:px-4 lg:px-6"}`}>
   <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 sm:gap-3">
     <Link href="/dashboard" onClick={goToDashboard} className="flex shrink-0 items-center gap-4">
