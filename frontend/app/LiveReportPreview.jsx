@@ -27,6 +27,9 @@ const FONT_CSS =
    ".rg-live [data-page=\"0\"] [data-pid]:has(:is([data-f='applicant'],[data-f='project_name'],[data-f='cert_no'])){font-weight:700 !important}" +
   ".rg-live [data-page=\"0\"] [data-pid]:has(:is([data-f='applicant'],[data-f='project_name'],[data-f='cert_no'])) :is(b,strong){font-weight:700 !important}" +
   ".rg-live [data-page=\"0\"] [data-pid]:has(:is([data-f='applicant'],[data-f='project_name'],[data-f='cert_no'])) [data-f]{font-weight:400 !important}" +
+   ".rg-live [data-page=\"0\"] [data-pid]:has(:is([data-f='applicant'],[data-f='applicant_address'],[data-f='project_name'],[data-f='cert_no'])){font-weight:700 !important}" +
+  ".rg-live [data-page=\"0\"] [data-pid]:has(:is([data-f='applicant'],[data-f='applicant_address'],[data-f='project_name'],[data-f='cert_no'])) :is(b,strong){font-weight:700 !important}" +
+  ".rg-live [data-page=\"0\"] [data-pid]:has(:is([data-f='applicant'],[data-f='applicant_address'],[data-f='project_name'],[data-f='cert_no'])) [data-f]{font-weight:400 !important}" +
   // Cover page revision table: the typed values (R0, date, Initial Release, HK, Checked by) are normal weight; the header row stays bold.
   ".rg-live [data-page=\"0\"] td [data-f]{font-weight:400 !important}" +
   ".rg-edit [data-f]{cursor:text;border-radius:2px;background:#e8f0fa;box-shadow:inset 0 -1.5px 0 #4F81BD;-webkit-box-decoration-break:clone;box-decoration-break:clone}" +
@@ -185,7 +188,8 @@ function Tbl({ b }) {
   const noun = b.kind === "materials" ? "material" : "standard";
   const fillAt = (c, r) => {
     let color;
-    for (const [sc, sr, ec, er, fill] of b.fills) if (c >= sc && c <= ec && r >= sr && r <= er) color = fill;
+    const globalRow = (b.rowOffset || 0) + r;
+    for (const [sc, sr, ec, er, fill] of (b.fills || [])) if (c >= sc && c <= ec && globalRow >= sr && globalRow <= er) color = fill;
     return color;
   };
   return (
@@ -195,17 +199,17 @@ function Tbl({ b }) {
       <colgroup>{b.widths.map((w, i) => <col key={i} style={{ width: `${(100 * w) / b.widths.reduce((a, x) => a + x, 0)}%` }} />)}</colgroup>
       <tbody>
         {b.rows.map((row, r) => (
-          <tr key={r} className={live && b.removable && r > 0 ? "rg-row" : undefined}
+          <tr key={r} className={live && b.removable && (b.flowRow || r > 0) ? "rg-row" : undefined}
             style={b.rowHeights?.[r] ? { height: pt(b.rowHeights[r]) } : undefined}>
             {row.map((cell, c) => {
               const last = c === row.length - 1;
               const horizontalPadding = c === 1 && b.sectionCellPadding != null ? b.sectionCellPadding : 6;
               return (
-                <td key={c} data-compl-row={live && b.kind === "compliance" && last && r > 0 ? r - 1 : undefined} style={{ border: b.grid ? `${b.borderW ?? 0.6}pt solid ${b.border || NAVY}` : "none", padding: `${pt(b.pad)} ${pt(horizontalPadding)}`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
+                <td key={c} data-compl-row={live && b.kind === "compliance" && last && (b.flowRow || r > 0) ? (b.rowOffset || r) - 1 : undefined} style={{ border: b.grid ? `${b.borderW ?? 0.6}pt solid ${b.border || NAVY}` : "none", padding: `${pt(b.pad)} ${pt(horizontalPadding)}`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
                   <Para b={cell} />
-                  {live && b.removable && r > 0 && last && (
-                    <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${r}`}
-                      onClick={() => ctx.table("remove", b.kind, r - 1)}>✕</button>
+                  {live && b.removable && (b.flowRow || r > 0) && last && (
+                    <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${(b.rowOffset || r)}`}
+                      onClick={() => ctx.table("remove", b.kind, (b.rowOffset || r) - 1)}>✕</button>
                   )}
                 </td>
               );
@@ -214,7 +218,7 @@ function Tbl({ b }) {
         ))}
       </tbody>
     </table>
-    {live && (
+    {live && b.showAdd !== false && (
       <button type="button" className="rg-tbl-add" title={`Add ${noun}`} aria-label={`Add ${noun}`}
         onClick={(e) => ctx.table("add", b.kind, -1, e.clientX, e.clientY)}>+</button>
     )}
@@ -320,6 +324,32 @@ function ImgBlock({ b, src, onImg }) {
   );
 }
 
+/* Expand the live compliance table into measured row-sized flow blocks.
+ * This lets the browser paginator move individual standards to the next page
+ * instead of treating the complete table as one indivisible block.
+ */
+function expandComplianceFlow(source) {
+  if (!Array.isArray(source)) return source;
+  const out = [];
+  source.forEach((b) => {
+    if (b?.t !== "table" || b.kind !== "compliance" || !Array.isArray(b.rows) || b.rows.length < 2) {
+      out.push(b); return;
+    }
+    const headerIndex = out.length;
+    // Keep a one-row header block that can be inserted again at page starts.
+    // It is display-only: no add/remove controls and no compliance row mapping.
+    out.push({ ...b, rows: [b.rows[0]], rowHeights: b.rowHeights ? [b.rowHeights[0]] : undefined,
+      fills: (b.fills || []).filter((f) => f[1] <= 0 && f[3] >= 0), kind: null, removable: false,
+      showAdd: false, flowHeader: true, flowHeaderIndex: headerIndex, flowTableId: "compliance" });
+    for (let r = 1; r < b.rows.length; r++) {
+      // One measured flow block per standard; the paginator can move it intact.
+      out.push({ ...b, rows: [b.rows[r]], rowHeights: b.rowHeights ? [b.rowHeights[r]] : undefined,
+        rowOffset: r, flowRow: true, flowHeaderIndex: headerIndex, showAdd: r === b.rows.length - 1 });
+    }
+  });
+  return out;
+}
+
 // memo: typing changes `data`, not blocks, so pages skip re-rendering their content.
 const Block = memo(function Block({ b, urls, onImg }) {
   if (b.t === "p") return <Para b={b} />;
@@ -346,6 +376,10 @@ export function paginate(blocks, heights, limit) {
       const carried = [];
       while (page.length && isMark(page[page.length - 1])) carried.unshift(page.pop());
       pages.push(carried); used = 0; page = pages[pages.length - 1];
+      if (b.flowRow && Number.isInteger(b.flowHeaderIndex)) {
+        const headerIdx = b.flowHeaderIndex, headerH = heights[headerIdx] || 0;
+        page.push(headerIdx); used += headerH; // repeat the compliance header on continuation pages
+      }
     }
     page.push(i);
     used += h;
@@ -602,6 +636,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     });
     return out;
   }, [serverBlocks, flowKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const layoutBlocks = useMemo(() => expandComplianceFlow(blocks), [blocks]);
   // "Add image" placement: remember which page the add was started from, so the new image can be fitted onto it.
   const addTargetRef = useRef(null), newImageRef = useRef(null), prevImageIdsRef = useRef(null), heightsRef = useRef([]);
   const armAdd = (pageIdx) => { if (Number.isFinite(pageIdx) && pageIdx >= 0) addTargetRef.current = { page: pageIdx, at: Date.now() }; };
@@ -609,7 +644,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
   const { pages, pageMeta } = useMemo(() => {
     let cur = "";
-    const secOf = rawPages.map((p) => { p.forEach((i) => { const b = blocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
+    const secOf = rawPages.map((p) => { p.forEach((i) => { const b = layoutBlocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
     const firstOf = {};
     secOf.forEach((s, k) => { if (!(s in firstOf)) firstOf[s] = k; });
     const ops = parseOps(data.pgops);
@@ -618,7 +653,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     rawPages.forEach((p, k) => {
       const sec = secOf[k], rel = k - firstOf[sec];
       if (k > 0 && ops.del.some((o) => o.sec === sec && o.rel === rel)) {
-        carry.push(...p.filter((i) => blocks?.[i]?.t === "mark")); // keep section markers so the index entry survives
+        carry.push(...p.filter((i) => layoutBlocks?.[i]?.t === "mark")); // keep section markers so the index entry survives
       } else {
         out.push([...carry, ...p]); meta.push({ sec, rel }); carry = [];
       }
@@ -626,12 +661,12 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     });
     if (carry.length) { out.push(carry); meta.push({ sec: "", rel: 0 }); }
     return { pages: out, pageMeta: meta };
-  }, [rawPages, blocks, data.pgops]);
+  }, [rawPages, layoutBlocks, data.pgops]);
 
   // A blank page is a real page of the story (report-style heading you can edit and add figures under). It is tied to the
   // content that follows it (or, failing that, the content before it) so page numbers and the index move with it.
   const anchorFor = (k) => {
-    const real = (idxs) => (idxs || []).map((i) => blocks?.[i]).filter((x) => x && x.t !== "mark" && x.t !== "sp" && x.t !== "br");
+    const real = (idxs) => (idxs || []).map((i) => layoutBlocks?.[i]).filter((x) => x && x.t !== "mark" && x.t !== "sp" && x.t !== "br");
     const ref = (x) => !x ? null : x.t === "p" ? (x.pid ? { t: "p", v: x.pid } : null)
       : x.t === "img" ? { t: "i", v: x.id }
       : x.t === "keep" ? (() => { const y = (x.items || []).find((z) => z.t === "img"); return y ? { t: "i", v: y.id } : null; })() : null;
@@ -641,7 +676,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const prev = real(pages[k]).slice(-1)[0], pref = ref(prev);
     return pref ? { k: "after", ...pref } : null;
   };
-  const blankIdOf = (k) => { for (const i of pages[k] || []) { const m = /__blank_(.+)$/.exec(blocks?.[i]?.pid || ""); if (m) return m[1]; } return ""; };
+  const blankIdOf = (k) => { for (const i of pages[k] || []) { const m = /__blank_(.+)$/.exec(layoutBlocks?.[i]?.pid || ""); if (m) return m[1]; } return ""; };
   const addBlankAfter = (m, k) => {
     const o = parseOps(data.pgops), at = Number.isFinite(k) ? anchorFor(k) : null;
     o.blank.push({ sec: m.sec, rel: m.rel, id: globalThis.crypto?.randomUUID?.() || `page-${Date.now()}-${Math.random().toString(36).slice(2)}`, title: "Add a title here", ...(at ? { at } : {}) });
@@ -726,23 +761,23 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   }, []);
 
   useLayoutEffect(() => {
-    if (!blocks || !fontsReady || !measureRef.current) return;
+    if (!layoutBlocks || !fontsReady || !measureRef.current) return;
     const kids = measureRef.current.children;
-    const heights = blocks.map((_, i) => (kids[i]?.getBoundingClientRect().height || 0) / PX);
+    const heights = layoutBlocks.map((_, i) => (kids[i]?.getBoundingClientRect().height || 0) / PX);
     heightsRef.current = heights;
-    setRawPages(paginate(blocks, heights, FRAME_H));
-  }, [blocks, fontsReady, imgTick]);
+    setRawPages(paginate(layoutBlocks, heights, FRAME_H));
+  }, [layoutBlocks, fontsReady, imgTick]);
 
   const toc = useMemo(() => {
     const out = {};
-    pages.forEach((page, k) => page.forEach((i) => { const b = blocks?.[i]; if (b?.t === "mark" && b.toc && !(b.key in out)) out[b.key] = k + 1; }));
+    pages.forEach((page, k) => page.forEach((i) => { const b = layoutBlocks?.[i]; if (b?.t === "mark" && b.toc && !(b.key in out)) out[b.key] = k + 1; }));
     return out;
-  }, [pages, blocks]);
+  }, [pages, layoutBlocks]);
 
   const pageSection = useMemo(() => {
     let cur = "";
-    return pages.map((page) => { page.forEach((i) => { const b = blocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
-  }, [pages, blocks]);
+    return pages.map((page) => { page.forEach((i) => { const b = layoutBlocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
+  }, [pages, layoutBlocks]);
   pageSectionRef.current = pageSection;
   useLayoutEffect(() => {
     updateActivePage();
@@ -759,11 +794,11 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   // The block a table dropped at `top` (page points) sits right after: the last block whose middle is above it.
   const anchorKeyFor = (pageIdx, top, selfId) => {
     const list = pages[pageIdx];
-    if (!list || !blocks || heightsRef.current.length !== blocks.length) return "";
+    if (!list || !layoutBlocks || heightsRef.current.length !== layoutBlocks.length) return "";
     const rel = top - FRAME_TOP;
     let off = 0, best = "";
     for (const i of list) {
-      const b = blocks[i], h = heightsRef.current[i] || 0;
+      const b = layoutBlocks[i], h = heightsRef.current[i] || 0;
       if (b && !(b.t === "sp" && b.tbl === selfId) && off + h / 2 <= rel) best = blockKey(b) || best;
       off += h;
     }
@@ -771,7 +806,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   };
   // A table just added from the toolbar / right-click menu is anchored to the paragraph above where it was dropped.
   useEffect(() => {
-    if (!onFieldChange || !blocks || !pages.length || heightsRef.current.length !== blocks.length) return;
+    if (!onFieldChange || !layoutBlocks || !pages.length || heightsRef.current.length !== layoutBlocks.length) return;
     Object.entries(data).forEach(([key, raw]) => {
       if (!key.startsWith("tbl__")) return;
       const id = key.slice(5);
@@ -782,7 +817,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       const after = anchorKeyFor(pageIndexOf(v), Number(v.top), id);
       onFieldChange(key, JSON.stringify({ ...v, after, flow: Boolean(after) }));
     });
-  }, [data, pages, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, pages, layoutBlocks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A newly added image that does not fit in the space left on the page it was added from is pushed to the next
   // page by the paginator. Detect that and shrink the image (img_height__) so it stays on the page it was added to.
@@ -799,13 +834,13 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       // content such as the deformation result, and ties it to that content if pagination changes.
       const onPage = pages[target.page] || [];
       for (let k = onPage.length - 1; k >= 0; k--) {
-        const b = blocks?.[onPage[k]];
+        const b = layoutBlocks?.[onPage[k]];
         if (b?.t === "p" && b.pid && /__blank_/.test(b.pid)) { onFieldChange?.(`img_after__${added}`, b.pid); break; } // blank page: figure goes under its title
         if (b?.t === "p" && b.pid) {
           onFieldChange?.(`img_before__${added}`, b.pid);
           // That paragraph starts its page (e.g. the deformation text alone on a page): the figure must start the
           // page too, otherwise it fills the free space left on the previous page and the paragraph stays behind.
-          if (onPage.find((i) => blocks?.[i]?.t !== "mark") === onPage[k]) onFieldChange?.(`img_pagetop__${added}`, "1");
+          if (onPage.find((i) => layoutBlocks?.[i]?.t !== "mark") === onPage[k]) onFieldChange?.(`img_pagetop__${added}`, "1");
           break;
         }
       }
@@ -813,10 +848,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   }, [imageIds]);
   useEffect(() => {
     const job = newImageRef.current;
-    if (!job || !blocks || !pages.length || !onFieldChange) return;
+    if (!job || !layoutBlocks || !pages.length || !onFieldChange) return;
     if (job.blank) { newImageRef.current = null; return; }
     const { id, page: target } = job;
-    const idx = blocks.findIndex((b) => (b.t === "img" && b.id === id) || (b.t === "keep" && b.items?.some((x) => x.t === "img" && x.id === id)));
+    const idx = layoutBlocks.findIndex((b) => (b.t === "img" && b.id === id) || (b.t === "keep" && b.items?.some((x) => x.t === "img" && x.id === id)));
     if (idx < 0) return;
     const img = measureRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`);
     if (!img || !img.complete || !img.naturalWidth) return; // wait until it is loaded and measured
@@ -824,12 +859,12 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (at < 0) return;
     newImageRef.current = null;
     if (at !== target + 1 || !pages[target]) return; // already on its page, or not simply pushed one page down
-    if (pages[at].filter((i) => blocks[i]?.t !== "mark")[0] !== idx) return;
+    if (pages[at].filter((i) => layoutBlocks[i]?.t !== "mark")[0] !== idx) return;
     const used = pages[target].reduce((sum, i) => sum + (heightsRef.current[i] || 0), 0);
     const overflow = (heightsRef.current[idx] || 0) - (FRAME_H - used);
     const newH = Math.floor(img.getBoundingClientRect().height / PX - overflow - 4);
     if (overflow > 0 && newH >= 28) onFieldChange(`img_height__${id}`, (newH / MM).toFixed(0));
-  }, [pages, blocks, imgTick, onFieldChange]);
+  }, [pages, layoutBlocks, imgTick, onFieldChange]);
 
   const editorOverlays = useMemo(() => {
     const result = pages.map(() => []);
@@ -839,8 +874,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       let value;
       try { value = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
       if (!value || typeof value !== "object") return;
-      if (kind === "table" && value.flow && value.after && blocks && heightsRef.current.length === blocks.length) {
-        const bi = blocks.findIndex((b) => b.t === "sp" && b.tbl === key.slice(5));
+      if (kind === "table" && value.flow && value.after && layoutBlocks && heightsRef.current.length === layoutBlocks.length) {
+        const bi = layoutBlocks.findIndex((b) => b.t === "sp" && b.tbl === key.slice(5));
         const pi = bi >= 0 ? pages.findIndex((p) => p.includes(bi)) : -1;
         if (pi >= 0 && result[pi]) {
           let off = 0;
@@ -857,7 +892,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       if (result[index]) result[index].push({ id: key.slice(5), kind, value });
     });
     return result;
-  }, [data, pages, blocks, pageSection]);
+  }, [data, pages, layoutBlocks, pageSection]);
 
   const placementPoint = (event, pageEl) => {
     const r = pageEl.getBoundingClientRect();
@@ -1146,10 +1181,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   };
 
   useEffect(() => {
-    if (!focusSection || scrolledRef.current === focusSection || !blocks || !pages.length) return;
-    const k = pages.findIndex((page) => page.some((i) => blocks[i]?.t === "mark" && blocks[i].key === focusSection));
+    if (!focusSection || scrolledRef.current === focusSection || !layoutBlocks || !pages.length) return;
+    const k = pages.findIndex((page) => page.some((i) => layoutBlocks[i]?.t === "mark" && layoutBlocks[i].key === focusSection));
     if (k >= 0) { viewRef.current?.children[k]?.scrollIntoView({ block: "start" }); scrolledRef.current = focusSection; }
-  }, [focusSection, pages, blocks]);
+  }, [focusSection, pages, layoutBlocks]);
 
   // Typing updates the other copies of the field locally and tells the (heavy) app only after a pause,
   // so each keystroke doesn't re-render the whole report app.
@@ -1258,7 +1293,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     },
   } : {};
 
-  const layoutRef = useRef(null); layoutRef.current = { pages, blocks };
+  const layoutRef = useRef(null); layoutRef.current = { pages, blocks: layoutBlocks };
   const imgCtx = useMemo(() => editable ? {
     editable: true, selected: selImg, drag, setDrag, setGrid: setGridOn, select: setSelImg, zoom: () => zoomRef.current,
     commit: (k, v) => onFieldChange(k, v),
@@ -1307,16 +1342,16 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const removed = payload?.removed_images || [];
   const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png`;
   const onImg = useCallback(() => setImgTick((t) => t + 1), []);
-  const cover = Boolean(blocks && pages[0]?.some((i) => blocks[i]?.t === "mark" && blocks[i].key === "cert"));
+  const cover = Boolean(layoutBlocks && pages[0]?.some((i) => layoutBlocks[i]?.t === "mark" && layoutBlocks[i].key === "cert"));
   thumbnailRenderRef.current = (number) => {
     const page = pages[number - 1];
-    if (!blocks || !page) return null;
+    if (!layoutBlocks || !page) return null;
     return (
       <div style={{ position: "relative", width: 200, height: 259, overflow: "hidden", background: "#fff" }}>
         <div style={{ position: "absolute", left: 0, top: 0, width: pt(PAGE_W), height: pt(PAGE_H), overflow: "hidden", transform: "scale(.245)", transformOrigin: "top left", background: "#fff", color: "#000" }}>
           <Chrome n={number} total={pages.length} cover={cover && number === 1} data={data} qr={qr} />
           <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), overflow: "hidden" }}>
-            <ImgCtx.Provider value={null}>{page.map((i) => blocks[i] ? <div key={i}><Block b={blocks[i]} urls={urls} onImg={() => {}} /></div> : null)}</ImgCtx.Provider>
+            <ImgCtx.Provider value={null}>{page.map((i) => layoutBlocks[i] ? <div key={i}><Block b={layoutBlocks[i]} urls={urls} onImg={() => {}} /></div> : null)}</ImgCtx.Provider>
           </div>
         </div>
       </div>
@@ -1416,16 +1451,16 @@ export default function LiveReportPreview({ payload, files, request, actions = n
           {actions}
         </div>
       </div> : null}
-      {blocks && (
+      {layoutBlocks && (
         <div ref={measureRef} aria-hidden="true" style={{ position: "absolute", left: -20000, top: 0, width: pt(FW), visibility: "hidden" }}>
-          {blocks.map((b, i) => <div key={i}><Block b={b} urls={urls} onImg={onImg} /></div>)}
+          {layoutBlocks.map((b, i) => <div key={i}><Block b={b} urls={urls} onImg={onImg} /></div>)}
         </div>
       )}
       <div ref={viewRef} {...editHandlers} onPointerDown={beginPlacement} onPointerMove={movePlacement} onPointerUp={finishPlacement} onPointerCancel={() => setPlacementDrag(null)} onContextMenu={onContextMenu} className={editable ? "rg-edit" : undefined} style={{ zoom, padding: `${12 / zoom}px`, display: "flex", gap: `${12 / zoom}px`, ...(view === "spread"
           ? { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignContent: "flex-start" }
           : { flexDirection: "column", alignItems: "center" }) }}>
         <ImgCtx.Provider value={imgCtx}>
-        {blocks && pages.map((page, k) => (
+        {layoutBlocks && pages.map((page, k) => (
           <Fragment key={k}>
           <div data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)", cursor: toolMode === "textbox" ? "crosshair" : undefined }}>
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} />
@@ -1447,7 +1482,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
             {/* clip only vertically (content past the page bottom); let field highlights/outlines spill a little sideways */}
             <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), clipPath: "inset(0 -8pt)" }}>
               {/* pages can lag one render behind new blocks (re-paginated before paint): skip stale indices */}
-              {page.map((i) => blocks[i] && <div key={i}><Block b={blocks[i]} urls={urls} onImg={onImg} /></div>)}
+              {page.map((i) => layoutBlocks[i] && <div key={i}><Block b={layoutBlocks[i]} urls={urls} onImg={onImg} /></div>)}
             </div>
             {gridOn ? <div aria-hidden="true" style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), zIndex: 4, pointerEvents: "none", boxSizing: "border-box",
               // one light line grid that fits the report text frame exactly (12 columns x 15 rows)

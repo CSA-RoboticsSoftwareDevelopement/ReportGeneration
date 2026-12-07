@@ -21,6 +21,23 @@ import { createPortal } from "react-dom";
 
 const MATERIAL_IDS = new Set(["material", "fu", "fy", "young", "nu", "rho"]);
 const DRAFT_KEY = "reportgenix-draft-v2";
+const localDateISO = (date = new Date()) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+const formatReportDate = (value, fallback = "—") => {
+  if (!value) return fallback;
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? fallback : parsed.toLocaleDateString("en-GB");
+};
+
+// The id of the "Revision date" field in the schema (falls back to rev_date).
+const revisionKeyOf = (schema) =>
+  schema?.general?.find((f) => /rev(ision)?[\s_-]*date/i.test(`${f.id} ${f.label || ""}`))?.id || "rev_date";
 const MEDIA = { files: {}, originals: {}, editorStates: {} };
 const WORK = { data: null };
 const LEGACY_MEDIA_DB_NAME = "reportgenix-media-v1";
@@ -497,7 +514,7 @@ function Field({ field, value, onChange, readOnly = false }) {
         step={field.type === "number" ? "any" : undefined}
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value)}
-        readOnly={readOnly}
+        readOnly={readOnly || field.id === "date"}
       />
     </Labeled>
   );
@@ -2002,11 +2019,16 @@ function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
         </div>
         <h3 className="mt-3 truncate text-base font-semibold text-white" title={r.title}>{r.title}</h3>
         <p className="mt-1 text-xs text-[#c8dfe1]">Edited {timeAgo(r.updatedAt)} by <span className="text-[#c8dfe1]">{r.editor || "—"}</span></p>
-        <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#9bbcc0]">
-          <span className="flex items-center gap-1.5"><Icon name="doc" /> {r.sections} sections</span>
-          <span className="flex items-center gap-1.5"><Icon name="image" /> {r.figures} figures</span>
-          {r.pinned && <span className="flex items-center gap-1.5 text-[#77c2bd]"><Icon name="pin" /> Pinned</span>}
-          {r.folder && <span className="flex items-center gap-1.5"><Icon name="folder" /> {r.folder}</span>}
+        <div className="mt-auto pt-5 flex flex-wrap items-end justify-between gap-3 text-xs text-[#9bbcc0]">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <span className="flex items-center gap-1.5"><Icon name="doc" /> {r.sections} sections</span>
+            <span className="flex items-center gap-1.5"><Icon name="image" /> {r.figures} figures</span>
+            {r.pinned && <span className="flex items-center gap-1.5 text-[#77c2bd]"><Icon name="pin" /> Pinned</span>}
+            {r.folder && <span className="flex items-center gap-1.5"><Icon name="folder" /> {r.folder}</span>}
+          </div>
+          <div className="ml-auto text-right leading-5 text-[10px] text-[#9bbcc0]">
+            <div><span className="text-[#c8dfe1]">Created:</span> {formatReportDate(r.snapshot?.data?.date, formatReportDate(r.createdAt))}</div>
+<div><span className="text-[#c8dfe1]">Revision:</span> {formatReportDate(r.snapshot?.data?.[actions.revKey], formatReportDate(r.createdAt))}</div>          </div>
         </div>
       </div>
     </article>
@@ -2032,6 +2054,9 @@ function ReportRow({ r, isActive, menuOpen, setMenuId, folders, actions }) {
       </span>
       <span className="hidden w-24 text-xs text-[#9bbcc0] md:block">{r.sections} sections</span>
       <span className="hidden w-24 text-xs text-[#9bbcc0] md:block">{r.figures} figures</span>
+      <div className="ml-auto shrink-0 text-right text-[10px] leading-4 text-[#9bbcc0]">
+        <div><span className="text-[#c8dfe1]">Created:</span> {formatReportDate(r.snapshot?.data?.date, formatReportDate(r.createdAt))}</div>
+<div><span className="text-[#c8dfe1]">Revision:</span> {formatReportDate(r.snapshot?.data?.[actions.revKey], formatReportDate(r.createdAt))}</div>      </div>
       <StarButton r={r} onUpdate={actions.update} />
       <CardMenu r={r} folders={folders} open={menuOpen} setMenuId={setMenuId} actions={actions} />
     </div>
@@ -2040,7 +2065,14 @@ function ReportRow({ r, isActive, menuOpen, setMenuId, folders, actions }) {
 
 const DASH_SELECT = "rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]";
 
-function Dashboard({ reports, folders, activeId, onOpen, onCreate, onDuplicate, onDelete, onUpdate, onAddFolder }) {
+function Dashboard({ reports, folders, activeId, revKey, onOpen, onCreate, onDuplicate, onDelete, onUpdate, onAddFolder }) {  // Revision date is a live calendar date, not a saved/frozen snapshot value.
+  const [todayRevisionDate, setTodayRevisionDate] = useState(() => localDateISO());
+  useEffect(() => {
+    const refreshToday = () => setTodayRevisionDate(localDateISO());
+    refreshToday();
+    const timer = window.setInterval(refreshToday, 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [scope, setScope] = useState("recents");
   const [tab, setTab] = useState("viewed");
   const [status, setStatus] = useState("all");
@@ -2096,7 +2128,7 @@ function Dashboard({ reports, folders, activeId, onOpen, onCreate, onDuplicate, 
     else setFolderModal(false);
   };
 
-  const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update: onUpdate };
+const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update: onUpdate, revKey };
   const NAV = [
     ["recents", "Recents", "clock", reports.length],
     ["drafts", "Drafts", "file", reports.filter((r) => r.status === "draft").length],
@@ -3439,7 +3471,7 @@ export default function ReportGenix() {
     hydratedRef.current = "";
     setRestoreState({ status: "idle", id: "" });
     const blank = Object.fromEntries(
-      schema.general.map((f) => [f.id, f.default || (f.type === "date" ? new Date().toISOString().slice(0, 10) : "")])
+      schema.general.map((f) => [f.id, f.default || (f.type === "date" ? localDateISO() : "")])
     );
     if (user?.initials) blank.prepared_by = user.initials;
     pendingId.current = "";
@@ -3464,6 +3496,9 @@ export default function ReportGenix() {
     try { window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch { /* ignore */ }
   };
 
+  // Revision date is initialized to today's date on creation/open, but remains user-editable.
+  // Do not run a periodic updater here: it would overwrite dates entered by the user.
+
   const createReport = () => {
     resetWorkspace();
     const initialStandards = createDefaultComplianceRows();
@@ -3471,6 +3506,9 @@ export default function ReportGenix() {
     const blank = Object.fromEntries(
       schema.general.map((f) => [f.id, f.default || (f.type === "date" ? new Date().toISOString().slice(0, 10) : "")])
     );
+    // Report date is the immutable creation date; revision date tracks today's date.
+    blank.date = localDateISO();
+    blank[revisionKeyOf(schema)] = localDateISO();
     if (user?.initials) blank.prepared_by = user.initials;
     writeDraft({
       data: blank, standards: initialStandards, selected: schema.sections.map((s) => s.id), layout,
@@ -3494,7 +3532,10 @@ export default function ReportGenix() {
           const s = full.snapshot || {};
           const mat = { material_type: "", category: "steel", source_standard_id: "", notes: "" };
           pendingId.current = "";
-          setData(s.data || {});
+          const restoredData = { ...(s.data || {}) };
+            const revKey = revisionKeyOf(schema);
+            if (!restoredData[revKey]) restoredData[revKey] = localDateISO();
+            setData(restoredData);
           setStandards(normalizeComplianceRows(s.standards));
           setSelected(s.selected || schema.sections.map((x) => x.id));
           setLayout(s.layout || layout);
@@ -3508,7 +3549,7 @@ export default function ReportGenix() {
           setReports((cur) => cur.map((r) => (r.id === id ? { ...r, snapshot: s } : r)));
           setActiveReportId(id);
           writeDraft({
-            data: s.data || {}, standards: s.standards || [], selected: s.selected || schema.sections.map((x) => x.id),
+            data: restoredData, standards: s.standards || [], selected: s.selected || schema.sections.map((x) => x.id),
             layout: s.layout || layout, materialMode: s.materialMode === "manual" ? "manual" : "library",
             selectedMaterialId: s.selectedMaterialId || "", materialMeta: s.materialMeta || mat,
             activeReportId: id, extraImages: s.extraImages || {}, removedSchemaImages: s.removedSchemaImages || {},
@@ -3627,6 +3668,12 @@ export default function ReportGenix() {
     );
   }
 
+  // Keep the dashboard card snapshot in sync immediately when the editable revision date changes.
+  // The regular report autosave effect then persists this updated snapshot to the server.
+ const updateGeneralField = (fieldId, value) =>
+  setData((current) => ({ ...current, [fieldId]: value }));
+
+   
   const generalFields = schema.general.filter((field) => !MATERIAL_IDS.has(field.id) && field.id !== "rae_no" && field.id !== "prepared_by");
   const raeField = schema.general.find((field) => field.id === "rae_no");
   const preparedByField = schema.general.find((field) => field.id === "prepared_by");
@@ -3954,7 +4001,7 @@ export default function ReportGenix() {
           </Labeled>
         )}
         {generalFields.map((field) => (
-          <Field key={field.id} field={field} value={data[field.id]} onChange={(value) => setData((current) => ({ ...current, [field.id]: value }))} />
+          <Field key={field.id} field={field} value={data[field.id]} onChange={(value) => updateGeneralField(field.id, value)} />
         ))}
       </div>
     </details>
@@ -4068,6 +4115,7 @@ export default function ReportGenix() {
                 onDelete={deleteReport}
                 onUpdate={updateReport}
                 onAddFolder={addFolder}
+                revKey={revisionKeyOf(schema)}
               />
             </div>
           )}
@@ -4111,7 +4159,7 @@ export default function ReportGenix() {
                   </div>
                 )}
                 {generalFields.map((field) => (
-                  <Field key={field.id} field={field} value={data[field.id]} onChange={(value) => setData((current) => ({ ...current, [field.id]: value }))} />
+                  <Field key={field.id} field={field} value={data[field.id]} onChange={(value) => updateGeneralField(field.id, value)} />
                 ))}
               </div>
             </section>

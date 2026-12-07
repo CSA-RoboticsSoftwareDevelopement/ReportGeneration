@@ -2,6 +2,7 @@
 import json, os, re, shutil, time, uuid
 from contextlib import closing
 from pathlib import Path
+from threading import Lock
 import pymysql
 from pymysql.cursors import DictCursor
 from fastapi import APIRouter, HTTPException, Request, UploadFile, File
@@ -13,6 +14,8 @@ KINDS = {"current", "original"}
 STATUSES = {"draft", "in_review", "approved", "archived"}
 MAX_IMG = 25 * 1024 * 1024
 MAX_JSON = 20 * 1024 * 1024
+_schema_ready = False
+_schema_lock = Lock()
 
 
 def _ensure_schema() -> None:
@@ -73,16 +76,28 @@ def _ensure_schema() -> None:
 
 def _conn():
     return pymysql.connect(
-        host=os.getenv("DB_HOST", "127.0.0.1"),
-        port=int(os.getenv("DB_PORT", "3306")),
-        user=os.getenv("DB_USER", "root"),
-        password=os.getenv("DB_PASSWORD", ""),
-        database=os.getenv("DB_NAME", "csareport"),
+        host=os.getenv("DB_HOST", os.getenv("AUTH_DB_HOST", "127.0.0.1")),
+        port=int(os.getenv("DB_PORT", os.getenv("AUTH_DB_PORT", "3306"))),
+        user=os.getenv("DB_USER", os.getenv("AUTH_DB_USER", "root")),
+        password=os.getenv("DB_PASSWORD", os.getenv("AUTH_DB_PASSWORD", "")),
+        database=os.getenv("DB_NAME", os.getenv("AUTH_DB_NAME", "csareport")),
         charset="utf8mb4", cursorclass=DictCursor, autocommit=False,
+        connect_timeout=8, read_timeout=8, write_timeout=8,
     )
 
 
+def _ensure_schema_once() -> None:
+    global _schema_ready
+    if _schema_ready:
+        return
+    with _schema_lock:
+        if not _schema_ready:
+            _ensure_schema()
+            _schema_ready = True
+
+
 def _run(sql, args=(), *, one=False, all_=False):
+    _ensure_schema_once()
     with closing(_conn()) as con:
         with con.cursor() as cur:
             cur.execute(sql, args)
@@ -122,10 +137,16 @@ def _pub(r):
         "sig": r["sig"] or "", "createdAt": r["created"], "updatedAt": r["updated"],
         "lastViewedAt": r["viewed"],
     }
-
+def _dates(snapshot_text):
+    """Small date fields from the snapshot, so the dashboard list needn't ship the whole snapshot."""
+    try:
+        data = (json.loads(snapshot_text or "{}") or {}).get("data") or {}
+    except Exception:
+        return {}
+    return {k: v for k, v in data.items()
+            if "date" in k.lower() and isinstance(v, str) and len(v) <= 40}
 
 def create_router(require_user, require_csrf) -> APIRouter:
-    _ensure_schema()
     router = APIRouter(prefix="/api/report-store", tags=["Report store"])
 
     @router.get("/reports")
@@ -133,9 +154,14 @@ def create_router(require_user, require_csrf) -> APIRouter:
         owner = _owner(require_user(request))
         rows = _run(
             "SELECT id,title,rae,project,rev,axle,editor,status,starred,pinned,folder,sections,"
-            "figures,thumb,sig,created,updated,viewed FROM rg_reports WHERE owner=%s ORDER BY updated DESC",
+            "figures,thumb,sig,snapshot,created,updated,viewed FROM rg_reports WHERE owner=%s ORDER BY updated DESC",
             (owner,), all_=True)
-        return JSONResponse({"reports": [_pub(r) for r in rows]})
+        out = []
+        for r in rows:
+            item = _pub(r)
+            item["dates"] = _dates(r["snapshot"])
+            out.append(item)
+        return JSONResponse({"reports": out})
 
     @router.get("/reports/{rid}")
     def get_report(rid: str, request: Request):

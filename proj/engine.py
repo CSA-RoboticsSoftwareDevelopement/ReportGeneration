@@ -678,7 +678,7 @@ def sec_cert(c):
     applicant = c.v("applicant", bold=False)
     address = " ".join(c.raw("applicant_address").split())
     if address:
-        applicant += f" {escape(address)}"
+        applicant += f" {c._tag('applicant_address', escape(address))}"
     out = [Paragraph(f'RAE No: {c.v("rae_no")}', s["raeno"]),
            kv("Name and address of Applicant:", applicant),
            kv("Project Name:", c.v("project_name", bold=False)),
@@ -797,6 +797,12 @@ def sec_summary(c):
     else:
         rows.append([Paragraph("1", s["cellc"]), Paragraph(c.ph("add standards in the report builder"), s["cell"]), Paragraph("", s["cell"]), Paragraph("", s["cell"])])
     t = c.tbl(rows, widths, pad=4)
+    # Let ReportLab split this table between standards instead of pushing the
+    # entire table to the next page. Repeat the column heading on continuations.
+    # splitInRow also permits a single unusually tall standard to split if needed.
+    t.splitByRow = 1
+    t.splitInRow = 1
+    t.repeatRows = 1
     t.rg_kind, t.rg_removable = "compliance", bool(standards) and not c.tpl  # live preview: add/remove row icons
     if fills: t.setStyle(TableStyle(fills))
     return out + [t, PageBreak()]
