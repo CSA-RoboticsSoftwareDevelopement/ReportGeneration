@@ -795,21 +795,37 @@ def sec_summary(c):
                 fills.append(("BACKGROUND", (3, i + 1), (3, i + 1), colors.HexColor(fill)))
     else:
         rows.append([Paragraph("1", s["cellc"]), Paragraph(c.ph("add standards in the report builder"), s["cell"]), Paragraph("", s["cell"]), Paragraph("", s["cell"])])
-    t = c.tbl(rows, widths, pad=8)
+    t = c.tbl(rows, widths, pad=4)
     t.rg_kind, t.rg_removable = "compliance", bool(standards) and not c.tpl  # live preview: add/remove row icons
     if fills: t.setStyle(TableStyle(fills))
     return out + [t, PageBreak()]
 
+def _std_clause(item):
+    """(standard code, clause number) of one Summary-of-Compliance row, e.g. ("ADR 62/02", "14.2.1.1.1")."""
+    std = re.sub(r"^standard\s*:\s*", "", str(item.get("standard") or "").strip(), flags=re.I).split("\n")[0]
+    m = re.search(r"\s*[-–—]\s*(?:clause\s*)?(\d+(?:\.\d+)+)\s*$", std, re.I) or re.search(r"\bclause\s*(\d+(?:\.\d+)+)", std, re.I)
+    clause = m.group(1) if m else ""
+    if not clause:
+        m = re.match(r"\s*(?:clause\s*)?(\d+(?:\.\d+)+)\b[\s:.\-–—]*", str(item.get("requirement") or ""), re.I)
+        clause = m.group(1) if m else ""
+    code = re.sub(r"\s*[-–—]\s*(?:clause\s*)?\d+(?:\.\d+)+.*$", "", std, flags=re.I).strip()
+    return code, clause
+
 def sec_req(c):
-    out = [PageMarker("req", toc=True), c.main(HN("3.", "Requirements")),
-           c.P("The following requirements apply for the trailer structural compliance as selected in the Summary of Compliance.")]
     standards = c.standards()
+    codes = _std_codes(c) if standards and not c.tpl else []
+    intro = (f"The following requirements apply for the trailer structural compliance as per {escape(_join(codes))}," if codes
+             else "The following requirements apply for the trailer structural compliance as selected in the Summary of Compliance.")
+    out = [PageMarker("req", toc=True), c.main(HN("3.", "Requirements")), c.P(intro)]
     if c.tpl:
         for i in range(8):
             out.append(Table([[Paragraph(f"{i + 1}.", c.s["li"]), CellField(FW - 18, f"requirement_note_{i + 1}")]], colWidths=[14, FW - 14]))
     elif standards:
         for item in standards:
-            out.append(Paragraph(escape(item["requirement"] or item["standard"]).replace("\n", "<br/>"), c.s["reqb"], bulletText="•"))
+            code, clause = _std_clause(item)
+            req = re.sub(r"^\s*(?:clause\s*)?" + re.escape(clause) + r"\b[\s:.\-–—]*", "", item["requirement"] or "", flags=re.I) if clause else (item["requirement"] or "")
+            head = f"{code}- Clause {clause}: " if code and clause else (f"{code}: " if code else "")
+            out.append(Paragraph(escape(head + (req or item["standard"] if not head else req)).replace("\n", "<br/>"), c.s["reqb"], bulletText="•"))
     else:
         out.append(c.P(c.ph("Add standards in the Summary of Compliance section.")))
     return out + [PageBreak()]
@@ -1161,7 +1177,7 @@ BUILD = dict(cert=sec_cert, index=sec_index, summary=sec_summary, background=sec
 def _subsection_story(c, section_id, n):
     out = []
     for j, sub in enumerate(_subsections(c, section_id), start=1):
-        out += [PageBreak(), PageMarker(f"sub{n}.{j}", toc=True), c.P(f"5.{n}.{j} {escape(sub['title'])}", "h2")]
+        out += [PageBreak(), PageMarker(f"sub{n}.{j}", toc=True), c.P(f"5.{n}.{j} {escape(sub['title'])}", "h16")]
         if sub["body"]:
             out.extend(_body_flowables(c, sub["body"]))
     return out

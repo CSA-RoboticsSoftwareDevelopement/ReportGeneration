@@ -457,7 +457,7 @@ function Chrome({ n, total, cover, data, qr }) {
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, onOverlayTableRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "", onAddSubsection = null }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, onOverlayTableRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onActiveSection = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "", onAddSubsection = null }) {
   const editable = Boolean(onFieldChange);
   const dataRef = useRef({});
   const pendingRef = useRef(null), scrolledRef = useRef("");
@@ -647,6 +647,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     o.blank.push({ sec: m.sec, rel: m.rel, id: globalThis.crypto?.randomUUID?.() || `page-${Date.now()}-${Math.random().toString(36).slice(2)}`, title: "Add a title here", ...(at ? { at } : {}) });
     onFieldChange?.("pgops", JSON.stringify(o));
   };
+  // The + between pages does what "Add subsection" does (analysis sections); other sections still get a blank page.
+  const addPageAfter = (m, k) => { if (onAddSubsection?.(pageSectionRef.current[k] || m?.sec)) return; addBlankAfter(m, k); };
   const deletePage = (m, k) => {
     const bid = Number.isFinite(k) ? blankIdOf(k) : "";
     if (!window.confirm(m.blank || bid ? "Remove this blank page?" : "Delete this page and its content?")) return;
@@ -681,6 +683,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     });
     activePageRef.current = active;
     onActivePage?.(active);
+    onActiveSection?.(pageSectionRef.current[active - 1] || "");
   };
 
   const imageIds = useMemo(() => Object.keys(files || {}).filter((k) => files[k]).sort(), [files]);
@@ -741,6 +744,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     return pages.map((page) => { page.forEach((i) => { const b = blocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
   }, [pages, blocks]);
   pageSectionRef.current = pageSection;
+  useLayoutEffect(() => {
+    updateActivePage();
+  }, [pageSection, box.h]);
 
   const pageIndexOf = (value) => {
     let index = Math.max(0, Math.floor(Number(value.page || 1)) - 1);
@@ -1425,7 +1431,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} />
             {editable && (pageMeta[k]?.blank || blankIdOf(k) || view === "spread") ? (
               <span className="rg-pgtools" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
-                {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addBlankAfter(pageMeta[k], k)}>+</button> : null}
+                {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addPageAfter(pageMeta[k], k)}>+</button> : null}
                 {pageMeta[k]?.blank || blankIdOf(k) ? <button type="button" className="rg-pgbtn rg-pgbtn-del" title="Delete this added page" aria-label="Delete this added page" onClick={() => deletePage(pageMeta[k], k)}>−</button> : null}
               </span>
             ) : null}
@@ -1461,7 +1467,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
             })() : null}
           </div>
           {editable && pageMeta[k] && !pageMeta[k].blank && view !== "spread" ? <div className="rg-page-insert" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
-            <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addBlankAfter(pageMeta[k], k)}>+</button>
+            <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addPageAfter(pageMeta[k], k)}>+</button>
           </div> : null}
           </Fragment>
         ))}

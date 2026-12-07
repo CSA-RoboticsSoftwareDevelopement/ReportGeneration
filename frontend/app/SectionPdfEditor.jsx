@@ -370,6 +370,8 @@ export default function SectionPdfEditor({
   fieldsPanel, reportId, livePreview = null, livePageCount = 0, livePage = 1, onLivePageSelect = null, onLivePageCount = null, onLiveActivePage = null, onLiveRegisterApi = null, onLiveFit = null, renderLiveThumbnail = null, onDownload = null,
 }) {
   const isLivePreview = Boolean(livePreview);
+  const [liveSectionId, setLiveSectionId] = useState(section?.id || "");
+  useEffect(() => { setLiveSectionId(section?.id || ""); }, [section?.id]);
   const [docId, setDocId] = useState("");
   const [info, setInfo] = useState(null);
   const [pdf, setPdf] = useState(null);
@@ -1331,7 +1333,11 @@ export default function SectionPdfEditor({
   };
 
   const idx = sections.findIndex((x) => x.id === section?.id);
-  const pageSection = sections.find((x) => x.id === sectionOfPage(page)) || section;
+  // In the live report, scrolling updates livePage; the PDF editor's local
+  // `page` state is only used by the non-live section editor.
+  const pageSection = isLivePreview
+    ? (sections.find((x) => x.id === liveSectionId) || section)
+    : (sections.find((x) => x.id === sectionOfPage(page)) || section);
 
   const analysisNumber = sections.filter((item) => item.dynamicAnalysis).findIndex((item) => item.id === pageSection?.id) + 1;
   const subsectionKey = `subsections__${pageSection?.id || ""}`;
@@ -1418,13 +1424,18 @@ export default function SectionPdfEditor({
   const barBtn = `${card} flex h-14 shrink-0 items-center gap-2 px-6 text-sm font-semibold text-[#c8dfe1] transition hover:bg-[#10294a]`;
   const toolBtn = (on) => `grid h-[50px] w-[50px] shrink-0 place-items-center rounded-full transition-all duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8ec5ff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b1d33] disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-[#f84f63] text-[#061b2c] shadow-[0_4px_14px_rgba(248,79,99,0.24)]" : "bg-[#001629] text-[#b9d5e4] hover:bg-[#09243a] hover:text-white active:scale-95"}`;
 
-  const headingKey = `heading__${section?.id || ""}`;
-  const sectionHeading = data[headingKey] || section?.title || "";
+  // follows the page being viewed (scrolling), not only the section chosen with the next/back buttons
+  const headingKey = `heading__${pageSection?.id || section?.id || ""}`;
+  const sectionHeading = data[headingKey] || pageSection?.title || section?.title || "";
   const displayedSectionHeading = pageSection?.dynamicAnalysis
     ? sectionHeading.replace(/\s+For (?:the )?trailers?\b[\s\S]*$/i, "").trim()
     : sectionHeading;
   const liveContent = isLivePreview ? cloneElement(livePreview, {
     embedded: true,
+    onActiveSection: (sectionId) => {
+      if (sectionId) setLiveSectionId(sectionId);
+      livePreview.props.onActiveSection?.(sectionId);
+    },
     onImageAction: (action, id, sectionId) => {
       if (action === "ai") {
         if (aiFor === id) { setAiFor(null); return; }
@@ -1456,7 +1467,10 @@ export default function SectionPdfEditor({
       setTool("select");
     },
     focusTextId,
-    onAddSubsection: (sec) => setSubDlg({ title: "", body: "", sec }),
+    onAddSubsection: (sec) => {
+      if (!sections.find((x) => x.id === sec)?.dynamicAnalysis) return false;
+      setSubDlg({ title: "", body: "", sec }); return true;
+    },
     externalZoom: liveZoomControlled ? zoom : null,
     onZoomChange: (next) => { setLiveZoomControlled(true); setZoom(next); },
     onZoomValue: setZoom,
