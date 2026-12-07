@@ -445,7 +445,7 @@ function MenuList({ items, close, flip, depth = 0 }) {
   );
 }
 
-function Chrome({ n, total, cover, data, qr }) {
+function Chrome({ n, total, cover, data, qr, defaultQr }) {
   const abs = (style) => ({ position: "absolute", ...style });
   const helv = (size) => ({ fontFamily: FAMILY.h, fontSize: pt(size) });
   const carl = (size, lead) => ({ fontFamily: FAMILY.c, fontSize: pt(size), lineHeight: pt(lead), whiteSpace: "nowrap" });
@@ -468,7 +468,7 @@ function Chrome({ n, total, cover, data, qr }) {
           <div style={abs({ left: pt(332), top: pt(639), ...carl(11, 15) })}>
             {["Certifier -", "Noel Singh", "Fellow IEAustCPEng RPEQ 23862 NER"].map((t) => <div key={t}>{t}</div>)}
           </div>
-          {qr && <img src={qr} alt="Verification QR code" style={abs({ left: pt(506), top: pt(636), width: pt(63), height: pt(63) })} />}
+          {qr && <img src={qr} alt="Verification QR code" style={abs({ left: pt(506), top: pt(636), width: pt(63), height: pt(63), ...(defaultQr ? { background: "#fff", padding: pt(5), boxSizing: "border-box", objectFit: "contain" } : {}) })} />}
         </>
       ) : (
         <>
@@ -1530,7 +1530,7 @@ const stylePara = (patch) => {
   } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, onAddSubsection, pageSection]);
 
   const removed = payload?.removed_images || [];
-  const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png`;
+  const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png?v=2`;
   const onImg = useCallback(() => setImgTick((t) => t + 1), []);
   const cover = Boolean(layoutBlocks && pages[0]?.some((i) => layoutBlocks[i]?.t === "mark" && layoutBlocks[i].key === "cert"));
   thumbnailRenderRef.current = (number) => {
@@ -1539,7 +1539,7 @@ const stylePara = (patch) => {
     return (
       <div style={{ position: "relative", width: 200, height: 259, overflow: "hidden", background: "#fff" }}>
         <div style={{ position: "absolute", left: 0, top: 0, width: pt(PAGE_W), height: pt(PAGE_H), overflow: "hidden", transform: "scale(.245)", transformOrigin: "top left", background: "#fff", color: "#000" }}>
-          <Chrome n={number} total={pages.length} cover={cover && number === 1} data={data} qr={qr} />
+          <Chrome n={number} total={pages.length} cover={cover && number === 1} data={data} qr={qr} defaultQr={!urls.qr} />
           <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), overflow: "hidden" }}>
             <ImgCtx.Provider value={null}>{page.map((i) => layoutBlocks[i] ? <div key={i}><Block b={layoutBlocks[i]} urls={urls} onImg={() => {}} /></div> : null)}</ImgCtx.Provider>
           </div>
@@ -1654,7 +1654,7 @@ const stylePara = (patch) => {
         {layoutBlocks && pages.map((page, k) => (
           <Fragment key={k}>
           <div data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)", cursor: toolMode === "textbox" ? "crosshair" : undefined }}>
-            <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} />
+            <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} defaultQr={!urls.qr} />
             {editable && (pageMeta[k]?.blank || blankIdOf(k) || view === "spread") ? (
               <span className="rg-pgtools" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
                 {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addPageAfter(pageMeta[k], k)}>+</button> : null}

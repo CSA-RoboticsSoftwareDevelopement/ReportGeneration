@@ -16,6 +16,7 @@ from reportlab.lib.utils import ImageReader, simpleSplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOGO = os.path.join(HERE, "assets", "logo.png")
+DEFAULT_QR = os.path.join(HERE, "assets", "csa_verification_qr.png")
 FATIGUE = os.path.join(HERE, "assets", "fatigue.png")
 AUSTRALIA_WATERMARK = os.path.join(HERE, "assets", "Aus_dark_Watermark.png")
 NAVY, BLUE, HEAD = colors.HexColor("#00205B"), colors.HexColor("#4F81BD"), colors.HexColor("#95B3D7")
@@ -380,8 +381,17 @@ class NumCanvas(rl_canvas.Canvas):
             c._text(332, 642 + k * 15, t, FONT, 11)
         qr = self.meta.get("qr")
         if qr:
-            c.drawImage(ImageReader(io.BytesIO(qr)), 506, H - 699, 63, 63, mask="auto")
-            self._section_pages.setdefault("__images", {})["qr"] = {"page": 1, "x": 506, "y": H - 699, "w": 63, "h": 63, "filled": True}
+            if self.meta.get("default_qr"):
+                # Keep the screenshot's pixels and proportions, and reserve a white quiet zone.
+                c.saveState(); c.setFillColor(colors.white); c.rect(506, H - 699, 63, 63, fill=1, stroke=0); c.restoreState()
+                reader = ImageReader(io.BytesIO(qr)); iw, ih = reader.getSize()
+                scale = min(53 / iw, 53 / ih); dw, dh = iw * scale, ih * scale
+                x, y = 506 + (63 - dw) / 2, H - 699 + (63 - dh) / 2
+                c.drawImage(reader, x, y, dw, dh, mask="auto")
+            else:
+                x, y, dw, dh = 506, H - 699, 63, 63
+                c.drawImage(ImageReader(io.BytesIO(qr)), x, y, dw, dh, mask="auto")
+            self._section_pages.setdefault("__images", {})["qr"] = {"page": 1, "x": x, "y": y, "w": dw, "h": dh, "filled": True}
 
     def decor(self, i, n):
         c = self
@@ -1584,9 +1594,16 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
     def part(key, label):
         v = c.raw(key)
         return (v, True) if v else (f"[ {label} ]", False)
-    qr = None if "qr" in c.removed else (images.get("qr") or make_qr_png("https://csaengineering.com.au/verify", 22))
+    default_qr = not images.get("qr")
+    if "qr" in c.removed:
+        qr = None
+    elif default_qr:
+        with open(DEFAULT_QR, "rb") as qr_file:
+            qr = qr_file.read()
+    else:
+        qr = images["qr"]
     meta = {"footer": [part("rae_no", "RAE No."), part("applicant", "Applicant"), part("project_name", "Project name"), ("Certification Report", True)],
-            "cover": cover, "qr": qr}
+            "cover": cover, "qr": qr, "default_qr": default_qr}
     canvas = functools.partial(NumCanvas, meta=meta, section_pages=section_pages, toc_pages=toc_pages,
                                ops=_page_ops(c.d.get("pgops"), c.d))
     doc.build(story, canvasmaker=canvas)

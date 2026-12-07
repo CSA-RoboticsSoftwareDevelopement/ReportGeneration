@@ -534,8 +534,8 @@ _REPORT_ASSETS = {"logo.png": engine.LOGO, "watermark.png": engine.AUSTRALIA_WAT
 def report_asset(name: str):
     """Static artwork/fonts the live preview draws with (whitelisted, public branding only)."""
     if name == "qr.png":
-        return Response(engine.make_qr_png("https://csaengineering.com.au/verify", 22), media_type="image/png",
-                        headers={"Cache-Control": "public, max-age=86400"})
+        with open(engine.DEFAULT_QR, "rb") as qr_file:
+            return Response(qr_file.read(), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
     path = _REPORT_ASSETS.get(name)
     if not path or not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="Not found.")
