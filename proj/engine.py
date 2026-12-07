@@ -17,7 +17,7 @@ from reportlab.lib.utils import ImageReader, simpleSplit
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOGO = os.path.join(HERE, "assets", "logo.png")
 FATIGUE = os.path.join(HERE, "assets", "fatigue.png")
-AUSTRALIA_WATERMARK = os.path.join(HERE, "assets", "australia_silhouette.png")
+AUSTRALIA_WATERMARK = os.path.join(HERE, "assets", "Aus_dark_Watermark.png")
 NAVY, BLUE, HEAD = colors.HexColor("#00205B"), colors.HexColor("#4F81BD"), colors.HexColor("#95B3D7")
 G = 9.81
 W, H = letter
@@ -282,7 +282,7 @@ def first_page_watermark(canv, doc):
         return
     canv.saveState()
     try:
-        canv.setFillAlpha(0.26)
+        canv.setFillAlpha(0.4)
     except (AttributeError, NotImplementedError):
         pass
     canv.drawImage(AUSTRALIA_WATERMARK, 125, H - 540, 414, 334, preserveAspectRatio=True, anchor="c", mask="auto")
@@ -1275,7 +1275,14 @@ _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 def _para_style(c, pid, f):
     """Apply data["pstyle__<pid>"] = {font, size, bold, italic, underline, color, bg} to one paragraph (validated)."""
     st = c.d.get("pstyle__" + pid)
-    if not isinstance(st, dict) or not st:
+    inline_raw = c.d.get("pinline__" + pid)
+    try:
+        inline_present = bool(json.loads(inline_raw) if isinstance(inline_raw, str) else inline_raw)
+    except (TypeError, ValueError):
+        inline_present = False
+    if not isinstance(st, dict):
+        st = {}
+    if not st and not inline_present:
         return f
     fn = f.style.fontName
     fam = next((k for k, v in _FAMILIES.items() if fn in v), "carlito")
@@ -1293,8 +1300,104 @@ def _para_style(c, pid, f):
         kw["textColor"] = colors.HexColor(st["color"])
     if isinstance(st.get("bg"), str) and _HEX.fullmatch(st["bg"]):
         kw["backColor"] = colors.HexColor(st["bg"])
-    text = f"<u>{f.text}</u>" if st.get("underline") is True else f.text
+    if inline_present:
+        family = st.get("font") if st.get("font") in _FAMILIES else fam
+        kw["fontName"] = _FAMILIES[family][0]
+    text = f"<u>{f.text}</u>" if st.get("underline") is True and not inline_present else f.text
     return _keep_marks(f, Paragraph(text, f.style.clone(f"{f.style.name}_s_{pid}", **kw), bulletText=f.bulletText))
+
+
+def _plain_tokens(text):
+    """The text the browser edits for a paragraph's default wording: tags removed, live values as {field} tokens
+    (so character-format ranges saved from the live editor line up with it)."""
+    t = str(text)
+    t = re.sub("([^]*)[^]*[^]*", lambda m: "{" + m[1] + "}", t)
+    t = t.replace("", "").replace("", "")
+    t = re.sub(r"<br\s*/?>", "\x00", t)
+    t = re.sub(r"<[^>]+>", "", t)
+    t = re.sub(r"[ \t\r\n\f]+", " ", t.replace("&nbsp;", " "))
+    import html as _h
+    return _h.unescape(t).replace("\x00", "\n").strip()
+
+def _inline_para_markup(c, pid, text, font_name="Carlito"):
+    """Render validated character style ranges saved by the live paragraph toolbar."""
+    raw = c.d.get("pinline__" + pid)
+    try:
+        runs = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        runs = []
+    if not isinstance(runs, list) or not runs:
+        return None
+    source = str(text)
+    families = {"carlito": "Carlito", "helvetica": "Helvetica", "times": "Times-Roman", "courier": "Courier"}
+    base = c.d.get("pstyle__" + pid)
+    base = base if isinstance(base, dict) else {}
+    base_fn = font_name
+    base_family = base.get("font") if base.get("font") in families else next((name for name, values in _FAMILIES.items() if base_fn in values), "carlito")
+    base_bold = base.get("bold") if isinstance(base.get("bold"), bool) else base_fn.endswith(("Bold", "BoldItalic", "BoldOblique"))
+    base_italic = base.get("italic") if isinstance(base.get("italic"), bool) else base_fn.endswith(("Italic", "Oblique"))
+    base_underline = base.get("underline") is True
+    valid = []
+    for run in runs[:500]:
+        if not isinstance(run, dict) or not isinstance(run.get("style"), dict):
+            continue
+        try:
+            start, end = int(run.get("start")), int(run.get("end"))
+        except (TypeError, ValueError):
+            continue
+        if start < 0 or end <= start or start >= len(source):
+            continue
+        st = run["style"]
+        clean = {}
+        if st.get("font") in families: clean["font"] = st["font"]
+        try:
+            size = float(st.get("size"))
+            if 6 <= size <= 36: clean["size"] = size
+        except (TypeError, ValueError):
+            pass
+        for key in ("bold", "italic", "underline"):
+            if isinstance(st.get(key), bool): clean[key] = st[key]
+        for key in ("color", "bg"):
+            if isinstance(st.get(key), str) and _HEX.fullmatch(st[key]): clean[key] = st[key]
+        if clean: valid.append((start, min(end, len(source)), clean))
+    if not valid:
+        return None
+    tokens = list(re.finditer(r"\{([A-Za-z0-9_-]+)\}", source))
+    points = {0, len(source)}
+    for start, end, _ in valid: points.update((start, end))
+    for token in tokens:
+        points.update((token.start(), token.end()))
+        points = {point for point in points if not token.start() < point < token.end()}
+    points = sorted(points)
+    token_at = {token.start(): token for token in tokens}
+    out = []
+    for start, end in zip(points, points[1:]):
+        if end <= start: continue
+        token = token_at.get(start)
+        is_token = bool(token and token.end() == end)
+        st = {}
+        for a, b, style in valid:
+            overlaps = a < end and b > start if is_token else a <= start and b >= end
+            if overlaps:
+                st.update(style)
+        if is_token:
+            body = c.v(token.group(1)) if token.group(1) in c.labels or token.group(1) in c.d else escape(token.group(0))
+        else:
+            body = escape(source[start:end]).replace("\n", "<br/>")
+        attrs = []
+        family = st.get("font", base_family)
+        bold = st.get("bold", base_bold)
+        italic = st.get("italic", base_italic)
+        attrs.append(f'name="{_FAMILIES[family][int(bool(bold)) + 2 * int(bool(italic))]}"')
+        if "size" in st: attrs.append(f'size="{st["size"]:g}"')
+        if "color" in st: attrs.append(f'color="{st["color"]}"')
+        if "bg" in st: attrs.append(f'backColor="{st["bg"]}"')
+        if attrs: body = f"<font {' '.join(attrs)}>{body}</font>"
+        if bold: body = f"<b>{body}</b>"
+        if italic: body = f"<i>{body}</i>"
+        if st.get("underline", base_underline): body = f"<u>{body}</u>"
+        out.append(body)
+    return "".join(out)
 
 
 def _anchored_blanks(c):
@@ -1360,10 +1463,17 @@ def _para_overrides(c, sid, flowables):
             text = c.d.get("para__" + pid)
             if isinstance(text, str) and text.strip():
                 # {field} tokens stay live: they are filled from the report data like the default wording
-                body = re.sub(r"\{([A-Za-z0-9_-]+)\}", lambda m: c.v(m[1]) if m[1] in c.labels or m[1] in c.d else m[0],
+                inline = _inline_para_markup(c, pid, text.strip(), f.style.fontName)
+                body = inline if inline is not None else re.sub(r"\{([A-Za-z0-9_-]+)\}", lambda m: c.v(m[1]) if m[1] in c.labels or m[1] in c.d else m[0],
                               escape(text.strip()).replace("\n", "<br/>"))
                 g = Paragraph(body, f.style, bulletText=f.bulletText)
                 f = _keep_marks(f, g)
+            elif c.d.get("pinline__" + pid):
+                # characters formatted (bold, underline, ...) in the live editor without changing the wording:
+                # apply the saved ranges to the default text, keeping {field} values live
+                inline = _inline_para_markup(c, pid, _plain_tokens(f.text), f.style.fontName)
+                if inline is not None:
+                    f = _keep_marks(f, Paragraph(inline, f.style, bulletText=f.bulletText))
             f = _para_style(c, pid, f)
             align = str(c.d.get("para_align__" + pid) or "").lower()
             if align in ("left", "center", "right", "justify"):
@@ -1508,8 +1618,24 @@ class _TocTokens(dict):
 
 def _html_markup(text):
     """ReportLab paragraph markup -> HTML; field tags -> spans the browser patches on each keystroke."""
-    t = re.sub(r'<font\s+color="([^"]+)">', r'<span style="color:\1">', str(text)).replace("</font>", "</span>")
-    t = re.sub(r'<font\s+backColor="([^"]+)">', r'<span style="background-color:\1;color:#000;padding:0 2pt;border-radius:2pt">', t)
+    def font_span(match):
+        attrs = dict(re.findall(r'(\w+)="([^"]*)"', match.group(1)))
+        styles = []
+        if _HEX.fullmatch(attrs.get("color", "")): styles.append(f'color:{attrs["color"]}')
+        if _HEX.fullmatch(attrs.get("backColor", "")): styles.extend((f'background-color:{attrs["backColor"]}', 'color:#000;padding:0 2pt;border-radius:2pt'))
+        if attrs.get("name"):
+            name = attrs["name"]
+            family = next((key for key, fonts in _FAMILIES.items() if name in fonts), None)
+            stacks = {"carlito": "Carlito,Calibri,Arial,sans-serif", "helvetica": "Helvetica,Arial,sans-serif", "times": "'Times New Roman',serif", "courier": "Courier,monospace"}
+            if family: styles.append(f'font-family:{stacks[family]}')
+        try:
+            size = float(attrs.get("size", ""))
+            if 6 <= size <= 36: styles.append(f'font-size:{size:g}pt')
+        except (TypeError, ValueError):
+            pass
+        style_attr = ";".join(styles)
+        return '<span' + (f' style="{style_attr}"' if style_attr else '') + '>'
+    t = re.sub(r'<font\s+([^>]*)>', font_span, str(text)).replace("</font>", "</span>")
     t = t.replace("<super>", "<sup>").replace("</super>", "</sup>")
     t = re.sub(r'<font\s+name="Times-Italic">', "<span style=\"font-family:'Cambria Math',Cambria,'Times New Roman',serif;font-style:italic\">", t)
     t = re.sub("([^]*)([^]*)",

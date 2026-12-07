@@ -29,8 +29,10 @@ const localDateISO = (date = new Date()) => {
 };
 const formatReportDate = (value, fallback = "—") => {
   if (!value) return fallback;
-  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const match = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);
   if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  const dmy = String(value).trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/); // typed day-month-year
+  if (dmy) return `${dmy[1].padStart(2, "0")}/${dmy[2].padStart(2, "0")}/${dmy[3]}`;
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? fallback : parsed.toLocaleDateString("en-GB");
 };
@@ -1975,8 +1977,17 @@ function CardMenu({ r, folders, open, setMenuId, actions }) {
   );
 }
 
+// Dates shown on a report card. The report being edited reads its dates straight from the live form data, so a changed
+// revision date shows at once (the saved snapshot can lag behind while the autosave is waiting).
+const cardDates = (r, isActive, actions) => {
+  const d = (isActive && actions.liveData) || r.snapshot?.data || {};
+  const fallback = formatReportDate(r.createdAt);
+  return { created: formatReportDate(d.date, fallback), revision: formatReportDate(d[actions.revKey], fallback) };
+};
+
 function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
   const st = STATUS[r.status] || STATUS.draft;
+  const dates = cardDates(r, isActive, actions);
   return (
     <article className="group relative flex flex-col rounded-2xl border border-[#2a5068] bg-[#0e3250] transition hover:border-[#2f5b75]">
       <div className="relative h-44 cursor-pointer overflow-hidden rounded-t-2xl bg-[#0a2744]" onClick={() => actions.open(r.id)}>
@@ -2027,8 +2038,8 @@ function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
             {r.folder && <span className="flex items-center gap-1.5"><Icon name="folder" /> {r.folder}</span>}
           </div>
           <div className="ml-auto text-right leading-5 text-[10px] text-[#9bbcc0]">
-            <div><span className="text-[#c8dfe1]">Created:</span> {formatReportDate(r.snapshot?.data?.date, formatReportDate(r.createdAt))}</div>
-<div><span className="text-[#c8dfe1]">Revision:</span> {formatReportDate(r.snapshot?.data?.[actions.revKey], formatReportDate(r.createdAt))}</div>          </div>
+            <div><span className="text-[#c8dfe1]">Created:</span> {dates.created}</div>
+<div><span className="text-[#c8dfe1]">Revision:</span> {dates.revision}</div>          </div>
         </div>
       </div>
     </article>
@@ -2036,6 +2047,7 @@ function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
 }
 
 function ReportRow({ r, isActive, menuOpen, setMenuId, folders, actions }) {
+  const dates = cardDates(r, isActive, actions);
   const st = STATUS[r.status] || STATUS.draft;
   return (
     <div
@@ -2055,8 +2067,8 @@ function ReportRow({ r, isActive, menuOpen, setMenuId, folders, actions }) {
       <span className="hidden w-24 text-xs text-[#9bbcc0] md:block">{r.sections} sections</span>
       <span className="hidden w-24 text-xs text-[#9bbcc0] md:block">{r.figures} figures</span>
       <div className="ml-auto shrink-0 text-right text-[10px] leading-4 text-[#9bbcc0]">
-        <div><span className="text-[#c8dfe1]">Created:</span> {formatReportDate(r.snapshot?.data?.date, formatReportDate(r.createdAt))}</div>
-<div><span className="text-[#c8dfe1]">Revision:</span> {formatReportDate(r.snapshot?.data?.[actions.revKey], formatReportDate(r.createdAt))}</div>      </div>
+        <div><span className="text-[#c8dfe1]">Created:</span> {dates.created}</div>
+<div><span className="text-[#c8dfe1]">Revision:</span> {dates.revision}</div>      </div>
       <StarButton r={r} onUpdate={actions.update} />
       <CardMenu r={r} folders={folders} open={menuOpen} setMenuId={setMenuId} actions={actions} />
     </div>
@@ -2065,7 +2077,7 @@ function ReportRow({ r, isActive, menuOpen, setMenuId, folders, actions }) {
 
 const DASH_SELECT = "rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]";
 
-function Dashboard({ reports, folders, activeId, revKey, onOpen, onCreate, onDuplicate, onDelete, onUpdate, onAddFolder }) {  // Revision date is a live calendar date, not a saved/frozen snapshot value.
+function Dashboard({ reports, folders, activeId, revKey, liveData, onOpen, onCreate, onDuplicate, onDelete, onUpdate, onAddFolder }) {  // Revision date is a live calendar date, not a saved/frozen snapshot value.
   const [todayRevisionDate, setTodayRevisionDate] = useState(() => localDateISO());
   useEffect(() => {
     const refreshToday = () => setTodayRevisionDate(localDateISO());
@@ -2128,7 +2140,7 @@ function Dashboard({ reports, folders, activeId, revKey, onOpen, onCreate, onDup
     else setFolderModal(false);
   };
 
-const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update: onUpdate, revKey };
+const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update: onUpdate, revKey, liveData };
   const NAV = [
     ["recents", "Recents", "clock", reports.length],
     ["drafts", "Drafts", "file", reports.filter((r) => r.status === "draft").length],
@@ -4116,6 +4128,7 @@ export default function ReportGenix() {
                 onUpdate={updateReport}
                 onAddFolder={addFolder}
                 revKey={revisionKeyOf(schema)}
+                liveData={data}
               />
             </div>
           )}

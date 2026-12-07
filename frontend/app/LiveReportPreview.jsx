@@ -126,7 +126,8 @@ function Para({ b }) {
   // React 19 diffs dangerouslySetInnerHTML by object identity: reuse one object per block so a
   // re-render doesn't rewrite every paragraph (and wipe the value being typed).
   const html = b.__h || (b.__h = { __html: highlightLegend(b.html) });
-  if (!s) return <div data-pid={b.pid || undefined} style={{ position: "relative" }}>
+  const rev = useContext(ParaRevCtx)[b.pid] || 0;
+  if (!s) return <div key={rev} data-pid={b.pid || undefined} style={{ position: "relative" }}>
     {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
       onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
       <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
@@ -135,7 +136,7 @@ function Para({ b }) {
   </div>;
   const font = { fontFamily: FAMILY[s.fam], fontSize: pt(s.size), lineHeight: pt(s.lead) };
   return (
-    <div className={b.main ? "rg-head" : undefined} style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}` }}>
+    <div key={rev} className={b.main ? "rg-head" : undefined} style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}` }}>
       {b.main && <HeadTools b={b} />}
       {b.bullet && (
         <span style={{ ...font, position: "absolute", top: pt(s.sb), left: pt(b.bi), fontFamily: b.bmono ? "Courier, monospace" : font.fontFamily }}>{b.bullet}</span>
@@ -229,6 +230,7 @@ function Tbl({ b }) {
 const MM = 72 / 25.4; // pt per mm (engine image sizes/offsets are stored in mm)
 // Interaction state for the visible pages (absent in the hidden measuring copy).
 const ImgCtx = createContext(null);
+const ParaRevCtx = createContext({}); // pid -> n: a paragraph whose DOM was edited by hand is re-created so later refreshes reach it
 
 /* An image placed exactly like engine.Slot: fitted into (frame width x height), aligned, then shifted by dx. */
 function ImgBlock({ b, src, onImg }) {
@@ -459,7 +461,7 @@ function Chrome({ n, total, cover, data, qr }) {
       </div>
       {cover ? (
         <>
-          <img src={`${ASSET}watermark.png`} alt="" style={abs({ left: pt(125), top: pt(206), width: pt(414), height: pt(334), objectFit: "contain", opacity: 0.26 })} />
+          <img src={`${ASSET}watermark.png`} alt="" style={abs({ left: pt(125), top: pt(206), width: pt(414), height: pt(334), objectFit: "contain", opacity: 0.5 })} />
           <img src={`${ASSET}logo.png`} alt="CSA Engineering" style={abs({ left: pt(76), top: pt(42), width: pt(106), height: pt(58), objectFit: "contain", objectPosition: "left center" })} />
           <div style={abs({ right: pt(32), bottom: pt(PAGE_H - 82 - 7.5), fontFamily: "Verdana, sans-serif", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" })}>
             <span style={{ fontSize: pt(36) }}>C</span><span style={{ fontSize: pt(22) }}>ERTIFICATE OF CONFORMITY</span>
@@ -499,6 +501,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]")
     || toolbarRef.current?.contains(document.activeElement);
   const [menu, setMenu] = useState(null);
+  const [paraRev, setParaRev] = useState({}), editedPids = useRef(new Set());
   const [serverBlocks, setBlocks] = useState(null); // blocks as sent by the report engine
   const [error, setError] = useState("");
   const [rawPages, setRawPages] = useState([]);
@@ -720,6 +723,14 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     onActivePage?.(active);
     onActiveSection?.(pageSectionRef.current[active - 1] || "");
   };
+
+  // Editing writes straight into a paragraph's DOM. Once the refreshed story arrives, re-create those paragraphs so the
+  // new wording / formatting shows at once instead of going to nodes React no longer owns.
+  useEffect(() => {
+    if (!editedPids.current.size || editing()) return;
+    const pids = [...editedPids.current]; editedPids.current.clear();
+    setParaRev((r) => { const n = { ...r }; pids.forEach((p) => { n[p] = (n[p] || 0) + 1; }); return n; });
+  }, [serverBlocks]);
 
   const imageIds = useMemo(() => Object.keys(files || {}).filter((k) => files[k]).sort(), [files]);
   const urls = useMemo(() => Object.fromEntries(imageIds.map((id) => [id, URL.createObjectURL(files[id])])), [files, imageIds]);
@@ -998,13 +1009,78 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     };
   }, [menu]);
 
+  const inlineHtml = (text, runs = []) => {
+    const source = String(text ?? ""), valid = (Array.isArray(runs) ? runs : []).filter((run) => Number.isInteger(run?.start) && Number.isInteger(run?.end) && run.start >= 0 && run.end > run.start && run.start < source.length && run.style && typeof run.style === "object");
+    const points = [...new Set([0, source.length, ...valid.flatMap((run) => [Math.min(source.length, run.start), Math.min(source.length, run.end)])])].sort((a, b) => a - b);
+    const escapeHtml = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;");
+    let html = "";
+    for (let i = 0; i < points.length - 1; i++) {
+      const start = points[i], end = points[i + 1];
+      if (end <= start) continue;
+      const st = {};
+      valid.forEach((run) => { if (run.start <= start && run.end >= end) Object.assign(st, run.style); });
+      const css = [];
+      if (st.font) { const code = FONT_CHOICES.find(([key]) => key === st.font)?.[2] || "c"; css.push(`font-family:${FAMILY[code]}`); }
+      if (Number(st.size) >= 6 && Number(st.size) <= 36) css.push(`font-size:${pt(Number(st.size))}`);
+      if (typeof st.bold === "boolean") css.push(`font-weight:${st.bold ? 700 : 400}`);
+      if (typeof st.italic === "boolean") css.push(`font-style:${st.italic ? "italic" : "normal"}`);
+      if (typeof st.underline === "boolean") css.push(`text-decoration:${st.underline ? "underline" : "none"}`);
+      if (/^#[0-9a-f]{6}$/i.test(st.color || "")) css.push(`color:${st.color}`);
+      if (/^#[0-9a-f]{6}$/i.test(st.bg || "")) css.push(`background-color:${st.bg}`);
+      const body = escapeHtml(source.slice(start, end)).replace(/\n/g, "<br/>");
+      html += css.length ? `<span data-rg-inline="1" data-rg-style="${escapeHtml(JSON.stringify(st))}" style="${css.join(";")}">${body}</span>` : body;
+    }
+    return html;
+  };
+  const textOffsets = (el, range) => {
+    const prefix = document.createRange();
+    prefix.selectNodeContents(el); prefix.setEnd(range.startContainer, range.startOffset);
+    const selected = range.cloneRange();
+    return { start: prefix.toString().length, end: prefix.toString().length + selected.toString().length };
+  };
+  const restoreTextSelection = (el, start, end) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node, cursor = 0, a = null, b = null, ao = 0, bo = 0;
+    while ((node = walker.nextNode())) {
+      const next = cursor + node.nodeValue.length;
+      if (!a && start <= next) { a = node; ao = Math.max(0, start - cursor); }
+      if (!b && end <= next) { b = node; bo = Math.max(0, end - cursor); break; }
+      cursor = next;
+    }
+    if (a && b) { const range = document.createRange(); range.setStart(a, ao); range.setEnd(b, bo); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); }
+  };
+  const readInlineRuns = (el, trimStart = 0, textLength = Infinity) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const runs = [];
+    let node, cursor = 0;
+    while ((node = walker.nextNode())) {
+      const next = cursor + node.nodeValue.length;
+      const marker = node.parentElement?.closest?.("[data-rg-inline]");
+      if (marker && next > trimStart && cursor < trimStart + textLength) {
+        let style = {};
+        try { style = JSON.parse(marker.dataset.rgStyle || "{}"); } catch { /* ignore invalid inline style metadata */ }
+        const start = Math.max(cursor, trimStart) - trimStart, end = Math.min(next, trimStart + textLength) - trimStart;
+        if (end > start && Object.keys(style).length) {
+          const prev = runs[runs.length - 1];
+          if (prev && prev.end === start && JSON.stringify(prev.style) === JSON.stringify(style)) prev.end = end;
+          else runs.push({ start, end, style });
+        }
+      }
+      cursor = next;
+    }
+    return runs;
+  };
+
   // Default wording: edit as plain text; values become {field} tokens so they stay live after the edit.
   const startParaEdit = (el, x, y) => {
     if (!el || el.isContentEditable) return;
     el.rgHtml = el.innerHTML; // per paragraph: clicking another one starts its edit before this one's blur ends
     el.querySelectorAll("[data-f]").forEach((f) => f.replaceWith(`{${f.dataset.f}}`));
     el.dataset.orig = el.innerText;
-    el.contentEditable = "plaintext-only";
+    let inlineRuns = [];
+    try { inlineRuns = JSON.parse(data[`pinline__${el.dataset.pid}`] || "[]"); } catch { /* ignore malformed saved inline styles */ }
+    if (inlineRuns.length) el.innerHTML = inlineHtml(el.innerText, inlineRuns);
+    el.contentEditable = "true";
     el.spellcheck = false; // {field} tokens aren't words
     el.focus({ preventScroll: true });
     const box = boxRef.current, er = el.getBoundingClientRect(), br = box.getBoundingClientRect();
@@ -1014,6 +1090,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       pid: el.dataset.pid, el, align: cs.textAlign,
       st: { font: fam, size: Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2, bold: Number(cs.fontWeight) >= 600, italic: cs.fontStyle === "italic",
         underline: false, color: "#000000", bg: "", ...(saved && typeof saved === "object" ? saved : {}) },
+      inlineRuns,
       top: er.top - br.top + box.scrollTop - 40, left: Math.max(8, Math.min(er.left - br.left, br.width - 600)),
     });
     const r = x != null && document.caretRangeFromPoint?.(x, y), sel = window.getSelection();
@@ -1050,6 +1127,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     onFieldChange(`txt__${tool.id}`, JSON.stringify(next));
   };
   const endParaEdit = (el) => {
+    const currentText = el.innerText;
+    const trimmedText = currentText.trim();
+    const trimStart = currentText.indexOf(trimmedText);
+    const inlineRuns = readInlineRuns(el, Math.max(0, trimStart), trimmedText.length);
     el.removeAttribute("contenteditable");
     if (paraTool?.kind === "overlay" && paraTool.el === el) {
       saveAddedText(paraTool, paraTool.st, paraTool.align, el.innerText);
@@ -1058,16 +1139,32 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       return;
     }
     const text = el.innerText.trim(); // keep non-breaking spaces: they are part of the default wording (bullets)
+    // Character formats are read from the paragraph being edited itself (its own markers), whichever paragraph the
+    // toolbar has moved on to by now; an unformatted paragraph keeps whatever was saved.
+    if (el.rgFormatted || el.querySelector("[data-rg-inline]")) onFieldChange(`pinline__${el.dataset.pid}`, JSON.stringify(inlineRuns));
     if (text !== (el.dataset.orig || "").trim()) onFieldChange(/^cap__/.test(el.dataset.pid) ? el.dataset.pid : `para__${el.dataset.pid}`, text); // "" restores the default (a figure title is saved as cap__<id>)
     else el.innerHTML = el.rgHtml; // unchanged: put this paragraph's own live value spans back
     delete el.dataset.orig;
     delete el.rgHtml;
+    delete el.rgFormatted;
+    if (el.dataset.pid) editedPids.current.add(el.dataset.pid);
     setParaTool((tool) => (tool?.el === el ? null : tool)); // keep the toolbar of a paragraph just selected
   };
-  // Formatting applies to the selected paragraph only (stored as pstyle__<pid>, applied by the engine too).
+  // Character formatting is saved against the selected text offsets; alignment remains paragraph-wide.
   const stylePara = (patch) => {
     if (!paraTool) return;
     const st = { ...paraTool.st, ...patch }, el = paraTool.el;
+    const selection = window.getSelection(), range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    if (paraTool.kind !== "overlay" && range && !range.collapsed && el.contains(range.startContainer) && el.contains(range.endContainer)) {
+      const { start, end } = textOffsets(el, range), text = el.innerText, inlineRuns = [...(paraTool.inlineRuns || []), { start, end, style: patch }].slice(-500);
+      el.innerHTML = inlineHtml(text, inlineRuns);
+      restoreTextSelection(el, start, end);
+      setParaTool({ ...paraTool, st, inlineRuns });
+      // Saved when editing ends (endParaEdit): saving now refreshes the story and replaces this paragraph while it is
+      // being edited, which wipes the formatting and the selection.
+      el.rgFormatted = true;
+      return;
+    }
     Object.assign(el.style, {  // instant; the refreshed story applies it for real
       fontFamily: FAMILY[FONT_CHOICES.find(([k]) => k === st.font)?.[2] || "c"], fontSize: pt(st.size), lineHeight: pt(Math.round(st.size * 1.24 * 100) / 100),
       fontWeight: st.bold ? "700" : "400", fontStyle: st.italic ? "italic" : "normal", textDecoration: st.underline ? "underline" : "none",
@@ -1087,6 +1184,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     } else {
       onFieldChange(`pstyle__${paraTool.pid}`, "");
       onFieldChange(`para_align__${paraTool.pid}`, "");
+      onFieldChange(`pinline__${paraTool.pid}`, "");
+      setParaTool({ ...paraTool, inlineRuns: [] });
     }
     paraTool.el.blur();
   };
@@ -1459,6 +1558,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       <div ref={viewRef} {...editHandlers} onPointerDown={beginPlacement} onPointerMove={movePlacement} onPointerUp={finishPlacement} onPointerCancel={() => setPlacementDrag(null)} onContextMenu={onContextMenu} className={editable ? "rg-edit" : undefined} style={{ zoom, padding: `${12 / zoom}px`, display: "flex", gap: `${12 / zoom}px`, ...(view === "spread"
           ? { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignContent: "flex-start" }
           : { flexDirection: "column", alignItems: "center" }) }}>
+        <ParaRevCtx.Provider value={paraRev}>
         <ImgCtx.Provider value={imgCtx}>
         {layoutBlocks && pages.map((page, k) => (
           <Fragment key={k}>
@@ -1507,6 +1607,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
           </Fragment>
         ))}
         </ImgCtx.Provider>
+        </ParaRevCtx.Provider>
       </div>
       {paraTool && (
         <div ref={toolbarRef} role="toolbar" aria-label="Format selected text" onBlur={leaveToolbar}
