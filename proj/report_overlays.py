@@ -418,7 +418,97 @@ def line_x_positions(font, line, size, x, width, align, last):
         return [(line, x + width - lw)]
     return [(line, x)]
 
+_RUN_FAMILY = {"carlito": "he", "helvetica": "he", "times": "ti", "courier": "co"}
+_font_cache = {}
 
+
+def _font(fitz, family, bold, italic):
+    key = (family, int(bold), int(italic))
+    if key not in _font_cache:
+        name = _BASE14[key]
+        _font_cache[key] = (name, fitz.Font(name))
+    return _font_cache[key]
+
+
+def _styled_paragraphs(text, runs, base):
+    """Split text into paragraphs -> words -> [(piece, style)], applying per-selection runs (offsets into `text`)."""
+    n = len(text)
+    styles = [dict(base) for _ in range(n)]
+    for run in runs if isinstance(runs, list) else []:
+        if not isinstance(run, dict) or not isinstance(run.get("style"), dict):
+            continue
+        try:
+            a, b = int(run["start"]), int(run["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        st, upd = run["style"], {}
+        if st.get("font") in _RUN_FAMILY:
+            upd["family"] = _RUN_FAMILY[st["font"]]
+        for k in ("bold", "italic"):
+            if isinstance(st.get(k), bool):
+                upd[k] = int(st[k])
+        if isinstance(st.get("underline"), bool):
+            upd["underline"] = st["underline"]
+        try:
+            sz = float(st.get("size"))
+            if 6 <= sz <= 36:
+                upd["size"] = sz
+        except (TypeError, ValueError):
+            pass
+        for k in ("color", "bg"):
+            c = _parse_text_color(st.get(k), None)
+            if c is not None:
+                upd[k] = c
+        for i in range(max(a, 0), min(b, n)):
+            styles[i].update(upd)
+
+    paras, words, word = [], [], []
+    for ch, s in zip(text, styles):
+        if ch == "\r":
+            continue
+        if ch == "\n":
+            if word: words.append(word); word = []
+            paras.append(words); words = []
+            continue
+        if ch.isspace():
+            if word: words.append(word); word = []
+            continue
+        piece = ch.translate(BASE14_TEXT_TRANSLATION)
+        if word and word[-1][1] == s:
+            word[-1] = (word[-1][0] + piece, s)
+        else:
+            word.append((piece, s))
+    if word: words.append(word)
+    paras.append(words)
+    return paras
+
+
+def _layout_lines(fitz, paras, width, base, lead):
+    def wlen(word):
+        return sum(_font(fitz, s["family"], s["bold"], s["italic"])[1].text_length(p, s["size"]) for p, s in word)
+
+    space = _font(fitz, base["family"], base["bold"], base["italic"])[1].text_length(" ", base["size"])
+    lines = []
+    for words in paras:
+        if not words:
+            lines.append({"words": [], "last": True})
+            continue
+        cur, cur_w = [], 0.0
+        for wd in words:
+            ww = wlen(wd)
+            add = ww if not cur else space + ww
+            if cur and cur_w + add > width:
+                lines.append({"words": cur, "last": False})
+                cur, cur_w = [wd], ww
+            else:
+                cur.append(wd)
+                cur_w += add
+        lines.append({"words": cur, "last": True})
+    for ln in lines:
+        sizes = [s["size"] for wd in ln["words"] for _, s in wd] or [base["size"]]
+        ln["lead"] = lead * max(sizes) / base["size"]
+        ln["widths"] = [wlen(wd) for wd in ln["words"]]
+    return lines, space
 def _apply_texts(fitz, doc, sp, data, layout):
     items = []
     for k, v in data.items():
@@ -463,27 +553,39 @@ def _apply_texts(fitz, doc, sp, data, layout):
         color = _parse_text_color(t.get("color"), style["color"])
         bg_value = t.get("bg")
         bg = _parse_text_color(bg_value, None) if bg_value else None
-        fontname = _BASE14[(family, bold, italic)]
-        font = fitz.Font(fontname)
         align = t.get("align") if t.get("align") in ALIGNS else default_align
         underline = bool(t.get("underline"))
-        text = str(t["text"]).translate(BASE14_TEXT_TRANSLATION)
-        wrapped = wrap_text(font, text, size, w)
-        h = max(1, len(wrapped)) * lead
+        base = {"family": family, "bold": bold, "italic": italic, "underline": underline,
+                "size": size, "color": color, "bg": bg}
+        paras = _styled_paragraphs(str(t["text"]), t.get("runs"), base)
+        lines, space = _layout_lines(fitz, paras, w, base, lead)
+        h = sum(ln["lead"] for ln in lines) or lead
         top = _clamp(_f(t.get("top")), 0, max(0.0, ph - h))
         if bg is not None:
             page.draw_rect(fitz.Rect(x, top, x + w, top + h), color=None, fill=bg, overlay=True, width=0)
-        asc = getattr(font, "ascender", 0.9) or 0.9
-        for i, (line, last) in enumerate(wrapped):
-            if not line:
-                continue
-            base_y = top + asc * size + i * lead
-            for word, wx in line_x_positions(font, line, size, x, w, align, last):
-                page.insert_text(fitz.Point(wx, base_y), word, fontname=fontname, fontsize=size, color=color)
-                if underline:
-                    word_w = font.text_length(word, size)
-                    uy = base_y + max(0.7, size * 0.08)
-                    page.draw_line(fitz.Point(wx, uy), fitz.Point(wx + word_w, uy), color=color, width=max(0.4, size * 0.045))
+        y = top
+        for ln in lines:
+            ws, n = ln["widths"], len(ln["widths"])
+            if n:
+                total = sum(ws)
+                gap = (w - total) / (n - 1) if (align == "justify" and not ln["last"] and n > 1) else space
+                line_w = total + gap * (n - 1)
+                cx = x + ((w - line_w) / 2 if align == "center" else (w - line_w) if align == "right" else 0)
+                baseline = y + max((_font(fitz, s["family"], s["bold"], s["italic"])[1].ascender or 0.9) * s["size"]
+                                   for wd in ln["words"] for _, s in wd)
+                for wd, ww in zip(ln["words"], ws):
+                    for piece, s in wd:
+                        name, f = _font(fitz, s["family"], s["bold"], s["italic"])
+                        sw = f.text_length(piece, s["size"])
+                        if s["bg"] is not None and s["bg"] != base["bg"]:
+                            page.draw_rect(fitz.Rect(cx, y, cx + sw, y + ln["lead"]), color=None, fill=s["bg"], overlay=True, width=0)
+                        page.insert_text(fitz.Point(cx, baseline), piece, fontname=name, fontsize=s["size"], color=s["color"])
+                        if s["underline"]:
+                            uy = baseline + max(0.7, s["size"] * 0.08)
+                            page.draw_line(fitz.Point(cx, uy), fitz.Point(cx + sw, uy), color=s["color"], width=max(0.4, s["size"] * 0.045))
+                        cx += sw
+                    cx += gap
+            y += ln["lead"]
         r, g, b = color
         out[tid] = {"page": pno + 1, "x": x, "top": top, "w": w, "h": h, "align": align, "size": size, "lead": lead,
                     "family": family, "bold": bold, "italic": italic, "underline": underline,

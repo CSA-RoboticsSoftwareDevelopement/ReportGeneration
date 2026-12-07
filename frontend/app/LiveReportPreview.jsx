@@ -154,31 +154,27 @@ function Para({ b }) {
   );
 }
 
-function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSelect, onAutoFocus, onMoveStart, onDelete }) {
+function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSelect, onAutoFocus, onMoveStart, onDelete, renderHtml }) {
   const ref = useRef(null);
-  useEffect(() => {
-    if (document.activeElement !== ref.current && ref.current) ref.current.textContent = String(value.text || "");
-  }, [value.text]);
+  const runsKey = JSON.stringify(value.runs || []);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || document.activeElement === el) return;
+    el.innerHTML = renderHtml(String(value.text || ""), value.runs || []);
+  }, [value.text, runsKey]);
   useEffect(() => {
     if (!autoFocus || !ref.current) return;
     onAutoFocus?.(ref.current);
   }, [autoFocus]);
   return <div data-tool-overlay="text" data-text-overlay={id} onFocus={onSelect}
     style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), minHeight: pt(18), zIndex: 5, pointerEvents: "auto" }}>
-    {editable && selected ? <div className="absolute -top-8 right-0 z-10 flex items-center gap-0.5 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-[10px] text-white shadow-lg" onMouseDown={(e) => e.stopPropagation()}>
-      <button type="button" title="Move text area" aria-label="Move text area" onPointerDown={(e) => onMoveStart(e, value)} className="grid h-6 w-6 place-items-center rounded hover:bg-[#16415f]">
-        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3 3 3m-3 15-3-3m3 3 3-3M3 12l3-3m-3 3 3 3m15-3-3-3m3 3-3 3" /></svg>
-      </button>
-      <button type="button" title="Delete text area" aria-label="Delete text area" onClick={onDelete} className="grid h-6 w-6 place-items-center rounded text-[#ff9da9] hover:bg-[#ff4962]/20">
-        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
-      </button>
-    </div> : null}
+
     <div ref={ref} data-added-text={id} data-pid={`added-${id}`} contentEditable={Boolean(editing)} suppressContentEditableWarning spellCheck={false}
       onFocus={onSelect}
       onKeyDown={(e) => { if (e.key === "Escape" || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) { e.preventDefault(); e.currentTarget.blur(); } }}
       className={editable ? "min-h-[18px] outline-none focus:outline focus:outline-1 focus:outline-[#4F81BD]" : undefined}
       style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: FAMILY[{ he: "h", ti: "t", co: "m" }[value.family] || value.family] || FAMILY.c, fontSize: pt(Number(value.size) || 10), lineHeight: pt(Number(value.lead) || 13), fontWeight: value.bold ? 700 : 400, fontStyle: value.italic ? "italic" : "normal", textDecoration: value.underline ? "underline" : "none", color: value.color || "#000", background: value.bg || undefined, textAlign: value.align || "left" }}>
-      {value.text || ""}
+    
     </div>
   </div>;
 }
@@ -528,6 +524,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [selectedTextId, setSelectedTextId] = useState("");
   const [textDrag, setTextDrag] = useState(null);
   const textDragRef = useRef(null);
+  const paraToolRef = useRef(null); paraToolRef.current = paraTool;
   const [selectedTableId, setSelectedTableId] = useState("");
   const [tableDrag, setTableDrag] = useState(null); // { id, value } while dragging
 
@@ -952,16 +949,20 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     cellText[row][col] = text;
     onFieldChange?.(`tbl__${id}`, JSON.stringify({ ...table, cellText }));
   };
-  const startTextMove = (event, id, value) => {
-    event.preventDefault(); event.stopPropagation();
-    const pageEl = event.currentTarget.closest?.("[data-page]");
-    const scale = pageEl?.getBoundingClientRect().width / PAGE_W || zoom * PX;
-    const drag = { id, value, startX: event.clientX, startY: event.clientY, scale,
-      x: Number(value.x ?? FX), top: Number(value.top ?? 160) };
-    textDragRef.current = drag;
-    setSelectedTextId(id);
-    setTextDrag(drag);
-  };
+  const startTextMove = (event, id, value, pageElArg) => {
+  if (event.button !== 0) return;
+  event.preventDefault(); event.stopPropagation();
+  const pageEl = pageElArg || event.currentTarget.closest?.("[data-page]");
+  if (!pageEl) return;
+  const t = paraToolRef.current;
+  const live = t?.kind === "overlay" && t.id === id ? { ...t.value, text: t.el.innerText.replace(/\n$/, "") } : value;
+  const scale = pageEl.getBoundingClientRect().width / PAGE_W || zoom * PX;
+  const drag = { id, value: live, startX: event.clientX, startY: event.clientY, scale,
+    x: Number(live.x ?? FX), top: Number(live.top ?? 160) };
+  textDragRef.current = drag;
+  setSelectedTextId(id);
+  setTextDrag(drag);
+};
   useEffect(() => {
     const move = (event) => {
       const drag = textDragRef.current;
@@ -975,14 +976,24 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       setTextDrag(next);
     };
     const end = () => {
-      const drag = textDragRef.current;
-      if (!drag) return;
-      textDragRef.current = null;
-      setTextDrag(null);
-      if (drag.x !== Number(drag.value.x ?? FX) || drag.top !== Number(drag.value.top ?? 160)) {
-        onFieldChange?.(`txt__${drag.id}`, JSON.stringify({ ...drag.value, x: drag.x, top: drag.top }));
-      }
-    };
+  const drag = textDragRef.current;
+  if (!drag) return;
+  textDragRef.current = null;
+  setTextDrag(null);
+  if (drag.x === Number(drag.value.x ?? FX) && drag.top === Number(drag.value.top ?? 160)) return;
+  const next = { ...drag.value, x: drag.x, top: drag.top };
+  const t = paraToolRef.current;
+  if (t?.kind === "overlay" && t.id === drag.id) {
+    t.value = next; // a later blur re-saves t.value, so it must hold the new position
+    requestAnimationFrame(() => { // move the format toolbar to the new spot
+      const cur = paraToolRef.current, box = boxRef.current;
+      if (!cur || cur.id !== drag.id || !cur.el?.isConnected || !box) return;
+      const er = cur.el.getBoundingClientRect(), br = box.getBoundingClientRect();
+      setParaTool((p) => p && p.el === cur.el ? { ...p, top: er.top - br.top + box.scrollTop - 40, left: Math.max(8, Math.min(er.left - br.left, br.width - 600)) } : p);
+    });
+  }
+  onFieldChange?.(`txt__${drag.id}`, JSON.stringify(next));
+};
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
@@ -1009,7 +1020,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     };
   }, [menu]);
 
-  const inlineHtml = (text, runs = []) => {
+ const inlineHtml = (text, runs = [], keepNewlines = false) => {
     const source = String(text ?? ""), valid = (Array.isArray(runs) ? runs : []).filter((run) => Number.isInteger(run?.start) && Number.isInteger(run?.end) && run.start >= 0 && run.end > run.start && run.start < source.length && run.style && typeof run.style === "object");
     const points = [...new Set([0, source.length, ...valid.flatMap((run) => [Math.min(source.length, run.start), Math.min(source.length, run.end)])])].sort((a, b) => a - b);
     const escapeHtml = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;");
@@ -1027,7 +1038,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       if (typeof st.underline === "boolean") css.push(`text-decoration:${st.underline ? "underline" : "none"}`);
       if (/^#[0-9a-f]{6}$/i.test(st.color || "")) css.push(`color:${st.color}`);
       if (/^#[0-9a-f]{6}$/i.test(st.bg || "")) css.push(`background-color:${st.bg}`);
-      const body = escapeHtml(source.slice(start, end)).replace(/\n/g, "<br/>");
+      const raw = escapeHtml(source.slice(start, end));
+       const body = keepNewlines ? raw : raw.replace(/\n/g, "<br/>");
       html += css.length ? `<span data-rg-inline="1" data-rg-style="${escapeHtml(JSON.stringify(st))}" style="${css.join(";")}">${body}</span>` : body;
     }
     return html;
@@ -1070,6 +1082,42 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     }
     return runs;
   };
+  const styleOn = (cs, key) =>
+  key === "bold" ? Number(cs.fontWeight) >= 600
+  : key === "italic" ? cs.fontStyle === "italic"
+  : cs.textDecorationLine.includes("underline");
+
+// true only if every selected character already has the style
+const selectionHas = (range, el, key) => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let node, any = false;
+  while ((node = walker.nextNode())) {
+    if (!node.nodeValue || !range.intersectsNode(node)) continue;
+    const s = node === range.startContainer ? range.startOffset : 0;
+    const e = node === range.endContainer ? range.endOffset : node.nodeValue.length;
+    if (e <= s) continue;
+    any = true;
+    if (!styleOn(getComputedStyle(node.parentElement), key)) return false;
+  }
+  return any;
+};
+
+// keep the paragraph's default bold/italic parts when it is flattened to plain text + runs
+const captureDefaultRuns = (el) => {
+  const base = getComputedStyle(el);
+  const baseBold = Number(base.fontWeight) >= 600, baseItalic = base.fontStyle === "italic";
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const runs = [];
+  let node, cursor = 0;
+  while ((node = walker.nextNode())) {
+    const len = node.nodeValue.length, cs = getComputedStyle(node.parentElement), st = {};
+    if ((Number(cs.fontWeight) >= 600) !== baseBold) st.bold = !baseBold;
+    if ((cs.fontStyle === "italic") !== baseItalic) st.italic = !baseItalic;
+    if (len && Object.keys(st).length) runs.push({ start: cursor, end: cursor + len, style: st });
+    cursor += len;
+  }
+  return runs;
+};
 
   // Default wording: edit as plain text; values become {field} tokens so they stay live after the edit.
   const startParaEdit = (el, x, y) => {
@@ -1118,14 +1166,15 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
     else { sel.selectAllChildren(el); sel.collapseToEnd(); }
   };
-  const saveAddedText = (tool, st = tool.st, align = tool.align, text = tool.el.innerText) => {
-    const family = FONT_CHOICES.find(([key]) => key === st.font)?.[2] || "c";
-    const next = { ...tool.value, text: String(text || "").replace(/\n$/, ""), family: ({ c: "", h: "he", t: "ti", m: "co" })[family], size: Number(st.size) || 10,
-      bold: Boolean(st.bold), italic: Boolean(st.italic), underline: Boolean(st.underline),
-      color: st.color || "#000000", bg: st.bg || "", align };
-    tool.value = next;
-    onFieldChange(`txt__${tool.id}`, JSON.stringify(next));
-  };
+  const saveAddedText = (tool, st = tool.st, align = tool.align, text = tool.el.textContent) => {
+  const family = FONT_CHOICES.find(([key]) => key === st.font)?.[2] || "c";
+  const runs = tool.el.querySelector("[data-rg-inline]") ? readInlineRuns(tool.el) : [];
+  const next = { ...tool.value, text: String(text || "").replace(/\n$/, ""), family: ({ c: "", h: "he", t: "ti", m: "co" })[family], size: Number(st.size) || 10,
+    bold: Boolean(st.bold), italic: Boolean(st.italic), underline: Boolean(st.underline),
+    color: st.color || "#000000", bg: st.bg || "", align, runs };
+  tool.value = next;
+  onFieldChange(`txt__${tool.id}`, JSON.stringify(next));
+};
   const endParaEdit = (el) => {
     const currentText = el.innerText;
     const trimmedText = currentText.trim();
@@ -1151,47 +1200,70 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     setParaTool((tool) => (tool?.el === el ? null : tool)); // keep the toolbar of a paragraph just selected
   };
   // Character formatting is saved against the selected text offsets; alignment remains paragraph-wide.
-  const stylePara = (patch) => {
-    if (!paraTool) return;
-    const st = { ...paraTool.st, ...patch }, el = paraTool.el;
-    const selection = window.getSelection(), range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    if (paraTool.kind !== "overlay" && range && !range.collapsed && el.contains(range.startContainer) && el.contains(range.endContainer)) {
-      const { start, end } = textOffsets(el, range), text = el.innerText, inlineRuns = [...(paraTool.inlineRuns || []), { start, end, style: patch }].slice(-500);
-      el.innerHTML = inlineHtml(text, inlineRuns);
-      restoreTextSelection(el, start, end);
-      setParaTool({ ...paraTool, st, inlineRuns });
-      // Saved when editing ends (endParaEdit): saving now refreshes the story and replaces this paragraph while it is
-      // being edited, which wipes the formatting and the selection.
-      el.rgFormatted = true;
-      return;
-    }
-    Object.assign(el.style, {  // instant; the refreshed story applies it for real
-      fontFamily: FAMILY[FONT_CHOICES.find(([k]) => k === st.font)?.[2] || "c"], fontSize: pt(st.size), lineHeight: pt(Math.round(st.size * 1.24 * 100) / 100),
-      fontWeight: st.bold ? "700" : "400", fontStyle: st.italic ? "italic" : "normal", textDecoration: st.underline ? "underline" : "none",
-      color: st.color, background: st.bg || "",
-    });
-    setParaTool({ ...paraTool, st });
-    if (paraTool.kind === "overlay") saveAddedText(paraTool, st);
-    else onFieldChange(`pstyle__${paraTool.pid}`, st);
-  };
+const stylePara = (patch) => {
+  if (!paraTool) return;
+  const el = paraTool.el, overlay = paraTool.kind === "overlay";
+  const selection = window.getSelection();
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  const hasSel = range && !range.collapsed && el.contains(range.startContainer) && el.contains(range.endContainer);
+
+  if (hasSel) {
+    const key = Object.keys(patch)[0];
+    let value = patch[key];
+    if (typeof value === "boolean") value = !selectionHas(range, el, key);
+    const { start, end } = textOffsets(el, range);
+    const text = overlay ? el.textContent : el.innerText;
+    const prior = overlay ? readInlineRuns(el)
+      : el.querySelector("[data-rg-inline]") ? (paraTool.inlineRuns || []) : [...(paraTool.inlineRuns || []), ...captureDefaultRuns(el)];
+    const inlineRuns = [...prior, { start, end, style: { [key]: value } }].slice(-500);
+    el.innerHTML = inlineHtml(text, inlineRuns, overlay);
+    restoreTextSelection(el, start, end);
+    // selection state is kept apart from st, so it never becomes the whole box's style
+    setParaTool({ ...paraTool, inlineRuns,
+      selSt: typeof value === "boolean" ? { ...(paraTool.selSt || {}), [key]: value } : paraTool.selSt });
+    el.rgFormatted = true;
+    return;
+  }
+
+  const st = { ...paraTool.st, ...patch };
+  Object.assign(el.style, {
+    fontFamily: FAMILY[FONT_CHOICES.find(([k]) => k === st.font)?.[2] || "c"], fontSize: pt(st.size),
+    lineHeight: pt(Math.round(st.size * 1.24 * 100) / 100),
+    fontWeight: st.bold ? "700" : "400", fontStyle: st.italic ? "italic" : "normal",
+    textDecoration: st.underline ? "underline" : "none", color: st.color, background: st.bg || "",
+  });
+  setParaTool({ ...paraTool, st });
+  if (overlay) saveAddedText(paraTool, st);
+  else onFieldChange(`pstyle__${paraTool.pid}`, st);
+};
   const resetParaStyle = () => {
-    if (!paraTool) return;
-    ["fontFamily", "fontSize", "lineHeight", "fontWeight", "fontStyle", "textDecoration", "color", "background", "textAlign"].forEach((k) => { paraTool.el.style[k] = ""; });
-    if (paraTool.kind === "overlay") {
-      const st = { font: "carlito", size: 10.5, bold: false, italic: false, underline: false, color: "#000000", bg: "" };
-      setParaTool({ ...paraTool, st, align: "left" });
-      saveAddedText(paraTool, st, "left");
-    } else {
-      onFieldChange(`pstyle__${paraTool.pid}`, "");
-      onFieldChange(`para_align__${paraTool.pid}`, "");
-      onFieldChange(`pinline__${paraTool.pid}`, "");
-      setParaTool({ ...paraTool, inlineRuns: [] });
-    }
+  if (!paraTool) return;
+  if (paraTool.kind === "overlay") {
+    const st = { font: "carlito", size: 10, bold: false, italic: false, underline: false, color: "#000000", bg: "" };
+    // set explicit defaults (don't blank the inline styles: React won't restore unchanged values)
+    Object.assign(paraTool.el.style, {
+      fontFamily: FAMILY.c, fontSize: pt(10), lineHeight: pt(Number(paraTool.value.lead) || 13),
+      fontWeight: "400", fontStyle: "normal", textDecoration: "none",
+      color: "#000", background: "", textAlign: "left",
+    });
+    // blur() below runs endParaEdit with this same object, so update it in place
+    paraTool.st = st; paraTool.align = "left";
+    paraTool.el.textContent = paraTool.el.textContent; // flatten first: removes the per-selection spans
+    saveAddedText(paraTool, st, "left");
+    setParaTool({ ...paraTool, st, align: "left" });
     paraTool.el.blur();
-  };
+    return;
+  }
+  ["fontFamily", "fontSize", "lineHeight", "fontWeight", "fontStyle", "textDecoration", "color", "background", "textAlign"].forEach((k) => { paraTool.el.style[k] = ""; });
+  onFieldChange(`pstyle__${paraTool.pid}`, "");
+  onFieldChange(`para_align__${paraTool.pid}`, "");
+  onFieldChange(`pinline__${paraTool.pid}`, "");
+  setParaTool({ ...paraTool, inlineRuns: [] });
+  paraTool.el.blur();
+};
   const leaveToolbar = (e) => {
     if (!paraTool || toolbarRef.current?.contains(e.relatedTarget) || e.relatedTarget === paraTool.el) return;
-    endParaEdit(paraTool.el);
+    saveAddedText(paraTool, paraTool.st, paraTool.align, el.textContent);
     requestAnimationFrame(() => { if (!editing() && pendingRef.current) { setBlocks(pendingRef.current); pendingRef.current = null; } });
   };
   const alignPara = (align) => {
@@ -1284,7 +1356,26 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const k = pages.findIndex((page) => page.some((i) => layoutBlocks[i]?.t === "mark" && layoutBlocks[i].key === focusSection));
     if (k >= 0) { viewRef.current?.children[k]?.scrollIntoView({ block: "start" }); scrolledRef.current = focusSection; }
   }, [focusSection, pages, layoutBlocks]);
-
+ useEffect(() => {
+  if (!paraTool) return;
+  const el = paraTool.el;
+  const keys = ["bold", "italic", "underline"];
+  const sync = () => {
+    const sel = window.getSelection();
+    if (!sel?.rangeCount) return;
+    const r = sel.getRangeAt(0);
+    if (!el.contains(r.startContainer)) return;
+    const next = r.collapsed ? undefined : Object.fromEntries(keys.map((k) => [k, selectionHas(r, el, k)]));
+    setParaTool((t) => {
+      if (!t || t.el !== el) return t;
+      const a = t.selSt;
+      const same = (!a && !next) || (a && next && keys.every((k) => a[k] === next[k]));
+      return same ? t : { ...t, selSt: next };
+    });
+  };
+  document.addEventListener("selectionchange", sync);
+  return () => document.removeEventListener("selectionchange", sync);
+}, [paraTool?.el]);
   // Typing updates the other copies of the field locally and tells the (heavy) app only after a pause,
   // so each keystroke doesn't re-render the whole report app.
   const typedRef = useRef({}), flushTimer = useRef(0);
@@ -1589,7 +1680,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
               backgroundImage: "linear-gradient(to right, rgba(47,128,255,.28) 0.6pt, transparent 0.6pt), linear-gradient(to bottom, rgba(47,128,255,.28) 0.6pt, transparent 0.6pt)",
               backgroundSize: `${FW / 12}pt ${FRAME_H / 15}pt`, borderRight: "0.6pt solid rgba(47,128,255,.28)", borderBottom: "0.6pt solid rgba(47,128,255,.28)" }} /> : null}
             {(editorOverlays[k] || []).map(({ id, kind, value }) => kind === "text" ? (
-              <TextOverlay key={`txt-${id}`} id={id} value={textDrag?.id === id ? { ...value, x: textDrag.x, top: textDrag.top } : value}
+             <TextOverlay key={`txt-${id}`} id={id} renderHtml={(t, r) => inlineHtml(t, r, true)} value={textDrag?.id === id ? { ...value, x: textDrag.x, top: textDrag.top } : value}
                 editable={editable} editing={paraTool?.kind === "overlay" && paraTool.id === id} autoFocus={id === focusTextId} selected={selectedTextId === id}
                 onAutoFocus={(el) => startAddedTextEdit(el)}
                 onSelect={() => setSelectedTextId(id)}
@@ -1611,8 +1702,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       </div>
       {paraTool && (
         <div ref={toolbarRef} role="toolbar" aria-label="Format selected text" onBlur={leaveToolbar}
-          style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.left, zIndex: 20 }}
-          className="flex items-center gap-1 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-xs text-[#c8dfe1] shadow-lg"
+style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.left, zIndex: 20, visibility: textDrag ? "hidden" : undefined }}          className="flex items-center gap-1 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-xs text-[#c8dfe1] shadow-lg"
           onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}>
           {[["left", "⯇≡", "Align left"], ["center", "≡", "Align center"], ["right", "≡⯈", "Align right"], ["justify", "☰", "Justify"]].map(([a, label, title]) => (
             <button key={a} type="button" onClick={() => alignPara(a)} aria-pressed={paraTool.align === a} title={title} aria-label={title}
@@ -1627,10 +1717,13 @@ export default function LiveReportPreview({ payload, files, request, actions = n
             className="w-14 rounded border border-[#2f5b75] bg-[#16415f] px-1 py-1 text-xs text-white">
             {[...new Set([8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, paraTool.st.size])].sort((x, y) => x - y).map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
-          {[["bold", "B", "Bold", "font-bold"], ["italic", "I", "Italic", "italic"], ["underline", "U", "Underline", "underline"]].map(([k, label, title, cls]) => (
-            <button key={k} type="button" onClick={() => stylePara({ [k]: !paraTool.st[k] })} aria-pressed={Boolean(paraTool.st[k])} title={title} aria-label={title}
-              className={`w-7 rounded py-1 ${cls} ${paraTool.st[k] ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>{label}</button>
-          ))}
+         {[["bold", "B", "Bold", "font-bold"], ["italic", "I", "Italic", "italic"], ["underline", "U", "Underline", "underline"]].map(([k, label, title, cls]) => {
+              const on = Boolean((paraTool.selSt || paraTool.st)[k]);
+              return (
+                <button key={k} type="button" onClick={() => stylePara({ [k]: !on })} aria-pressed={on} title={title} aria-label={title}
+                  className={`w-7 rounded py-1 ${cls} ${on ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>{label}</button>
+              );
+            })}
           <label className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-[#16415f]" title="Text colour">
             <span aria-hidden="true" className="font-bold" style={{ borderBottom: `3px solid ${paraTool.st.color}` }}>A</span>
             <input type="color" aria-label="Text colour" value={paraTool.st.color} onChange={(e) => stylePara({ color: e.target.value })} className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" />
@@ -1640,6 +1733,21 @@ export default function LiveReportPreview({ payload, files, request, actions = n
             <input type="color" aria-label="Background colour" value={paraTool.st.bg || "#ffffff"} onChange={(e) => stylePara({ bg: e.target.value })} className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" />
           </label>
           <button type="button" onClick={resetParaStyle} title="Clear formatting" aria-label="Clear formatting" className="rounded px-2 py-1 hover:bg-[#16415f]">Clear</button>
+          {paraTool.kind === "overlay" && (
+  <>
+    <span className="mx-1 h-5 w-px bg-[#2f5b75]" aria-hidden="true" />
+    <button type="button" title="Drag to move" aria-label="Drag to move"
+      onPointerDown={(e) => startTextMove(e, paraTool.id, paraTool.value, paraTool.el.closest("[data-page]"))}
+      className="grid h-7 w-7 cursor-move touch-none place-items-center rounded hover:bg-[#16415f]">
+      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3 3 3m-3 15-3-3m3 3 3-3M3 12l3-3m-3 3 3 3m15-3-3-3m3 3-3 3" /></svg>
+    </button>
+    <button type="button" title="Delete text area" aria-label="Delete text area"
+      onClick={() => { const t = paraTool; t.el.removeAttribute("contenteditable"); setParaTool(null); onTextRemove?.(t.id); setSelectedTextId(""); }}
+      className="grid h-7 w-7 place-items-center rounded text-[#ff9da9] hover:bg-[#ff4962]/20">
+      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
+    </button>
+  </>
+)}
         </div>
       )}
       {menu && (() => {

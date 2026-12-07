@@ -1697,7 +1697,58 @@ def build_html(data=None, selected=None, layout=None, extras=None, removed=None,
     c = Ctx(data or {}, {i: b"1" for i in image_ids}, False, layout, extras, removed)
     c.html, c.toc = True, _TocTokens()
     return [b for b in map(_html_block, _story(c, ids, False)) if b]
-
+def overlay_runs_markup(text, runs, family="", bold=False, italic=False, underline=False):
+    """ReportLab paragraph markup for an added text box (data["txt__<id>"]).
+    `runs` = [{"start", "end", "style": {bold, italic, underline, font, size, color, bg}}], offsets into `text`.
+    Returns None when there are no valid runs (the caller then draws the plain text)."""
+    source = str(text or "")
+    fam0 = {"he": "helvetica", "ti": "times", "co": "courier"}.get(family, family if family in _FAMILIES else "carlito")
+    valid = []
+    for run in (runs if isinstance(runs, list) else [])[:500]:
+        if not isinstance(run, dict) or not isinstance(run.get("style"), dict):
+            continue
+        try:
+            start, end = int(run.get("start")), int(run.get("end"))
+        except (TypeError, ValueError):
+            continue
+        if start < 0 or end <= start or start >= len(source):
+            continue
+        st, clean = run["style"], {}
+        if st.get("font") in _FAMILIES: clean["font"] = st["font"]
+        try:
+            size = float(st.get("size"))
+            if 6 <= size <= 36: clean["size"] = size
+        except (TypeError, ValueError):
+            pass
+        for key in ("bold", "italic", "underline"):
+            if isinstance(st.get(key), bool): clean[key] = st[key]
+        for key in ("color", "bg"):
+            if isinstance(st.get(key), str) and _HEX.fullmatch(st[key]): clean[key] = st[key]
+        if clean:
+            valid.append((start, min(end, len(source)), clean))
+    if not valid:
+        return None
+    points = sorted({0, len(source)} | {p for a, b, _ in valid for p in (a, b)})
+    out = []
+    for start, end in zip(points, points[1:]):
+        if end <= start:
+            continue
+        st = {}
+        for a, b, style in valid:
+            if a <= start and b >= end:
+                st.update(style)
+        fam = st.get("font", fam0)
+        bd, it = st.get("bold", bold), st.get("italic", italic)
+        attrs = [f'name="{_FAMILIES[fam][int(bool(bd)) + 2 * int(bool(it))]}"']
+        if "size" in st: attrs.append(f'size="{st["size"]:g}"')
+        if "color" in st: attrs.append(f'color="{st["color"]}"')
+        if "bg" in st: attrs.append(f'backColor="{st["bg"]}"')
+        body = f"<font {' '.join(attrs)}>{escape(source[start:end]).replace(chr(10), '<br/>')}</font>"
+        if bd: body = f"<b>{body}</b>"
+        if it: body = f"<i>{body}</i>"
+        if st.get("underline", underline): body = f"<u>{body}</u>"
+        out.append(body)
+    return "".join(out)
 
 # ----------------------------------------------------------------- preserved Word/export and dynamic-report helpers
 
