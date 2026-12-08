@@ -16,8 +16,10 @@ import reports_store
 import html_master_template
 from ai.routes import create_router as create_ai_router
 import re, traceback
+import os
 
-
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+TEMPLATE_PDF = os.path.join(BASE_DIR, "assets", "Trailer_Report_TEMPLATE_v2.pdf")
 HERE = os.path.dirname(os.path.abspath(__file__))
 AVATAR_DIR = os.path.join(HERE, "uploads", "avatars")
 os.makedirs(AVATAR_DIR, exist_ok=True)
