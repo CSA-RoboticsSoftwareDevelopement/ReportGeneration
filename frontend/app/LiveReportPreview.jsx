@@ -20,8 +20,7 @@ const FONT_CSS =
   [["Regular", 400, "normal"], ["Bold", 700, "normal"], ["Italic", 400, "italic"], ["BoldItalic", 700, "italic"]]
     .map(([f, w, s]) => `@font-face{font-family:Carlito;src:url(${ASSET}Carlito-${f}.ttf) format("truetype");font-weight:${w};font-style:${s};font-display:block}`)
     .join("") + ".rg-live sup,.rg-live sub{font-size:70%;line-height:0}" +
-    ".rg-live [data-pid]{overflow-wrap:anywhere;word-break:break-word}" +
-    // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
+  // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
   ".rg-live [data-f]{font-weight:700}" +
   ".rg-live [data-f] i{font-weight:400}" +
     // Cover page: the "Name and address of Applicant:" / "Project Name:" headings stay bold; only the typed values are normal weight.
@@ -446,7 +445,31 @@ function MenuList({ items, close, flip, depth = 0 }) {
   );
 }
 
-function Chrome({ n, total, cover, data, qr, defaultQr }) {
+function CoverTitle({ value, onCommit }) {
+  const text = (String(value || "").trim() || "Certificate of Conformity").toUpperCase();
+  const wrap = useRef(null);
+  const [k, setK] = useState(1);
+  const MAXW = 612 - 32 - 195; // pt: from the logo to the right margin
+  useLayoutEffect(() => {
+    const el = wrap.current; if (!el) return;
+    const px = el.getBoundingClientRect().width / k; // unscaled width in CSS px
+    const ptW = px * 0.75;
+    setK(ptW > MAXW ? MAXW / ptW : 1);
+  }, [text, k === 1]); // eslint-disable-line
+  return (
+    <div style={{ position: "absolute", right: pt(32), bottom: pt(PAGE_H - 82 - 7.5), fontFamily: "Verdana, sans-serif", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" }}>
+      <div key={text} ref={wrap} data-cover-title contentEditable={Boolean(onCommit)} suppressContentEditableWarning spellCheck={false}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
+        onPaste={(e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain").replace(/\s+/g, " ")); }}
+        onBlur={(e) => { const v = e.currentTarget.textContent.replace(/\s+/g, " ").trim(); if (onCommit && v.toUpperCase() !== text) onCommit(v); }}
+        style={{ outline: "none", cursor: onCommit ? "text" : "default", transformOrigin: "100% 100%", transform: `scale(${k})`, display: "inline-block", whiteSpace: "nowrap" }}>
+        <span style={{ fontSize: pt(36) }}>{text.slice(0, 1)}</span><span style={{ fontSize: pt(22) }}>{text.slice(1)}</span>
+      </div>
+    </div>
+  );
+}
+
+function Chrome({ n, total, cover, data, qr, defaultQr, onCoverTitle }) {
   const abs = (style) => ({ position: "absolute", ...style });
   const helv = (size) => ({ fontFamily: FAMILY.h, fontSize: pt(size) });
   const carl = (size, lead) => ({ fontFamily: FAMILY.c, fontSize: pt(size), lineHeight: pt(lead), whiteSpace: "nowrap" });
@@ -460,9 +483,7 @@ function Chrome({ n, total, cover, data, qr, defaultQr }) {
         <>
           <img src={`${ASSET}watermark.png`} alt="" style={abs({ left: pt(125), top: pt(206), width: pt(414), height: pt(334), objectFit: "contain", opacity: 0.5 })} />
           <img src={`${ASSET}logo.png`} alt="CSA Engineering" style={abs({ left: pt(76), top: pt(42), width: pt(106), height: pt(58), objectFit: "contain", objectPosition: "left center" })} />
-          <div style={abs({ right: pt(32), bottom: pt(PAGE_H - 82 - 7.5), fontFamily: "Verdana, sans-serif", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" })}>
-            <span style={{ fontSize: pt(36) }}>C</span><span style={{ fontSize: pt(22) }}>ERTIFICATE OF CONFORMITY</span>
-          </div>
+          <CoverTitle value={data?.cover_title} onCommit={onCoverTitle} />
           <div style={abs({ left: pt(90), top: pt(636), ...carl(10.6, 12.75) })}>
             {["Composite Structures Australia Pty Ltd", "www.csaengineering.com.au", "info@csaengineering.com.au", "8/8 Christensen Road, Stapylton Qld 4207.", "P: +61 452 292 355"].map((t) => <div key={t}>{t}</div>)}
           </div>
@@ -1540,7 +1561,7 @@ const stylePara = (patch) => {
     return (
       <div style={{ position: "relative", width: 200, height: 259, overflow: "hidden", background: "#fff" }}>
         <div style={{ position: "absolute", left: 0, top: 0, width: pt(PAGE_W), height: pt(PAGE_H), overflow: "hidden", transform: "scale(.245)", transformOrigin: "top left", background: "#fff", color: "#000" }}>
-          <Chrome n={number} total={pages.length} cover={cover && number === 1} data={data} qr={qr} defaultQr={!urls.qr} />
+          <Chrome n={number} total={pages.length} cover={cover && number === 1} data={data} qr={qr} defaultQr={!urls.qr} onCoverTitle={editable ? (v) => onFieldChange("cover_title", v) : null} />
           <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), overflow: "hidden" }}>
             <ImgCtx.Provider value={null}>{page.map((i) => layoutBlocks[i] ? <div key={i}><Block b={layoutBlocks[i]} urls={urls} onImg={() => {}} /></div> : null)}</ImgCtx.Provider>
           </div>
@@ -1655,7 +1676,7 @@ const stylePara = (patch) => {
         {layoutBlocks && pages.map((page, k) => (
           <Fragment key={k}>
           <div data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)", cursor: toolMode === "textbox" ? "crosshair" : undefined }}>
-            <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} defaultQr={!urls.qr} />
+            <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} defaultQr={!urls.qr} onCoverTitle={editable ? (v) => onFieldChange("cover_title", v) : null} />
             {editable && (pageMeta[k]?.blank || blankIdOf(k) || view === "spread") ? (
               <span className="rg-pgtools" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
                 {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addPageAfter(pageMeta[k], k)}>+</button> : null}
