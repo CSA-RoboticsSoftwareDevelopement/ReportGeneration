@@ -1676,9 +1676,7 @@ export default function SectionPdfEditor({
               ) : (
                 <span className="truncate">{displayedSectionHeading}</span>
               )}
-              {!renaming ? (
-                <button type="button" onClick={() => setRenaming(true)} title="Edit section name" aria-label="Edit section name" className="rounded-md p-1 text-[#c8dfe1] hover:bg-white/10 hover:text-white"><PencilIcon className="h-4 w-4" /></button>
-              ) : null}
+              
             </div>
             {pageSection?.dynamicAnalysis ? <button type="button" onClick={() => setSubDlg({ title: "", body: "", sec: pageSection?.id })} className="rounded-lg border border-[#2f5b75] px-2.5 py-1.5 text-[11px] font-semibold text-[#c8dfe1] hover:border-[#f84f63] hover:bg-white/5">+ Add subsection {`5.${analysisNumber}.${readSubsections(data[subsectionKey]).length + 1}`}</button> : null}
             <p className="ml-auto hidden max-w-[45%] truncate text-[11px] text-[#7f9dab] 2xl:block">{TOOLS.find((t) => t.id === tool)?.hint}</p>
