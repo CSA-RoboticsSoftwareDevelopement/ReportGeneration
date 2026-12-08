@@ -2,6 +2,7 @@
 
 import { cloneElement, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import PageSurface from "./studio/PageSurface";
 import { api, downloadUrl } from "./studio/api";
 import { Btn, Icon, INPUT, LABEL } from "./studio/ui";
@@ -416,6 +417,7 @@ export default function SectionPdfEditor({
   const activePdfPage = isLivePreview ? livePage : page;
   const showInitialFields = certificateSection && activePdfPage === 1;
   const [fieldsOpen, setFieldsOpen] = useState(showInitialFields);
+  const resizingRef = useRef(false);
   useEffect(() => { setFieldsOpen(showInitialFields); }, [section?.id, activePdfPage, showInitialFields]);
   const [renaming, setRenaming] = useState(false);
   const [dockW, setDockW] = useState(() => typeof window === "undefined" ? 420 : clamp(window.innerWidth * 0.3, 360, 700));
@@ -1732,17 +1734,24 @@ export default function SectionPdfEditor({
               {/* canvas */}
               <div data-tour="report-canvas" ref={scrollRef} onPointerDown={(e) => { if (!e.target.closest?.("[data-img-ui]")) setSel(null); }}
                 className={`studio-scroll thumbnail-scrollbar-hidden relative min-w-0 flex-1 rounded-2xl border border-[#16324c] bg-[#050f1c] ${isLivePreview ? "overflow-hidden p-0" : "overflow-auto p-6"}`}>
-                {!dockOpen ? (
-                  <button
-                    type="button"
-                    onClick={() => setFieldsOpen(true)}
-                    className={`${card} absolute right-3 top-3 z-20 hidden h-14 w-14 place-items-center text-[#c8dfe1] shadow-lg transition hover:bg-[#10294a] lg:grid`}
-                    aria-label="Open side panel"
-                    title="Open side panel"
-                  >
-                    <FieldsIcon className="h-5 w-5" />
-                  </button>
-                ) : null}
+                <AnimatePresence initial={false}>
+                  {!dockOpen ? (
+                    <motion.button
+                      key="open-fields"
+                      type="button"
+                      onClick={() => setFieldsOpen(true)}
+                      initial={{ opacity: 0, scale: 0.6 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.6 }}
+                      transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+                      className={`${card} absolute right-3 top-3 z-20 hidden h-14 w-14 place-items-center text-[#c8dfe1] shadow-lg hover:bg-[#10294a] lg:grid`}
+                      aria-label="Open side panel"
+                      title="Open side panel"
+                    >
+                      <FieldsIcon className="h-5 w-5" />
+                    </motion.button>
+                  ) : null}
+                </AnimatePresence>
                 {isLivePreview ? liveContent : !pdf ? (
                   <p className="mt-24 text-center text-sm text-[#7f9dab]">{busy || "Preparing the editor…"}</p>
                 ) : (
@@ -1952,20 +1961,32 @@ export default function SectionPdfEditor({
             {/* end rail + canvas */}
 
             {/* ---------- right: fields (hidden while the AI panel is open) ---------- */}
+            <AnimatePresence initial={false}>
             {fieldsOpen && !aiFor ? (
-              <aside style={{ flex: `0 0 ${dockW}px`, width: dockW, minWidth: 340 }}
-                className="relative hidden min-h-0 flex-col rounded-2xl border border-[#16324c] bg-[#0a1f36] lg:flex">
+              <motion.div key="fields-dock" className="relative hidden min-h-0 lg:block"
+                style={{ flexShrink: 0 }}
+                initial={{ width: 0 }}
+                animate={{ width: Math.max(dockW, 340) }}
+                exit={{ width: 0 }}
+                transition={resizingRef.current ? { duration: 0 } : { duration: 0.5, ease: [0.32, 0.72, 0, 1] }}>
+              <motion.aside style={{ width: Math.max(dockW, 340), transformOrigin: "100% 0%" }}
+                initial={{ opacity: 0, scale: 0.5, x: 24, y: -8 }}
+                animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
+                exit={{ opacity: 0, scale: 0.5, x: 24, y: -8, transition: { duration: 0.34, ease: [0.32, 0.72, 0, 1] } }}
+                transition={{ type: "spring", stiffness: 260, damping: 30, mass: 0.9, opacity: { duration: 0.22 } }}
+                className="absolute inset-y-0 right-0 flex min-h-0 flex-col rounded-2xl border border-[#16324c] bg-[#0a1f36]">
                 <div
                   title="Drag to resize"
                   className="absolute inset-y-0 -left-2 z-20 w-2 cursor-col-resize touch-none rounded hover:bg-[#f84f63]/40"
                   onPointerDown={(e) => {
                     e.preventDefault();
+                    resizingRef.current = true;
                     const startX = e.clientX, startW = dockW;
                     const mv = (ev) => {
                       const maxW = Math.max(360, Math.min(1000, window.innerWidth * 0.42));
                       setDockW(clamp(startW + (startX - ev.clientX), 340, maxW));
                     };
-                    const upH = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", upH); };
+                    const upH = () => { resizingRef.current = false; window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", upH); };
                     window.addEventListener("pointermove", mv);
                     window.addEventListener("pointerup", upH);
                   }} />
@@ -2027,8 +2048,10 @@ export default function SectionPdfEditor({
                     )}
                   </div>
                 </div>
-              </aside>
+              </motion.aside>
+              </motion.div>
             ) : null}
+            </AnimatePresence>
 
             {/* ---------- right: AI suggestions (takes the same slot as Fields) ---------- */}
             {aiFor ? (

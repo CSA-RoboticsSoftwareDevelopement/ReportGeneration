@@ -37,24 +37,24 @@ const FONT_CSS =
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
   // empty while focused: show the field name as a hint so the box keeps its size
   ".rg-edit [data-pid]:hover{outline:1px dashed #b8c4d4;outline-offset:2px}" +
-  ".rg-para-del{position:absolute;right:0;top:-20pt;z-index:30;display:grid;place-items:center;width:17pt;height:17pt;border:1px solid #ff9cab;border-radius:50%;background:#fff;color:#d51e3c;box-shadow:0 1pt 4pt rgba(0,0,0,.22);cursor:pointer;opacity:0;transition:opacity .15s,transform .15s,background .15s}" +
+  ".rg-para-del{position:absolute;right:0;top:-20pt;z-index:30;display:grid;place-items:center;width:17pt;height:17pt;border:1px solid #ff9cab;border-radius:50%;background:#fff;color:#d51e3c;box-shadow:0 1pt 4pt rgba(0,0,0,.22);cursor:pointer;opacity:0;transition:opacity .25s cubic-bezier(.32,.72,0,1),transform .3s cubic-bezier(.32,.72,0,1),background .2s cubic-bezier(.32,.72,0,1)}" +
   ".rg-text-del{top:0;height:min(17pt,100%)}.rg-text-del svg{max-width:80%;max-height:80%}" +
   ".rg-edit [data-pid]:hover .rg-para-del,.rg-edit [data-pid]:focus-within .rg-text-del,.rg-edit [data-table-overlay]:hover .rg-para-del,.rg-para-del:focus-visible{opacity:1}" +
   ".rg-para-del:hover{background:#fff0f2;transform:scale(1.08)}.rg-para-del:focus-visible{outline:2px solid #4F81BD;outline-offset:2px}" +
   ".rg-text-del:hover{transform:none}" +
   // table row remove (on hover) and add icons for the compliance / materials tables
-  ".rg-row-x{position:absolute;top:2pt;right:2pt;width:13pt;height:13pt;border-radius:50%;border:0;background:#B00020;color:#fff;font:700 7.5pt/13pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:0;transition:opacity .15s;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
+  ".rg-row-x{position:absolute;top:2pt;right:2pt;width:13pt;height:13pt;border-radius:50%;border:0;background:#B00020;color:#fff;font:700 7.5pt/13pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:0;transition:opacity .25s cubic-bezier(.32,.72,0,1);box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-row:hover .rg-row-x,.rg-row-x:focus-visible{opacity:1}" +
   ".rg-tbl-add{position:absolute;left:-7pt;bottom:-7pt;width:15pt;height:15pt;border-radius:50%;border:0;background:#4F81BD;color:#fff;font:700 11pt/15pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:.45;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-tbl:hover .rg-tbl-add,.rg-tbl-add:focus-visible{opacity:1}" +
   ".rg-ico{width:15pt;height:15pt;border-radius:50%;border:0;color:#fff;font:700 9pt/15pt Helvetica,Arial,sans-serif;cursor:pointer;box-shadow:0 1pt 3pt rgba(0,0,0,.3);padding:0}" +
   ".rg-ico-add{background:#4F81BD}.rg-ico-del{background:#B00020;font-size:7.5pt}" +
-  ".rg-tools{position:absolute;display:flex;gap:3pt;opacity:0;transition:opacity .15s;z-index:4}" +
+  ".rg-tools{position:absolute;display:flex;gap:3pt;opacity:0;transition:opacity .25s cubic-bezier(.32,.72,0,1);z-index:4}" +
   ".rg-head:hover .rg-tools,.rg-imgwrap:hover .rg-tools,.rg-tools:focus-within{opacity:1}" +
-  ".rg-pgtools{position:absolute;right:24pt;top:10pt;display:flex;gap:4pt;opacity:0;transition:opacity .15s;z-index:6}" +
+  ".rg-pgtools{position:absolute;right:24pt;top:10pt;display:flex;gap:4pt;opacity:0;transition:opacity .25s cubic-bezier(.32,.72,0,1);z-index:6}" +
   "[data-page]:hover .rg-pgtools,.rg-pgtools:focus-within{opacity:1}" +
   ".rg-page-insert{height:28pt;display:flex;align-items:center;justify-content:center;flex:none}" +
-  ".rg-page-insert .rg-pgbtn{opacity:.65;transition:opacity .15s,transform .15s}" +
+  ".rg-page-insert .rg-pgbtn{opacity:.65;transition:opacity .25s cubic-bezier(.32,.72,0,1),transform .3s cubic-bezier(.32,.72,0,1)}" +
   ".rg-page-insert:hover .rg-pgbtn,.rg-page-insert:focus-within .rg-pgbtn{opacity:1;transform:scale(1.08)}" +
   ".rg-pgbtn{display:grid;place-items:center;width:18pt;height:18pt;padding:0;border:0;border-radius:50%;background:#4F81BD;color:#fff;font:700 12pt/18pt Helvetica,Arial,sans-serif;text-align:center;cursor:pointer;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-pgbtn:hover{filter:brightness(1.15)}" +

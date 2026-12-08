@@ -394,37 +394,67 @@ const GLOBAL_CSS = `
   to { opacity: 1; transform: translateY(0); }
 }
 .rg {
+  /* Motion tokens: one family of curves so everything moves the same way (fast start, long soft landing, like iOS). */
+  --rg-ease: cubic-bezier(.32,.72,0,1);
+  --rg-ease-out: cubic-bezier(.22,1,.36,1);
+  --rg-press: cubic-bezier(.3,0,.2,1);
   font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  /* Static backdrop. The old 22s background-position loop repainted the whole screen every frame. */
   background-image:
     radial-gradient(ellipse at 12% 0%, rgba(41,111,145,.20), transparent 42%),
     radial-gradient(ellipse at 92% 18%, rgba(248,79,99,.075), transparent 34%),
     linear-gradient(135deg, #0a2744, #0b2d4b 48%, #0a2744);
-  background-size: 150% 150%;
-  animation: rg-gradient-drift 22s ease-in-out infinite;
 }
 .rg *:focus-visible { outline: 2px solid #f84f63; outline-offset: 2px; }
 .rg select { color-scheme: dark; }
-.rg button, .rg a, .rg input, .rg textarea, .rg select {
-  transition: color .2s ease, background-color .2s ease, border-color .2s ease,
-    box-shadow .2s ease, transform .2s ease, opacity .2s ease;
+/* Only compositor-friendly properties animate; no transition: all. */
+.rg button, .rg a, .rg input, .rg textarea, .rg select, .rg summary, .rg [role="button"] {
+  transition-property: color, background-color, border-color, box-shadow, opacity, filter, scale;
+  transition-duration: .28s;
+  transition-timing-function: var(--rg-ease);
 }
 .rg button:not(:disabled):hover { filter: brightness(1.07); }
-.rg button:not(:disabled):active { transform: translateY(1px) scale(.985); }
+/* Press: instant squeeze, slow springy release. Uses the standalone "scale" property so it never fights a transform. */
+.rg button:not(:disabled):active { scale: .97; transition-duration: .09s; transition-timing-function: var(--rg-press); }
 .rg a:hover { text-decoration-color: rgba(248,79,99,.65); }
+/* Tailwind transition utilities share the same curve and a calmer duration (explicit duration-* utilities keep theirs). */
+.rg .transition, .rg .transition-all, .rg .transition-colors, .rg .transition-opacity, .rg .transition-transform, .rg .transition-shadow {
+  transition-timing-function: var(--rg-ease);
+}
+.rg .transition:not([class*="duration-"]), .rg .transition-all:not([class*="duration-"]), .rg .transition-colors:not([class*="duration-"]),
+.rg .transition-opacity:not([class*="duration-"]), .rg .transition-transform:not([class*="duration-"]), .rg .transition-shadow:not([class*="duration-"]) {
+  transition-duration: .28s;
+}
+.rg .duration-500 { transition-timing-function: var(--rg-ease-out); }
 .rg section.rounded-2xl, .rg aside.rounded-2xl {
   background-image: linear-gradient(145deg, rgba(255,255,255,.035), transparent 48%);
   box-shadow: 0 12px 34px rgba(0,0,0,.10);
 }
-.rg .rg-dashboard-card { animation: rg-fade-up .45s both; }
-.rg .rg-dashboard-card:hover {
-  transform: translateY(-4px);
+/* Dashboard cards: staggered rise-in ("backwards" fill so the hover lift still works afterwards) and a soft lift on hover. */
+@keyframes rg-fade-up {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.rg .rg-card {
+  animation: rg-fade-up .6s var(--rg-ease-out) backwards;
+  transition: transform .5s var(--rg-ease), box-shadow .5s var(--rg-ease), border-color .3s var(--rg-ease);
+}
+.rg .rg-card:nth-child(2) { animation-delay: .04s; } .rg .rg-card:nth-child(3) { animation-delay: .08s; }
+.rg .rg-card:nth-child(4) { animation-delay: .12s; } .rg .rg-card:nth-child(5) { animation-delay: .16s; }
+.rg .rg-card:nth-child(6) { animation-delay: .2s; } .rg .rg-card:nth-child(n+7) { animation-delay: .24s; }
+.rg .rg-card:hover {
+  transform: translate3d(0, -4px, 0);
   border-color: rgba(248,79,99,.65);
   box-shadow: 0 16px 36px rgba(0,0,0,.22), 0 0 24px rgba(248,79,99,.08);
 }
 .rg input:focus, .rg textarea:focus, .rg select:focus {
   box-shadow: 0 0 0 3px rgba(248,79,99,.12);
 }
+/* Scrolling areas feel native: momentum, no rubber-banding into the page behind. */
+.rg { -webkit-overflow-scrolling: touch; }
+.rg [class*="overflow-y-auto"], .rg [class*="overflow-auto"] { overscroll-behavior: contain; }
 @media (prefers-reduced-motion: reduce) {
   .rg, .rg *, .rg *::before, .rg *::after {
     transition: none !important;
@@ -1989,7 +2019,7 @@ function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
   const st = STATUS[r.status] || STATUS.draft;
   const dates = cardDates(r, isActive, actions);
   return (
-    <article className="group relative flex flex-col rounded-2xl border border-[#2a5068] bg-[#0e3250] transition hover:border-[#2f5b75]">
+    <article className="rg-card group relative flex flex-col rounded-2xl border border-[#2a5068] bg-[#0e3250]">
       <div className="relative h-44 cursor-pointer overflow-hidden rounded-t-2xl bg-[#0a2744]" onClick={() => actions.open(r.id)}>
         {r.thumb ? (
           <img src={r.thumb} alt="" className="h-full w-full object-contain p-4" />
@@ -2251,7 +2281,7 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
           </div>
         </div>
 
-        <div data-tour="saved-reports" className="flex-1 overflow-y-auto px-5 pb-8">
+        <div data-tour="saved-reports" className="flex-1 overflow-y-auto px-5 pb-8 pt-3">
           {visible.length === 0 ? (
             <div className="mt-6 rounded-xl border border-dashed border-[#2f5b75] p-10 text-center text-sm text-[#a9c1ca]">
               {tab === "shared"
@@ -4394,17 +4424,17 @@ export default function ReportGenix() {
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
-                      transition={{ duration: 0.2 }}
+                      transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
                       role="dialog"
                       aria-modal="true"
                       aria-label="Expanded PDF preview"
                     >
                       <motion.div
                         className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#2f5b75] bg-[#0b2b47] shadow-2xl"
-                        initial={{ opacity: 0, y: 14, scale: 0.99 }}
+                        initial={{ opacity: 0, y: 16, scale: 0.985 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 8, scale: 0.99 }}
-                        transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                        exit={{ opacity: 0, y: 8, scale: 0.99, transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } }}
+                        transition={{ type: "spring", stiffness: 420, damping: 38, mass: 0.9 }}
                       >
                         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#2f5b75] px-3 py-2.5 sm:px-5">
                           <div className="min-w-0">
@@ -4530,7 +4560,7 @@ export default function ReportGenix() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.18, ease: "easeOut" }}
+          transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeProfile();
           }}
@@ -4540,10 +4570,10 @@ export default function ReportGenix() {
             aria-modal="true"
             aria-labelledby="manage-profile-title"
             className="relative mt-0 max-h-[calc(100dvh-82px)] w-full max-w-[390px] overflow-y-auto rounded-xl border border-[#47718a] bg-gradient-to-br from-[#123b59] via-[#0b2b47] to-[#09243d] p-4 shadow-[0_22px_70px_rgba(0,0,0,.48)] ring-1 ring-white/5 sm:rounded-2xl sm:p-5"
-            initial={{ opacity: 0, y: 18, scale: 0.97 }}
+            initial={{ opacity: 0, y: 16, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.98 }}
-            transition={{ type: "spring", stiffness: 340, damping: 28, mass: 0.8 }}
+            exit={{ opacity: 0, y: 8, scale: 0.985, transition: { duration: 0.16, ease: [0.32, 0.72, 0, 1] } }}
+            transition={{ type: "spring", stiffness: 420, damping: 38, mass: 0.85 }}
             onMouseDown={(event) => event.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
