@@ -1954,19 +1954,13 @@ export default function SectionPdfEditor({
             {/* ---------- right: fields (hidden while the AI panel is open) ---------- */}
             <AnimatePresence initial={false}>
             {fieldsOpen && !aiFor ? (
-              <motion.div key="fields-dock"
-                className="fixed inset-y-2 right-2 z-[80] w-[min(92vw,420px)] min-h-0 lg:relative lg:inset-auto lg:z-auto lg:w-[var(--dock-width)] lg:shrink-0"
-                style={{ "--dock-width": `${dockW}px`, flexShrink: 0 }}
-                initial={{ flexBasis: 0 }}
-                animate={{ flexBasis: Math.max(dockW, 340) }}
-                exit={{ flexBasis: 0 }}
-                transition={resizingRef.current ? { duration: 0 } : { duration: 0.5, ease: [0.32, 0.72, 0, 1] }}>
-              <motion.aside style={{ width: "100%", transformOrigin: "100% 0%" }}
+              <motion.aside key="fields-dock" aria-label="Fields" layout="size"
+                style={{ "--dock-width": `${dockW}px`, flexShrink: 0, transformOrigin: "100% 0%" }}
                 initial={{ opacity: 0, scale: 0.5, x: 24, y: -8 }}
                 animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
                 exit={{ opacity: 0, scale: 0.5, x: 24, y: -8, transition: { duration: 0.34, ease: [0.32, 0.72, 0, 1] } }}
-                transition={{ type: "spring", stiffness: 260, damping: 30, mass: 0.9, opacity: { duration: 0.22 } }}
-                className="absolute inset-0 flex min-h-0 flex-col rounded-2xl border border-[#16324c] bg-[#0a1f36] shadow-2xl">
+                transition={resizingRef.current ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 30, mass: 0.9, opacity: { duration: 0.22 } }}
+                className="fixed inset-y-2 right-2 z-[80] flex w-[min(92vw,420px)] min-h-0 flex-col rounded-2xl border border-[#16324c] bg-[#0a1f36] shadow-2xl lg:relative lg:inset-auto lg:z-auto lg:w-[var(--dock-width)] lg:shrink-0 lg:shadow-none">
                 <div
                   title="Drag to resize"
                   className="absolute inset-y-0 -left-2 z-20 hidden w-2 cursor-col-resize touch-none rounded hover:bg-[#f84f63]/40 lg:block"
@@ -2041,7 +2035,6 @@ export default function SectionPdfEditor({
                   </div>
                 </div>
               </motion.aside>
-              </motion.div>
             ) : null}
             </AnimatePresence>
 
