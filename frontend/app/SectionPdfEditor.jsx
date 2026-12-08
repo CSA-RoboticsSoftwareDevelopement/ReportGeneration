@@ -1602,7 +1602,7 @@ export default function SectionPdfEditor({
         <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 xl:gap-1">
           <div className={`flex min-w-0 items-center ${dockOpen ? "justify-between" : "justify-center"} gap-2 overflow-x-auto sm:gap-3 xl:grid xl:gap-2 xl:overflow-visible ${dockOpen ? "xl:grid-cols-[auto_minmax(0,1fr)_auto]" : "xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"}`}>
             {/* middle group: completion · zoom/history/search/fit · section arrows */}
-            <div className={`flex shrink-0 items-center gap-2 ${dockOpen ? "xl:col-start-1 xl:justify-self-start" : "xl:col-start-2 xl:justify-self-center"}`}>
+            <div className={`flex shrink-0 items-center gap-2 ${dockOpen ? "xl:col-start-1 xl:justify-self-start xl:translate-x-14" : "xl:col-start-2 xl:justify-self-center"}`}>
               {/* completion */}
               <div data-tour="progress" className={`${card} flex h-[50px] w-[190px] shrink-0 flex-col items-stretch justify-center gap-2 px-4`}>
                 <div className="flex items-baseline justify-between gap-4">
