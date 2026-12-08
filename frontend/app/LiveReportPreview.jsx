@@ -20,7 +20,8 @@ const FONT_CSS =
   [["Regular", 400, "normal"], ["Bold", 700, "normal"], ["Italic", 400, "italic"], ["BoldItalic", 700, "italic"]]
     .map(([f, w, s]) => `@font-face{font-family:Carlito;src:url(${ASSET}Carlito-${f}.ttf) format("truetype");font-weight:${w};font-style:${s};font-display:block}`)
     .join("") + ".rg-live sup,.rg-live sub{font-size:70%;line-height:0}" +
-  // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
+    ".rg-live [data-pid]{overflow-wrap:anywhere;word-break:break-word}" +
+    // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
   ".rg-live [data-f]{font-weight:700}" +
   ".rg-live [data-f] i{font-weight:400}" +
     // Cover page: the "Name and address of Applicant:" / "Project Name:" headings stay bold; only the typed values are normal weight.
