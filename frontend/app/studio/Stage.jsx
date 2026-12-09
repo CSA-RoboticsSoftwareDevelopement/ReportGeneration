@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import PageSurface from "./PageSurface";
 import { Chip, Icon, cls } from "./ui";
 import { formatBytes } from "./api";
@@ -45,14 +45,6 @@ export default function Stage({
   const [ink, setInk] = useState(null);
   const overlayRef = useRef(null);
   const current = info.pages[pageNumber - 1] || info.pages[0];
-  useEffect(() => {
-    if (!pdf || !window.matchMedia("(max-width: 767px)").matches) return;
-    const element = scrollRef.current;
-    const firstPage = info.pages[0];
-    if (element && firstPage) {
-      setZoom(Math.max(0.3, Math.min(3.5, (element.clientWidth - 32) / Math.max(1, firstPage.width))));
-    }
-  }, [pdf]);
   const hits = searchResults.filter((item) => item.page === pageNumber);
   const quickTools = tools.filter((item) => ["select", "edit-text", "highlight", "ink", "note", "stamp", "redact"].includes(item.id));
 
@@ -128,8 +120,7 @@ export default function Stage({
   const fit = () => {
     const element = scrollRef.current;
     if (!element || !current) return;
-    const padding = getComputedStyle(element);
-    const available = element.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+    const available = Math.max(220, element.clientWidth - 96);
     setZoom(Math.max(0.3, Math.min(3.5, available / Math.max(1, current.width))));
   };
 

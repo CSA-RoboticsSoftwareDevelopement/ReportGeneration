@@ -20,7 +20,8 @@ const FONT_CSS =
   [["Regular", 400, "normal"], ["Bold", 700, "normal"], ["Italic", 400, "italic"], ["BoldItalic", 700, "italic"]]
     .map(([f, w, s]) => `@font-face{font-family:Carlito;src:url(${ASSET}Carlito-${f}.ttf) format("truetype");font-weight:${w};font-style:${s};font-display:block}`)
     .join("") + ".rg-live sup,.rg-live sub{font-size:70%;line-height:0}" +
-  // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
+    ".rg-live [data-pid]{overflow-wrap:anywhere;word-break:break-word}" +
+    // Inputs always look editable; background/box-shadow/outline don't change layout, so wrapping still matches the PDF.
   ".rg-live [data-f]{font-weight:700}" +
   ".rg-live [data-f] i{font-weight:400}" +
     // Cover page: the "Name and address of Applicant:" / "Project Name:" headings stay bold; only the typed values are normal weight.
@@ -249,9 +250,7 @@ function ImgBlock({ b, src, onImg }) {
     e.preventDefault(); e.stopPropagation();
     ctx.select(b.id);
     ctx.setGrid?.(true);
-    const page = e.currentTarget.closest("[data-page]");
-    const scale = page?.getBoundingClientRect().width / PAGE_W || ctx.zoom() * PX;
-    const x0 = e.clientX, y0 = e.clientY;
+    const x0 = e.clientX, y0 = e.clientY, scale = ctx.zoom() * PX;
     const gap0 = ctx.gap(b.id) * MM;
     const rect0 = e.currentTarget.getBoundingClientRect(), imgEl = e.currentTarget;
     let moved = false, last = { id: b.id, dx: left - room * factor, h: H, dy: 0 };
@@ -262,7 +261,7 @@ function ImgBlock({ b, src, onImg }) {
         const l = Math.min(Math.max(left + ddx, 0), room);
         last = { id: b.id, dx: l - room * factor, h: H, dy: Math.max(ddy, -150 * MM - gap0) };
       } else {
-        last = { id: b.id, dx: left - room * factor, h: Math.min(Math.max(dh + ddy, 20 * MM), 140 * MM), dy: 0 };
+        last = { id: b.id, dx: left - room * factor, h: Math.min(Math.max(H + ddy, 20 * MM), 140 * MM), dy: 0 };
       }
       ctx.setDrag(last);
     };
@@ -447,31 +446,7 @@ function MenuList({ items, close, flip, depth = 0 }) {
   );
 }
 
-function CoverTitle({ value, onCommit }) {
-  const text = (String(value || "").trim() || "Certificate of Conformity").toUpperCase();
-  const wrap = useRef(null);
-  const [k, setK] = useState(1);
-  const MAXW = 612 - 32 - 195; // pt: from the logo to the right margin
-  useLayoutEffect(() => {
-    const el = wrap.current; if (!el) return;
-    const px = el.getBoundingClientRect().width / k; // unscaled width in CSS px
-    const ptW = px * 0.75;
-    setK(ptW > MAXW ? MAXW / ptW : 1);
-  }, [text, k === 1]); // eslint-disable-line
-  return (
-    <div style={{ position: "absolute", right: pt(32), bottom: pt(PAGE_H - 82 - 7.5), fontFamily: "Verdana, sans-serif", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" }}>
-      <div key={text} ref={wrap} data-cover-title contentEditable={Boolean(onCommit)} suppressContentEditableWarning spellCheck={false}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
-        onPaste={(e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain").replace(/\s+/g, " ")); }}
-        onBlur={(e) => { const v = e.currentTarget.textContent.replace(/\s+/g, " ").trim(); if (onCommit && v.toUpperCase() !== text) onCommit(v); }}
-        style={{ outline: "none", cursor: onCommit ? "text" : "default", transformOrigin: "100% 100%", transform: `scale(${k})`, display: "inline-block", whiteSpace: "nowrap" }}>
-        <span style={{ fontSize: pt(36) }}>{text.slice(0, 1)}</span><span style={{ fontSize: pt(22) }}>{text.slice(1)}</span>
-      </div>
-    </div>
-  );
-}
-
-function Chrome({ n, total, cover, data, qr, defaultQr, onCoverTitle }) {
+function Chrome({ n, total, cover, data, qr, defaultQr }) {
   const abs = (style) => ({ position: "absolute", ...style });
   const helv = (size) => ({ fontFamily: FAMILY.h, fontSize: pt(size) });
   const carl = (size, lead) => ({ fontFamily: FAMILY.c, fontSize: pt(size), lineHeight: pt(lead), whiteSpace: "nowrap" });
@@ -485,7 +460,9 @@ function Chrome({ n, total, cover, data, qr, defaultQr, onCoverTitle }) {
         <>
           <img src={`${ASSET}watermark.png`} alt="" style={abs({ left: pt(125), top: pt(206), width: pt(414), height: pt(334), objectFit: "contain", opacity: 0.5 })} />
           <img src={`${ASSET}logo.png`} alt="CSA Engineering" style={abs({ left: pt(76), top: pt(42), width: pt(106), height: pt(58), objectFit: "contain", objectPosition: "left center" })} />
-          <CoverTitle value={data?.cover_title} onCommit={onCoverTitle} />
+          <div style={abs({ right: pt(32), bottom: pt(PAGE_H - 82 - 7.5), fontFamily: "Verdana, sans-serif", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" })}>
+            <span style={{ fontSize: pt(36) }}>C</span><span style={{ fontSize: pt(22) }}>ERTIFICATE OF CONFORMITY</span>
+          </div>
           <div style={abs({ left: pt(90), top: pt(636), ...carl(10.6, 12.75) })}>
             {["Composite Structures Australia Pty Ltd", "www.csaengineering.com.au", "info@csaengineering.com.au", "8/8 Christensen Road, Stapylton Qld 4207.", "P: +61 452 292 355"].map((t) => <div key={t}>{t}</div>)}
           </div>
@@ -529,8 +506,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [fontsReady, setFontsReady] = useState(false);
   const [imgTick, setImgTick] = useState(0);
   const [box, setBox] = useState({ w: 800, h: 600 });
-  const [view, setViewState] = useState("width");
-  const [custom, setCustom] = useState(null); // fit the available width until the user chooses a zoom
+  const [view, setViewState] = useState("page");
+  const [custom, setCustom] = useState(null); // null = follow the selected view
   useEffect(() => {
     // Start every reload with the whole page visible, independent of an old
     // saved zoom or view preference.
@@ -640,30 +617,6 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
-  useLayoutEffect(() => {
-    const toolbar = toolbarRef.current;
-    const viewport = boxRef.current;
-    const anchor = paraTool?.el;
-    if (!toolbar || !viewport || !anchor || !window.matchMedia("(min-width: 1280px)").matches) return;
-    const position = () => {
-      const bounds = viewport.getBoundingClientRect();
-      const target = anchor.getBoundingClientRect();
-      const left = clamp(target.left - bounds.left, 4, viewport.clientWidth - toolbar.offsetWidth - 4);
-      const top = clamp(target.top - bounds.top - toolbar.offsetHeight - 4, 4, viewport.clientHeight - toolbar.offsetHeight - 4);
-      toolbar.style.left = viewport.scrollLeft + left + "px";
-      toolbar.style.top = viewport.scrollTop + top + "px";
-    };
-    position();
-    const observer = new ResizeObserver(position);
-    observer.observe(viewport);
-    observer.observe(toolbar);
-    viewport.addEventListener("scroll", position, { passive: true });
-    return () => {
-      observer.disconnect();
-      viewport.removeEventListener("scroll", position);
-    };
-  }, [paraTool, zoom, textDrag]);
-
   const pageSectionRef = useRef([]);
   const data = payload?.data || {};
 
@@ -1604,7 +1557,7 @@ const stylePara = (patch) => {
     return (
       <div style={{ position: "relative", width: 200, height: 259, overflow: "hidden", background: "#fff" }}>
         <div style={{ position: "absolute", left: 0, top: 0, width: pt(PAGE_W), height: pt(PAGE_H), overflow: "hidden", transform: "scale(.245)", transformOrigin: "top left", background: "#fff", color: "#000" }}>
-          <Chrome n={number} total={pages.length} cover={cover && number === 1} data={data} qr={qr} defaultQr={!urls.qr} onCoverTitle={editable ? (v) => onFieldChange("cover_title", v) : null} />
+          <Chrome n={number} total={pages.length} cover={cover && number === 1} data={data} qr={qr} defaultQr={!urls.qr} />
           <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), overflow: "hidden" }}>
             <ImgCtx.Provider value={null}>{page.map((i) => layoutBlocks[i] ? <div key={i}><Block b={layoutBlocks[i]} urls={urls} onImg={() => {}} /></div> : null)}</ImgCtx.Provider>
           </div>
@@ -1693,7 +1646,7 @@ const stylePara = (patch) => {
   };
 
   return (
-    <div ref={boxRef} onScroll={updateActivePage} className={`rg-live relative h-full ${embedded ? "overflow-auto" : "overflow-auto rounded-xl border border-[#2a5068]"} bg-[#061d31]`}>
+    <div ref={boxRef} onScroll={updateActivePage} className={`rg-live relative h-full ${embedded ? "overflow-auto" : "overflow-y-auto overflow-x-hidden rounded-xl border border-[#2a5068]"} bg-[#061d31]`}>
       <style>{FONT_CSS}</style>
       {!embedded ? <div className="sticky top-0 z-10 flex h-0 justify-end gap-2 overflow-visible px-3">
         <div className="mt-3 flex items-center gap-2">
@@ -1713,14 +1666,14 @@ const stylePara = (patch) => {
       )}
       <div ref={viewRef} {...editHandlers} onPointerDown={beginPlacement} onPointerMove={movePlacement} onPointerUp={finishPlacement} onPointerCancel={() => setPlacementDrag(null)} onContextMenu={onContextMenu} className={editable ? "rg-edit" : undefined} style={{ zoom, padding: `${12 / zoom}px`, display: "flex", gap: `${12 / zoom}px`, ...(view === "spread"
           ? { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignContent: "flex-start" }
-          : { flexDirection: "column", alignItems: PAGE_W * PX * zoom + 24 > box.w ? "flex-start" : "center" }) }}>
+          : { flexDirection: "column", alignItems: "center" }) }}>
         <ParaRevCtx.Provider value={paraRev}>
         <ImgCtx.Provider value={imgCtx}>
         {layoutBlocks && pages.map((page, k) => (
           <Fragment key={k}>
           <div data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)", cursor: toolMode === "textbox" ? "crosshair" : undefined }}>
-            <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} defaultQr={!urls.qr} onCoverTitle={editable ? (v) => onFieldChange("cover_title", v) : null} />
-            {editable && (pageMeta[k]?.blank || blankIdOf(k) || view === "spread") ? (
+            <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} defaultQr={!urls.qr} />
+            {editable && (k > 0 || pageMeta[k]?.blank || blankIdOf(k) || view === "spread") ? (
               <span className="rg-pgtools" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
                 {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addPageAfter(pageMeta[k], k)}>+</button> : null}
                 {k > 0 || pageMeta[k]?.blank || blankIdOf(k) ? <button type="button" className="rg-pgbtn rg-pgbtn-del" title={pageMeta[k]?.blank || blankIdOf(k) ? "Delete this added page" : `Delete page ${k + 1}`} aria-label={pageMeta[k]?.blank || blankIdOf(k) ? "Delete this added page" : `Delete page ${k + 1}`} onClick={() => deletePage(pageMeta[k], k)}>−</button> : null}
@@ -1767,7 +1720,7 @@ const stylePara = (patch) => {
       </div>
       {paraTool && (
         <div ref={toolbarRef} role="toolbar" aria-label="Format selected text" onBlur={leaveToolbar}
-style={{ position: "absolute", top: Math.max(4, paraTool.top), left: Math.max(4, Math.min(paraTool.left, (boxRef.current?.scrollLeft || 0) + Math.max(4, box.w - Math.min(600, box.w - 8)))), maxWidth: `calc(100% - 8px)`, zIndex: 20, visibility: textDrag ? "hidden" : undefined }}          className="flex items-center gap-1 overflow-x-auto rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-xs text-[#c8dfe1] shadow-lg"
+style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.left, zIndex: 20, visibility: textDrag ? "hidden" : undefined }}          className="flex items-center gap-1 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-xs text-[#c8dfe1] shadow-lg"
           onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}>
           {[["left", "⯇≡", "Align left"], ["center", "≡", "Align center"], ["right", "≡⯈", "Align right"], ["justify", "☰", "Justify"]].map(([a, label, title]) => (
             <button key={a} type="button" onClick={() => alignPara(a)} aria-pressed={paraTool.align === a} title={title} aria-label={title}
@@ -1818,7 +1771,7 @@ style={{ position: "absolute", top: Math.max(4, paraTool.top), left: Math.max(4,
       {menu && (() => {
         const items = menuItemsFor(menu.ctx);
         return (
-          <div style={{ position: "fixed", left: Math.max(8, Math.min(menu.x, window.innerWidth - 240)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 32 * items.length - 16)), maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100dvh - 16px)", overflowY: "auto", zIndex: 100 }}
+          <div style={{ position: "fixed", left: Math.min(menu.x, window.innerWidth - 240), top: Math.max(8, Math.min(menu.y, window.innerHeight - 32 * items.length - 16)), zIndex: 100 }}
             onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
             <MenuList items={items} close={() => setMenu(null)} flip={menu.x > window.innerWidth - 480} />
           </div>

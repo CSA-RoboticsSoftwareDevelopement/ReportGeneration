@@ -16,8 +16,9 @@ from reportlab.lib.utils import ImageReader, simpleSplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOGO = os.path.join(HERE, "assets", "logo.png")
+DEFAULT_QR = os.path.join(HERE, "assets", "csa_verification_qr.png")
 FATIGUE = os.path.join(HERE, "assets", "fatigue.png")
-AUSTRALIA_WATERMARK = os.path.join(HERE, "assets", "australia_silhouette.png")
+AUSTRALIA_WATERMARK = os.path.join(HERE, "assets", "Aus_dark_Watermark.png")
 NAVY, BLUE, HEAD = colors.HexColor("#00205B"), colors.HexColor("#4F81BD"), colors.HexColor("#95B3D7")
 G = 9.81
 W, H = letter
@@ -282,7 +283,7 @@ def first_page_watermark(canv, doc):
         return
     canv.saveState()
     try:
-        canv.setFillAlpha(0.26)
+        canv.setFillAlpha(0.4)
     except (AttributeError, NotImplementedError):
         pass
     canv.drawImage(AUSTRALIA_WATERMARK, 125, H - 540, 414, 334, preserveAspectRatio=True, anchor="c", mask="auto")
@@ -364,16 +365,12 @@ class NumCanvas(rl_canvas.Canvas):
         if os.path.isfile(LOGO):
             c.drawImage(LOGO, 76, H - 100, 106, 58, mask="auto", preserveAspectRatio=True, anchor="w")
         c.setFillColor(colors.black)
-        title = (self.meta.get("cover_title") or "CERTIFICATE OF CONFORMITY").strip().upper() or "CERTIFICATE OF CONFORMITY"
-        right_margin, max_w = 32, W - 32 - 195     # the title sits right of the logo and must stay on one line
-        big, small = 36, 22
-        raw_w = sum(c.stringWidth(ch, COVER_TITLE_FONT, big if i == 0 else small) for i, ch in enumerate(title))
-        k = min(1.0, max_w / raw_w) if raw_w else 1.0
-        big, small = big * k, small * k
-        title_width = sum(c.stringWidth(ch, COVER_TITLE_FONT, big if i == 0 else small) for i, ch in enumerate(title))
+        title = "CERTIFICATE OF CONFORMITY"
+        right_margin = 32
+        title_width = sum(c.stringWidth(ch, COVER_TITLE_FONT, 36 if i == 0 else 22) for i, ch in enumerate(title))
         x, base = W - right_margin - title_width, H - 82
         for i, ch in enumerate(title):
-            size = big if i == 0 else small
+            size = 36 if i == 0 else 22
             c.setFont(COVER_TITLE_FONT, size)
             c.drawString(x, base, ch)
             x += c.stringWidth(ch, COVER_TITLE_FONT, size)
@@ -384,8 +381,17 @@ class NumCanvas(rl_canvas.Canvas):
             c._text(332, 642 + k * 15, t, FONT, 11)
         qr = self.meta.get("qr")
         if qr:
-            c.drawImage(ImageReader(io.BytesIO(qr)), 506, H - 699, 63, 63, mask="auto")
-            self._section_pages.setdefault("__images", {})["qr"] = {"page": 1, "x": 506, "y": H - 699, "w": 63, "h": 63, "filled": True}
+            if self.meta.get("default_qr"):
+                # Keep the screenshot's pixels and proportions, and reserve a white quiet zone.
+                c.saveState(); c.setFillColor(colors.white); c.rect(506, H - 699, 63, 63, fill=1, stroke=0); c.restoreState()
+                reader = ImageReader(io.BytesIO(qr)); iw, ih = reader.getSize()
+                scale = min(53 / iw, 53 / ih); dw, dh = iw * scale, ih * scale
+                x, y = 506 + (63 - dw) / 2, H - 699 + (63 - dh) / 2
+                c.drawImage(reader, x, y, dw, dh, mask="auto")
+            else:
+                x, y, dw, dh = 506, H - 699, 63, 63
+                c.drawImage(ImageReader(io.BytesIO(qr)), x, y, dw, dh, mask="auto")
+            self._section_pages.setdefault("__images", {})["qr"] = {"page": 1, "x": x, "y": y, "w": dw, "h": dh, "filled": True}
 
     def decor(self, i, n):
         c = self
@@ -1588,9 +1594,16 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
     def part(key, label):
         v = c.raw(key)
         return (v, True) if v else (f"[ {label} ]", False)
-    qr = None if "qr" in c.removed else (images.get("qr") or make_qr_png("https://csaengineering.com.au/verify", 22))
+    default_qr = not images.get("qr")
+    if "qr" in c.removed:
+        qr = None
+    elif default_qr:
+        with open(DEFAULT_QR, "rb") as qr_file:
+            qr = qr_file.read()
+    else:
+        qr = images["qr"]
     meta = {"footer": [part("rae_no", "RAE No."), part("applicant", "Applicant"), part("project_name", "Project name"), ("Certification Report", True)],
-            "cover": cover, "qr": qr, "cover_title": str(c.d.get("cover_title") or "")}
+            "cover": cover, "qr": qr, "default_qr": default_qr}
     canvas = functools.partial(NumCanvas, meta=meta, section_pages=section_pages, toc_pages=toc_pages,
                                ops=_page_ops(c.d.get("pgops"), c.d))
     doc.build(story, canvasmaker=canvas)
@@ -1701,7 +1714,58 @@ def build_html(data=None, selected=None, layout=None, extras=None, removed=None,
     c = Ctx(data or {}, {i: b"1" for i in image_ids}, False, layout, extras, removed)
     c.html, c.toc = True, _TocTokens()
     return [b for b in map(_html_block, _story(c, ids, False)) if b]
-
+def overlay_runs_markup(text, runs, family="", bold=False, italic=False, underline=False):
+    """ReportLab paragraph markup for an added text box (data["txt__<id>"]).
+    `runs` = [{"start", "end", "style": {bold, italic, underline, font, size, color, bg}}], offsets into `text`.
+    Returns None when there are no valid runs (the caller then draws the plain text)."""
+    source = str(text or "")
+    fam0 = {"he": "helvetica", "ti": "times", "co": "courier"}.get(family, family if family in _FAMILIES else "carlito")
+    valid = []
+    for run in (runs if isinstance(runs, list) else [])[:500]:
+        if not isinstance(run, dict) or not isinstance(run.get("style"), dict):
+            continue
+        try:
+            start, end = int(run.get("start")), int(run.get("end"))
+        except (TypeError, ValueError):
+            continue
+        if start < 0 or end <= start or start >= len(source):
+            continue
+        st, clean = run["style"], {}
+        if st.get("font") in _FAMILIES: clean["font"] = st["font"]
+        try:
+            size = float(st.get("size"))
+            if 6 <= size <= 36: clean["size"] = size
+        except (TypeError, ValueError):
+            pass
+        for key in ("bold", "italic", "underline"):
+            if isinstance(st.get(key), bool): clean[key] = st[key]
+        for key in ("color", "bg"):
+            if isinstance(st.get(key), str) and _HEX.fullmatch(st[key]): clean[key] = st[key]
+        if clean:
+            valid.append((start, min(end, len(source)), clean))
+    if not valid:
+        return None
+    points = sorted({0, len(source)} | {p for a, b, _ in valid for p in (a, b)})
+    out = []
+    for start, end in zip(points, points[1:]):
+        if end <= start:
+            continue
+        st = {}
+        for a, b, style in valid:
+            if a <= start and b >= end:
+                st.update(style)
+        fam = st.get("font", fam0)
+        bd, it = st.get("bold", bold), st.get("italic", italic)
+        attrs = [f'name="{_FAMILIES[fam][int(bool(bd)) + 2 * int(bool(it))]}"']
+        if "size" in st: attrs.append(f'size="{st["size"]:g}"')
+        if "color" in st: attrs.append(f'color="{st["color"]}"')
+        if "bg" in st: attrs.append(f'backColor="{st["bg"]}"')
+        body = f"<font {' '.join(attrs)}>{escape(source[start:end]).replace(chr(10), '<br/>')}</font>"
+        if bd: body = f"<b>{body}</b>"
+        if it: body = f"<i>{body}</i>"
+        if st.get("underline", underline): body = f"<u>{body}</u>"
+        out.append(body)
+    return "".join(out)
 
 # ----------------------------------------------------------------- preserved Word/export and dynamic-report helpers
 
