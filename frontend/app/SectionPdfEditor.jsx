@@ -209,15 +209,17 @@ const PH = /\[ ([^\]]+?) \]/g;
    { sec, rel, page, top, x, w, h, rows, cols, headerRow, cellText[][], title, style } */
 
 const TABLE_STYLE = {
-  headerFill: "#ffffff",
+  preset: "blue",
+  headerFill: "#dceaf7",
   bodyFill: "#ffffff",
-  border: "#000000",
+  bandFill: "#f1f6fb",
+  border: "#4f81bd",
   borderW: 0.5, /* points */
   text: "#000000",
   fontSize: 10, /* points */
   fontFamily: "Calibri, Carlito, Arial, sans-serif",
   align: "center",
-  headerBold: false,
+  headerBold: true,
 };
 const TABLE_ROW_PT = 16; /* height of one row (points): a single line of text plus a little padding */
 const normTbl = (t) => {
@@ -225,12 +227,12 @@ const normTbl = (t) => {
   const cols = Math.max(1, Math.round(Number(t?.cols)) || 1);
   const cellText = Array.from({ length: rows }, (_, r) =>
     Array.from({ length: cols }, (_, c) => String(t?.cellText?.[r]?.[c] ?? "")));
-  return { ...t, rows, cols, cellText, style: { ...TABLE_STYLE } };
+  return { ...t, rows, cols, cellText, style: { ...TABLE_STYLE, ...(t?.style || {}) } };
 };
 
 /* The table as it appears in the PDF, drawn live on top of the page so it can be edited like a Word table. */
 function TableOverlay({ t, pxPerPt, rowPx, active, onDraft, onBlurCell, onKeyCell }) {
-  const st = { ...(t.style || {}), ...TABLE_STYLE };
+  const st = { ...TABLE_STYLE, ...(t.style || {}) };
   const fs = Math.max(6, st.fontSize * pxPerPt);
   const lh = fs * 1.25;
   const bw = Math.max(1, st.borderW * pxPerPt);
@@ -240,12 +242,13 @@ function TableOverlay({ t, pxPerPt, rowPx, active, onDraft, onBlurCell, onKeyCel
   for (let r = 0; r < t.rows; r++) {
     for (let c = 0; c < t.cols; c++) {
       const head = !!t.headerRow && r === 0;
+      const band = !head && !!t.bandedRows && (r - (t.headerRow ? 1 : 0)) % 2 === 1;
       const isActive = !!active && active.r === r && active.c === c;
       const val = t.cellText[r][c];
       cells.push(
         <div key={`${r}-${c}`} className="relative min-h-0 min-w-0 overflow-hidden"
           style={{
-            background: head ? st.headerFill : st.bodyFill,
+            background: head ? st.headerFill : band ? st.bandFill : st.bodyFill,
             borderRight: c < t.cols - 1 ? line : "none",
             borderBottom: r < t.rows - 1 ? line : "none",
             fontWeight: head && st.headerBold ? 700 : 400,
@@ -925,6 +928,7 @@ export default function SectionPdfEditor({
         rows, cols, headerRow: !!dlg.headerRow,
         cellText: Array.from({ length: rows }, () => new Array(cols).fill("")),
         title: String(dlg.title || "").trim(),
+        name: `tbl_${id.replace(/[^a-z0-9_]/gi, "_")}`,
         style: { ...TABLE_STYLE },
       };
       setData((c) => ({ ...c, [`tbl__${id}`]: JSON.stringify(box) }));
@@ -1676,12 +1680,8 @@ export default function SectionPdfEditor({
               ) : (
                 <span className="truncate">{displayedSectionHeading}</span>
               )}
-              {!renaming ? (
-                <button type="button" onClick={() => setRenaming(true)} title="Edit section name" aria-label="Edit section name" className="rounded-md p-1 text-[#c8dfe1] hover:bg-white/10 hover:text-white"><PencilIcon className="h-4 w-4" /></button>
-              ) : null}
             </div>
             {pageSection?.dynamicAnalysis ? <button type="button" onClick={() => setSubDlg({ title: "", body: "", sec: pageSection?.id })} className="rounded-lg border border-[#2f5b75] px-2.5 py-1.5 text-[11px] font-semibold text-[#c8dfe1] hover:border-[#f84f63] hover:bg-white/5">+ Add subsection {`5.${analysisNumber}.${readSubsections(data[subsectionKey]).length + 1}`}</button> : null}
-            <p className="ml-auto hidden max-w-[45%] truncate text-[11px] text-[#7f9dab] 2xl:block">{TOOLS.find((t) => t.id === tool)?.hint}</p>
           </div>
 
           {/* body: tools + canvas on the left, Fields / AI panel on the right */}

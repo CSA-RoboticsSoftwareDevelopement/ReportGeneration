@@ -65,12 +65,82 @@ const FONT_CSS =
 const FOOTER = [["rae_no", "RAE No."], ["applicant", "Applicant"], ["project_name", "Project name"]];
 const pt = (v) => `${v}pt`;
 const TABLE_ROW_PT = 16;
+const TABLE_PRESETS = {
+  blue: { headerFill: "#dceaf7", bandFill: "#f1f6fb", bodyFill: "#ffffff", border: "#4f81bd", text: "#000000" },
+  green: { headerFill: "#d9ead3", bandFill: "#f1f7ee", bodyFill: "#ffffff", border: "#6aa84f", text: "#142016" },
+  slate: { headerFill: "#d9e1e8", bandFill: "#f1f3f5", bodyFill: "#ffffff", border: "#657786", text: "#17212b" },
+  plain: { headerFill: "#ffffff", bandFill: "#ffffff", bodyFill: "#ffffff", border: "#000000", text: "#000000" },
+};
 const parseOps = (s) => {
   try {
     const o = JSON.parse(s || "{}");
     return { blank: Array.isArray(o.blank) ? o.blank : [], del: Array.isArray(o.del) ? o.del : [] };
   } catch { return { blank: [], del: [] }; }
 };
+const columnNumber = (letters) => [...String(letters).toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+const numericCell = (value) => {
+  const text = String(value ?? "").trim().replace(/,/g, "");
+  if (!text) return null;
+  const number = Number(text);
+  return Number.isFinite(number) ? number : null;
+};
+const formulaValuesFor = (table) => {
+  const cells = Array.isArray(table.cellText) ? table.cellText : [];
+  const cache = new Map();
+  const cell = (row, col, stack = new Set()) => {
+    const key = `${row}:${col}`;
+    if (cache.has(key)) return cache.get(key);
+    const raw = String(cells[row]?.[col] ?? "");
+    if (!raw.startsWith("=")) return raw;
+    if (stack.has(key)) return "#CYCLE!";
+    const nextStack = new Set(stack); nextStack.add(key);
+    let expr = raw.slice(1).replace(/\[@([^\]]+)\]/g, (_, header) => {
+      const idx = (cells[0] || []).findIndex((name) => String(name).trim().toLocaleLowerCase() === String(header).trim().toLocaleLowerCase());
+      return idx < 0 ? "#REF!" : String(numericCell(cell(row, idx, nextStack)) ?? 0);
+    });
+    const rangeValues = (range) => {
+      const m = /^([A-Z]{1,3})(\d+):([A-Z]{1,3})(\d+)$/i.exec(range.trim());
+      if (!m) return null;
+      const c1 = columnNumber(m[1]), c2 = columnNumber(m[3]), r1 = Number(m[2]) - 1, r2 = Number(m[4]) - 1, out = [];
+      for (let rr = Math.min(r1, r2); rr <= Math.max(r1, r2); rr++) for (let cc = Math.min(c1, c2); cc <= Math.max(c1, c2); cc++) out.push(numericCell(cell(rr, cc, nextStack)));
+      return out;
+    };
+    expr = expr.replace(/\b(SUM|AVERAGE|COUNT|MIN|MAX)\(([^()]*)\)/gi, (_, fn, arg) => {
+      let values = [];
+      const structured = /^([^[]+)\[([^\]]+)\]$/.exec(arg.trim());
+      if (structured && String(structured[1]).trim().toLocaleLowerCase() === String(table.name || "").trim().toLocaleLowerCase()) {
+        const col = (cells[0] || []).findIndex((name) => String(name).trim().toLocaleLowerCase() === String(structured[2]).trim().toLocaleLowerCase());
+        if (col < 0) return "#REF!";
+        values = cells.slice(table.headerRow ? 1 : 0).map((_, i) => numericCell(cell(i + (table.headerRow ? 1 : 0), col, nextStack))).filter((n) => n != null);
+      } else {
+        const range = rangeValues(arg);
+        if (range) values = range.filter((n) => n != null);
+        else values = arg.split(",").map((part) => numericCell(part.trim())).filter((n) => n != null);
+      }
+      if (fn.toUpperCase() === "COUNT") return String(values.length);
+      if (!values.length) return "0";
+      if (fn.toUpperCase() === "SUM") return String(values.reduce((a, b) => a + b, 0));
+      if (fn.toUpperCase() === "AVERAGE") return String(values.reduce((a, b) => a + b, 0) / values.length);
+      return String(fn.toUpperCase() === "MIN" ? Math.min(...values) : Math.max(...values));
+    });
+    expr = expr.replace(/\b([A-Z]{1,3})(\d+)\b/gi, (_, col, row) => {
+      const value = numericCell(cell(Number(row) - 1, columnNumber(col), nextStack));
+      return value == null ? "0" : String(value);
+    }).replace(/\^/g, "**");
+    let result;
+    if (expr.includes("#REF!")) result = "#REF!";
+    else if (!/^[\d\s()+\-*/.%*]+$/.test(expr)) result = "#VALUE!";
+    else {
+      try { const value = Function(`"use strict"; return (${expr});`)(); result = Number.isFinite(value) ? String(value) : "#VALUE!"; }
+      catch { result = "#VALUE!"; }
+    }
+    cache.set(key, result);
+    return result;
+  };
+  return cells.map((row, r) => row.map((_, c) => cell(r, c)));
+};
+const withFormulaValues = (table) => ({ ...table, formulaValues: formulaValuesFor(table) });
+const translateFormula = (formula, delta) => String(formula).replace(/\b([A-Z]{1,3})(\d+)\b/gi, (_, col, row) => `${col}${Math.max(1, Number(row) + delta)}`);
 // Page views: zoom from the visible area (w, h in px). "spread" lays pages out two across.
 const VIEWS = {
   width: { label: "Fit width", zoom: (w) => w / (PAGE_W * PX) },
@@ -535,7 +605,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const textDragRef = useRef(null);
   const paraToolRef = useRef(null); paraToolRef.current = paraTool;
   const [selectedTableId, setSelectedTableId] = useState("");
+  const [selectedCell, setSelectedCell] = useState(null);
   const [tableDrag, setTableDrag] = useState(null); // { id, value } while dragging
+  const [tableClipboard, setTableClipboard] = useState(null);
+  const tablePastePointRef = useRef(null);
 
   /* move / resize table / resize one column border / resize one row border / move the heading */
   const startTableGesture = (e, id, value, mode, idx = 0) => {
@@ -787,7 +860,11 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setBox({ w: entry.contentRect.width, h: entry.contentRect.height }));
+    const ro = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width * 2) / 2;
+      const h = Math.round(entry.contentRect.height * 2) / 2;
+      setBox((current) => current.w === w && current.h === h ? current : { w, h });
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -971,8 +1048,88 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const cellText = (table.cellText || []).map((cells) => [...cells]);
     if (!cellText[row]) cellText[row] = [];
     cellText[row][col] = text;
-    onFieldChange?.(`tbl__${id}`, JSON.stringify({ ...table, cellText }));
+    if (String(text).trim().startsWith("=")) {
+      const firstDataRow = table.headerRow ? 1 : 0;
+      for (let r = firstDataRow; r < cellText.length; r++) cellText[r][col] = translateFormula(text, r - row);
+    }
+    onFieldChange?.(`tbl__${id}`, JSON.stringify(withFormulaValues({ ...table, cellText })));
   };
+  const pasteGridIntoCell = (id, table, row, col, text) => {
+    const incoming = String(text).replace(/\r/g, "").split("\n");
+    if (incoming.at(-1) === "") incoming.pop();
+    const matrix = incoming.map((line) => line.split("\t"));
+    if (!matrix.length || (matrix.length === 1 && matrix[0].length === 1)) return false;
+    const rows = Math.min(50, Math.max(table.rows, row + matrix.length));
+    const cols = Math.min(20, Math.max(table.cols, col + Math.max(...matrix.map((line) => line.length))));
+    const cellText = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => String(table.cellText?.[r]?.[c] ?? "")));
+    matrix.forEach((line, r) => line.forEach((value, c) => {
+      if (row + r < rows && col + c < cols) cellText[row + r][col + c] = value;
+    }));
+    const totalHeight = table.totalRow ? Number(table.totalRowHeight) || 0 : 0;
+    const oldRowH = Math.max(8, (Number(table.h) - totalHeight) / Math.max(1, table.rows)), oldColW = Number(table.w) / Math.max(1, table.cols);
+    const rowH = Array.from({ length: rows }, (_, r) => table.rowH?.[r] || oldRowH);
+    onFieldChange?.(`tbl__${id}`, JSON.stringify(withFormulaValues({
+      ...table, rows, cols, cellText,
+      rowH, h: Math.min(PAGE_H - Number(table.top || 0), rowH.reduce((sum, height) => sum + height, 0) + totalHeight),
+      w: Math.min(PAGE_W - Number(table.x || 0), Math.max(Number(table.w) || cols * 60, cols * oldColW)),
+    })));
+    return true;
+  };
+  const copyTable = async (id, table) => {
+    const root = [...document.querySelectorAll("[data-table-overlay]")].find((el) => el.dataset.tableId === id);
+    const liveCells = root ? [...root.querySelectorAll("[data-table-cell]")] : [];
+    const cellText = (table.cellText || []).map((row) => [...row]);
+    liveCells.forEach((cell) => {
+      const row = Number(cell.dataset.row), col = Number(cell.dataset.col);
+      if (cellText[row] && document.activeElement === cell) cellText[row][col] = cell.textContent || "";
+    });
+    const copy = { ...table, cellText };
+    setTableClipboard(copy);
+    try { await navigator.clipboard.writeText(copy.cellText.map((row) => row.join("\t")).join("\n")); } catch { /* the in-app paste option remains available */ }
+  };
+  const pasteTableCopy = (anchor = tablePastePointRef.current) => {
+    if (!tableClipboard) return;
+    const id = globalThis.crypto?.randomUUID?.() || `table-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const x = Number(tableClipboard.x ?? FX), top = Number(tableClipboard.top ?? 160);
+    const name = `${String(tableClipboard.name || "Table").replace(/[^A-Za-z0-9_]/g, "_")}_copy_${id.replace(/[^A-Za-z0-9]/g, "").slice(0, 6)}`;
+    const oldName = String(tableClipboard.name || "");
+    const escapedName = oldName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const cellText = (tableClipboard.cellText || []).map((row) => row.map((value) => oldName && String(value).startsWith("=")
+      ? String(value).replace(new RegExp(`\\b${escapedName}\\[`, "gi"), `${name}[`)
+      : value));
+    const target = anchor?.pageEl?.isConnected ? anchor : null;
+    const page = target ? Number(target.pageEl.dataset.page) : null;
+    const sec = page == null ? tableClipboard.sec : pageSection[page] || tableClipboard.sec || "";
+    const first = page == null ? -1 : pageSection.indexOf(sec);
+    const common = page == null ? {} : { page: page + 1, sec, rel: first < 0 ? 0 : page - first };
+    const copy = withFormulaValues({ ...tableClipboard, ...common,
+      x: clamp(target ? target.x : x + 18, 0, PAGE_W - Number(tableClipboard.w || 160)),
+      top: clamp(target ? target.y : top + 18, 0, PAGE_H - Number(tableClipboard.h || 80)),
+      title: tableClipboard.title ? `${tableClipboard.title} copy` : "", name });
+    onFieldChange?.(`tbl__${id}`, JSON.stringify(copy));
+    setSelectedTableId(id);
+    tablePastePointRef.current = null;
+  };
+  useEffect(() => {
+    if (!editable) return undefined;
+    const onShortcut = (event) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "c" && selectedTableId) {
+        const raw = data[`tbl__${selectedTableId}`];
+        if (!raw) return;
+        let table;
+        try { table = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
+        event.preventDefault();
+        void copyTable(selectedTableId, withFormulaValues(table));
+      } else if (key === "v" && tableClipboard) {
+        event.preventDefault();
+        pasteTableCopy();
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [editable, selectedTableId, data, tableClipboard, pageSection]);
   const startTextMove = (event, id, value, pageElArg) => {
   if (event.button !== 0) return;
   event.preventDefault(); event.stopPropagation();
@@ -1574,12 +1731,80 @@ const stylePara = (patch) => {
 
   /* An added table: selectable, movable, resizable, with draggable column and row borders and an editable heading below. */
   const renderAddedTable = (id, value) => {
-    const v = tableDrag?.id === id ? tableDrag.value : value;
+    const v = withFormulaValues(tableDrag?.id === id ? tableDrag.value : value);
     const s = tblSizes(v);
     const selected = selectedTableId === id && editable;
+    const updateTable = (patch) => onFieldChange?.(`tbl__${id}`, JSON.stringify(withFormulaValues({ ...v, ...patch })));
+    const addRow = () => {
+      if (s.rows >= 50) return;
+      const previous = (v.cellText || []).at(-1) || [];
+      const newRow = Array.from({ length: s.cols }, (_, c) => String(previous[c] || "").startsWith("=") ? translateFormula(previous[c], 1) : "");
+      const rowHeight = s.rowH.at(-1) || TABLE_ROW_PT, totalHeight = v.totalRow ? Number(v.totalRowHeight) || rowHeight : 0;
+      const rowH = [...s.rowH, rowHeight];
+      updateTable({ rows: s.rows + 1, cellText: [...(v.cellText || []), newRow], rowH, h: Math.min(PAGE_H - Number(v.top || 0), rowH.reduce((sum, height) => sum + height, 0) + totalHeight) });
+    };
+    const addColumn = () => {
+      if (s.cols >= 20) return;
+      updateTable({ cols: s.cols + 1, cellText: Array.from({ length: s.rows }, (_, r) => [...(v.cellText?.[r] || []), ""]), w: Math.min(PAGE_W - Number(v.x || 0), s.w + s.w / s.cols) });
+    };
+    const sortRows = (direction) => {
+      const col = selectedCell?.id === id ? selectedCell.col : 0;
+      const head = v.headerRow ? (v.cellText || []).slice(0, 1) : [];
+      const body = (v.cellText || []).map((row, sourceRow) => ({ row, sourceRow })).filter(({ sourceRow }) => sourceRow >= (v.headerRow ? 1 : 0))
+        .sort((a, b) => String(v.formulaValues?.[a.sourceRow]?.[col] ?? a.row[col] ?? "").localeCompare(String(v.formulaValues?.[b.sourceRow]?.[col] ?? b.row[col] ?? ""), undefined, { numeric: true, sensitivity: "base" }) * direction)
+        .map(({ row }) => row);
+      updateTable({ cellText: [...head, ...body] });
+    };
+    const removeDuplicates = () => {
+      const header = v.headerRow ? (v.cellText || []).slice(0, 1) : [];
+      const seen = new Set();
+      const rows = (v.cellText || []).map((row, sourceRow) => ({ row, sourceRow })).filter(({ sourceRow }) => sourceRow >= (v.headerRow ? 1 : 0)).filter(({ row, sourceRow }) => {
+        const key = JSON.stringify(v.formulaValues?.[sourceRow] || row);
+        if (seen.has(key)) return false;
+        seen.add(key); return true;
+      }).map(({ row }) => row);
+      const uniqueRows = header.length + rows.length ? [...header, ...rows] : [new Array(s.cols).fill("")];
+      const totalHeight = v.totalRow ? Number(v.totalRowHeight) || 0 : 0;
+      const rowHeight = Math.max(8, (s.h - totalHeight) / s.rows);
+      updateTable({ rows: uniqueRows.length, cellText: uniqueRows, rowH: new Array(uniqueRows.length).fill(rowHeight), h: rowHeight * uniqueRows.length + totalHeight });
+    };
+    const toggleTotalRow = () => {
+      const totalHeight = Number(v.totalRowHeight) || s.rowH.at(-1) || TABLE_ROW_PT;
+      updateTable(v.totalRow
+        ? { totalRow: false, totalRowHeight: null, h: Math.max(20, s.h - totalHeight), rowH: s.rowH }
+        : { totalRow: true, totalRowHeight: totalHeight, h: Math.min(PAGE_H - Number(v.top || 0), s.h + totalHeight), rowH: s.rowH });
+    };
+    const header = v.headerRow ? (v.cellText || []).slice(0, 1) : [];
+    const startRow = v.headerRow ? 1 : 0;
+    const filterColumn = v.filterColumn == null ? -1 : Number.isInteger(Number(v.filterColumn)) ? Number(v.filterColumn) : -1;
+    const filterText = String(v.filterText || "").trim().toLocaleLowerCase();
+    const bodyRows = (v.cellText || []).map((row, sourceRow) => ({ row, sourceRow }))
+      .filter(({ sourceRow }) => sourceRow >= startRow)
+      .filter(({ row, sourceRow }) => {
+        if (!filterText) return true;
+        const values = v.formulaValues?.[sourceRow] || row;
+        return filterColumn < 0
+          ? values.some((cell) => String(cell || "").toLocaleLowerCase().includes(filterText))
+          : String(values[filterColumn] || "").toLocaleLowerCase().includes(filterText);
+      });
+    const tableRows = [
+      ...header.map((row, sourceRow) => ({ row, sourceRow, header: true })),
+      ...bodyRows,
+    ];
+    const totals = v.totalRow ? Array.from({ length: s.cols }, (_, col) => {
+      const totalFunction = String(v.totalFunction || "SUM").toUpperCase();
+      if (col === 0) return totalFunction === "SUM" ? "Total" : totalFunction;
+      const nums = bodyRows.map(({ row, sourceRow }) => String(v.formulaValues?.[sourceRow]?.[col] ?? row[col] ?? "").trim()).filter(Boolean).map((value) => Number(value.replace(/,/g, ""))).filter(Number.isFinite);
+      if (!nums.length) return totalFunction === "COUNT" ? "0" : "";
+      if (totalFunction === "COUNT") return String(nums.length);
+      if (totalFunction === "AVERAGE") return String(nums.reduce((sum, n) => sum + n, 0) / nums.length);
+      if (totalFunction === "MIN") return String(Math.min(...nums));
+      if (totalFunction === "MAX") return String(Math.max(...nums));
+      return String(nums.reduce((sum, n) => sum + n, 0));
+    }) : null;
     let accX = 0, accY = 0;
     return (
-      <div key={`tbl-${id}`} data-tool-overlay data-table-overlay
+      <div key={`tbl-${id}`} data-tool-overlay data-table-overlay data-table-id={id}
         onMouseDown={() => setSelectedTableId(id)}
         style={{ position: "absolute", left: pt(v.x ?? FX), top: pt(v.top ?? 160), width: pt(s.w), zIndex: selected ? 6 : 5, background: v.style?.bodyFill || "#fff", pointerEvents: "auto" }}>
         {editable && <button type="button" className="rg-para-del" title="Delete this table" aria-label="Delete this table"
@@ -1590,13 +1815,79 @@ const stylePara = (patch) => {
 
         {/* the table itself, with the blue outline and the move / resize handles */}
         <div style={{ position: "relative", outline: selected ? "1.5pt solid #2f80ff" : undefined }}>
+          {selected && (
+            <div data-tool-overlay className="absolute -top-9 left-0 z-20 flex max-w-full flex-wrap items-center gap-1 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-[9px] text-[#d7e9ec] shadow-lg" onMouseDown={(e) => e.stopPropagation()}>
+              <span title="Formulas supported: =A2*B2, =SUM(A2:A8), =SUM(tblName[Amount]), and =[@Qty]*[@Price]. Formulas in a column fill the calculated column." className="cursor-help rounded px-1.5 py-1 text-[#8ed0c9]">fx</span>
+              <button type="button" title="Add row" disabled={s.rows >= 50} onClick={addRow} className="rounded px-1.5 py-1 hover:bg-[#16415f] disabled:opacity-40">Row +</button>
+              <button type="button" title="Add column" disabled={s.cols >= 20} onClick={addColumn} className="rounded px-1.5 py-1 hover:bg-[#16415f] disabled:opacity-40">Col +</button>
+              <button type="button" aria-pressed={!!v.headerRow} title="Toggle header row" onClick={() => updateTable({ headerRow: !v.headerRow })} className={`rounded px-1.5 py-1 ${v.headerRow ? "bg-[#245477]" : "hover:bg-[#16415f]"}`}>Header</button>
+              <button type="button" aria-pressed={!!v.bandedRows} title="Toggle banded rows" onClick={() => updateTable({ bandedRows: !v.bandedRows })} className={`rounded px-1.5 py-1 ${v.bandedRows ? "bg-[#245477]" : "hover:bg-[#16415f]"}`}>Banded</button>
+              <select aria-label="Table style" title="Table style" value={v.style?.preset || "blue"} onChange={(e) => updateTable({ style: { ...(v.style || {}), ...TABLE_PRESETS[e.target.value], preset: e.target.value } })} className="max-w-16 rounded border border-[#2f5b75] bg-[#103a55] px-1 py-1">
+                <option value="blue">Blue</option><option value="green">Green</option><option value="slate">Slate</option><option value="plain">Plain</option>
+              </select>
+              <label className="flex items-center gap-1 rounded px-1.5 py-1" title="Filter rows by text">
+                <span>Filter</span>
+                <select aria-label="Filter column" value={v.filterColumn == null || Number(v.filterColumn) < 0 ? "all" : Number(v.filterColumn)} onChange={(e) => updateTable({ filterColumn: e.target.value === "all" ? -1 : Number(e.target.value) })} className="max-w-20 rounded border border-[#2f5b75] bg-[#103a55] px-1 py-0.5">
+                  <option value="all">All columns</option>
+                  {Array.from({ length: s.cols }, (_, c) => <option key={c} value={c}>{v.cellText?.[0]?.[c] || `Column ${c + 1}`}</option>)}
+                </select>
+                <input aria-label="Filter rows" value={v.filterText || ""} onChange={(e) => updateTable({ filterText: e.target.value })} placeholder="contains" className="w-16 rounded border border-[#2f5b75] bg-[#103a55] px-1 py-0.5 outline-none" />
+                {filterText && <button type="button" title="Clear filter" onClick={() => updateTable({ filterText: "" })} className="rounded px-1 hover:bg-[#16415f]">x</button>}
+              </label>
+              <button type="button" aria-pressed={!!v.totalRow} title="Toggle a total row" onClick={toggleTotalRow} className={`rounded px-1.5 py-1 ${v.totalRow ? "bg-[#245477]" : "hover:bg-[#16415f]"}`}>Total</button>
+              {v.totalRow && <select aria-label="Total calculation" title="Total row calculation" value={v.totalFunction || "SUM"} onChange={(e) => updateTable({ totalFunction: e.target.value })} className="rounded border border-[#2f5b75] bg-[#103a55] px-1 py-1"><option>SUM</option><option>AVERAGE</option><option>COUNT</option><option>MIN</option><option>MAX</option></select>}
+              <button type="button" title="Sort by the selected cell's column (or first column)" onClick={() => sortRows(1)} className="rounded px-1.5 py-1 hover:bg-[#16415f]">A-Z</button>
+              <button type="button" title="Sort descending by the selected cell's column" onClick={() => sortRows(-1)} className="rounded px-1.5 py-1 hover:bg-[#16415f]">Z-A</button>
+              <button type="button" title="Remove duplicate rows" onClick={removeDuplicates} className="rounded px-1.5 py-1 hover:bg-[#16415f]">Unique</button>
+            </div>
+          )}
           <table className="border-collapse text-black" style={{ tableLayout: "fixed", width: "100%", fontSize: pt(Number(v.style?.fontSize) || 10), fontFamily: FAMILY[v.style?.fontFamily] || FAMILY.c }}>
             <colgroup>{s.colW.map((c, i) => <col key={i} style={{ width: `${c * 100}%` }} />)}</colgroup>
-            <tbody>{Array.from({ length: s.rows }, (_, r) => <tr key={r} style={{ height: pt(s.rowH[r]) }}>
+            <tbody>{tableRows.map(({ row, sourceRow, header: isHeader }, displayRow) => <tr key={sourceRow} style={{ height: pt(s.rowH[sourceRow] || s.rowH.at(-1) || TABLE_ROW_PT) }}>
               {Array.from({ length: s.cols }, (_, c) => <td key={c} contentEditable={editable} suppressContentEditableWarning
-                onBlur={(e) => updateOverlayCell(id, v, r, c, e.currentTarget.textContent || "")}
-                style={{ border: `${Number(v.style?.borderW) || 0.5}pt solid ${v.style?.border || "#000"}`, background: r === 0 && v.headerRow ? v.style?.headerFill || "#fff" : v.style?.bodyFill || "#fff", padding: pt(3), textAlign: "center", verticalAlign: "middle", outline: "none", overflow: "hidden" }}>{v.cellText?.[r]?.[c] || ""}</td>)}
-            </tr>)}</tbody>
+                data-table-cell="1" data-row={sourceRow} data-col={c}
+                onClick={() => setSelectedCell({ id, row: sourceRow, col: c })}
+                onKeyDown={(e) => {
+                  if (e.key !== "Tab") return;
+                  const root = e.currentTarget.closest("[data-table-overlay]");
+                  const cells = root ? [...root.querySelectorAll("[data-table-cell]")] : [];
+                  const index = cells.indexOf(e.currentTarget), next = cells[index + (e.shiftKey ? -1 : 1)];
+                  e.preventDefault();
+                  if (next) { next.focus(); return; }
+                  if (!e.shiftKey && !filterText && s.rows < 50) {
+                    const cellText = Array.from({ length: s.rows + 1 }, (_, r) => Array.from({ length: s.cols }, (_, c0) => r === sourceRow && c0 === c ? e.currentTarget.textContent || "" : String(v.cellText?.[r]?.[c0] ?? "")));
+                    const previous = cellText[s.rows - 1] || [];
+                    cellText[s.rows] = previous.map((value) => String(value).startsWith("=") ? translateFormula(value, 1) : "");
+                    const height = s.rowH.at(-1) || TABLE_ROW_PT, totalHeight = v.totalRow ? Number(v.totalRowHeight) || height : 0;
+                    const rowH = [...s.rowH, height];
+                    onFieldChange?.(`tbl__${id}`, JSON.stringify(withFormulaValues({ ...v, rows: s.rows + 1, cellText, rowH, h: Math.min(PAGE_H - Number(v.top || 0), rowH.reduce((sum, value) => sum + value, 0) + totalHeight) })));
+                    requestAnimationFrame(() => requestAnimationFrame(() => {
+                      const updatedRoot = [...document.querySelectorAll("[data-table-overlay]")].find((el) => el.dataset.tableId === id);
+                      [...(updatedRoot?.querySelectorAll("[data-table-cell]") || [])].find((el) => Number(el.dataset.row) === s.rows && Number(el.dataset.col) === 0)?.focus();
+                    }));
+                  }
+                }}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData?.getData("text/plain") || "";
+                  if (pasted.includes("\t") || pasted.includes("\n")) {
+                    e.preventDefault();
+                    pasteGridIntoCell(id, v, sourceRow, c, pasted);
+                  }
+                }}
+                onBlur={(e) => updateOverlayCell(id, v, sourceRow, c, e.currentTarget.textContent || "")}
+                onFocus={(e) => {
+                  const raw = v.cellText?.[sourceRow]?.[c];
+                  if (typeof raw === "string" && raw.startsWith("=") && e.currentTarget.textContent !== raw) {
+                    e.currentTarget.textContent = raw;
+                    const range = document.createRange();
+                    range.selectNodeContents(e.currentTarget); range.collapse(false);
+                    const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(range);
+                  }
+                }}
+                style={{ border: `${Number(v.style?.borderW) || 0.5}pt solid ${v.style?.border || "#000"}`, background: isHeader ? v.style?.headerFill || "#dceaf7" : v.bandedRows && displayRow % 2 === (v.headerRow ? 0 : 1) ? v.style?.bandFill || "#f1f6fb" : v.style?.bodyFill || "#fff", fontWeight: isHeader ? 700 : 400, padding: pt(3), textAlign: "center", verticalAlign: "middle", outline: "none", overflow: "hidden" }}>{v.formulaValues?.[sourceRow]?.[c] ?? row?.[c] ?? ""}</td>)}
+            </tr>)}
+            {totals ? <tr key="total-row" style={{ height: pt(Number(v.totalRowHeight) || s.rowH.at(-1) || TABLE_ROW_PT), fontWeight: 700, background: v.style?.headerFill || "#dceaf7" }}>{totals.map((cell, c) => <td key={c} style={{ border: `${Number(v.style?.borderW) || 0.5}pt solid ${v.style?.border || "#000"}`, padding: pt(3), textAlign: "center" }}>{cell}</td>)}</tr> : null}
+            </tbody>
           </table>
 
           {selected ? (
@@ -1652,7 +1943,19 @@ const stylePara = (patch) => {
   };
 
   return (
-    <div ref={boxRef} onScroll={updateActivePage} className={`rg-live relative h-full ${embedded ? "overflow-auto" : "overflow-y-auto overflow-x-hidden rounded-xl border border-[#2a5068]"} bg-[#061d31]`}>
+    <div ref={boxRef} onScroll={updateActivePage}
+      onPointerDownCapture={(event) => {
+        if (!editable || event.target.closest?.("[data-tool-overlay],[data-table-overlay]")) return;
+        const pageEl = event.target.closest?.("[data-page]");
+        if (!pageEl || !viewRef.current?.contains(pageEl)) return;
+        const rect = pageEl.getBoundingClientRect();
+        tablePastePointRef.current = {
+          pageEl,
+          x: clamp((event.clientX - rect.left) / rect.width, 0, 1) * PAGE_W,
+          y: clamp((event.clientY - rect.top) / rect.height, 0, 1) * PAGE_H,
+        };
+      }}
+      className={`rg-live relative h-full ${embedded ? "overflow-auto" : "overflow-y-auto overflow-x-hidden rounded-xl border border-[#2a5068]"} bg-[#061d31]`}>
       <style>{FONT_CSS}</style>
       {!embedded ? <div className="sticky top-0 z-10 flex h-0 justify-end gap-2 overflow-visible px-3">
         <div className="mt-3 flex items-center gap-2">

@@ -257,12 +257,63 @@ def _apply_tables(fitz, doc, sp, data):
         top = _clamp(_f(t.get("top", 0)), 0, ph)
         w = _clamp(_f(t.get("w", 100)), 10, pw - x)
         h = _clamp(_f(t.get("h", 100)), 10, ph - top)
-        rows = int(_clamp(_f(t.get("rows", 1)), 1, 50))
+        data_rows = int(_clamp(_f(t.get("rows", 1)), 1, 50))
         cols = int(_clamp(_f(t.get("cols", 1)), 1, 20))
         headerRow = bool(t.get("headerRow"))
-        cellText = t.get("cellText", [])
-        if not isinstance(cellText, list) or len(cellText) == 0:
-            cellText = [["" for _ in range(cols)] for _ in range(rows)]
+        original = t.get("formulaValues") if isinstance(t.get("formulaValues"), list) else t.get("cellText", [])
+        if not isinstance(original, list) or len(original) == 0:
+            original = [["" for _ in range(cols)] for _ in range(data_rows)]
+        original = [[str(row[c] if isinstance(row, list) and c < len(row) else "") for c in range(cols)] for row in original[:data_rows]]
+        if len(original) < data_rows:
+            original.extend([[""] * cols for _ in range(data_rows - len(original))])
+        header = original[:1] if headerRow else []
+        body = original[1:] if headerRow else original
+        filter_text = str(t.get("filterText") or "").strip().casefold()
+        filter_col = int(_f(t.get("filterColumn"), -1))
+        if filter_text:
+            body = [row for row in body if (any(filter_text in value.casefold() for value in row) if filter_col < 0 else filter_col < cols and filter_text in row[filter_col].casefold())]
+        cellText = [*header, *body]
+        total_row = bool(t.get("totalRow"))
+        if total_row:
+            total_function = str(t.get("totalFunction") or "SUM").upper()
+            if total_function not in {"SUM", "AVERAGE", "COUNT", "MIN", "MAX"}:
+                total_function = "SUM"
+            totals = ["Total" if total_function == "SUM" else total_function]
+            for col in range(1, cols):
+                values = []
+                for row in body:
+                    try:
+                        raw = row[col].replace(",", "").strip()
+                        if raw:
+                            values.append(float(raw))
+                    except (TypeError, ValueError):
+                        pass
+                if total_function == "COUNT":
+                    totals.append(str(len(values)))
+                elif not values:
+                    totals.append("")
+                elif total_function == "AVERAGE":
+                    totals.append(f"{sum(values) / len(values):g}")
+                elif total_function == "MIN":
+                    totals.append(f"{min(values):g}")
+                elif total_function == "MAX":
+                    totals.append(f"{max(values):g}")
+                else:
+                    totals.append(f"{sum(values):g}")
+            cellText.append(totals)
+        rows = max(1, len(cellText))
+        base_row_h = h / max(1, data_rows + int(total_row))
+        h = min(ph - top, base_row_h * rows)
+        style_cfg = t.get("style") if isinstance(t.get("style"), dict) else {}
+        border_color = _parse_text_color(style_cfg.get("border"), look["border"])
+        body_fill = _parse_text_color(style_cfg.get("bodyFill"), look["fill"])
+        header_fill = _parse_text_color(style_cfg.get("headerFill"), (0.86, 0.92, 0.97))
+        band_fill = _parse_text_color(style_cfg.get("bandFill"), (0.95, 0.97, 0.99))
+        text_color = _parse_text_color(style_cfg.get("text"), look["text"])
+        border_w = _clamp(_f(style_cfg.get("borderW"), look["border_w"]), 0, 4)
+        size = _clamp(_f(style_cfg.get("fontSize"), look["size"]), 4, 48)
+        lead = size * look["lead"]
+        banded = bool(t.get("bandedRows"))
         row_h = h / rows
         col_w = w / cols
 
@@ -285,8 +336,10 @@ def _apply_tables(fitz, doc, sp, data):
         # 1) cell backgrounds and borders (one rectangle per cell, so the grid lines are uniform)
         for r in range(rows):
             for c in range(cols):
+                is_total = total_row and r == rows - 1
+                fill = header_fill if (headerRow and r == 0) or is_total else band_fill if banded and (r - int(headerRow)) % 2 == 1 and not is_total else body_fill
                 page.draw_rect(fitz.Rect(x + c * col_w, top + r * row_h, x + (c + 1) * col_w, top + (r + 1) * row_h),
-                               color=look["border"], fill=look["fill"], width=look["border_w"], overlay=True)
+                               color=border_color, fill=fill, width=border_w, overlay=True)
         # 2) centred text, vertically centred in each cell
         for r in range(rows):
             for c in range(cols):
@@ -307,8 +360,10 @@ def _apply_tables(fitz, doc, sp, data):
                     if not line:
                         continue
                     lw = font.text_length(line, size)
-                    page.insert_text(fitz.Point(cx + (col_w - lw) / 2, block_top + i * lead + pad + asc * size), line,
-                                     fontname=fontname, fontsize=size, color=look["text"])
+                    align = style_cfg.get("align", "center")
+                    tx = cx + 3 if align == "left" else cx + col_w - lw - 3 if align == "right" else cx + (col_w - lw) / 2
+                    page.insert_text(fitz.Point(tx, block_top + i * lead + pad + asc * size), line,
+                                     fontname=fontname, fontsize=size, color=text_color)
         out[tid] = {
             "page": pno + 1, "x": x, "top": top, "w": w, "h": h,
             "rows": rows, "cols": cols, "headerRow": headerRow,
