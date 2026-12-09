@@ -2382,6 +2382,7 @@ export default function ReportGenix() {
   const [reportsLoaded, setReportsLoaded] = useState(false);
   const [activeReportId, setActiveReportId] = useState("");
   const pendingId = useRef("");
+  const saveAlertRef = useRef("");
   const raeTimer = useRef(null);
   const [syncTick, setSyncTick] = useState(0);
   const syncedReports = useRef(new Set());   // report ids that exist on the server
@@ -2598,7 +2599,7 @@ export default function ReportGenix() {
           ...(result.applicant_address != null ? { applicant_address: result.applicant_address } : {}),
         }));
         const label = result.subproject_name ? `${result.project_name} — ${result.subproject_name}` : result.project_name;
-        setRaeLookup({ status: "ok", message: `Found: ${label} (${result.match_type || "exact"} match)`, matchType: result.match_type || "exact" });
+        setRaeLookup({ status: "ok", message: `Found: ${label} (${result.match_type || "exact"} match)`, matchType: result.match_type || "exact", raeId: id });
       } else {
         setRaeLookup({ status: "error", message: "No project found for this RAE ID.", matchType: null });
       }
@@ -3362,7 +3363,12 @@ export default function ReportGenix() {
     const snapshot = { data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages };
     const sig = JSON.stringify(snapshot);
     const figures = Object.values(files).filter(Boolean).length;
-    const id = activeReportId || pendingId.current || (pendingId.current = newId());
+    // The RAE ID is the report ID: no report exists until it has an RAE ID, and a new one waits for the company database to confirm it.
+    const raeId = String(data.rae_no ?? "").trim();
+    if (!/^\d+$/.test(raeId)) return;
+    if (activeReportId && raeId !== activeReportId) return;
+    if (!activeReportId && !(raeLookup.status === "ok" && raeLookup.raeId === raeId)) return;
+    const id = activeReportId || raeId;
     if (!activeReportId) setActiveReportId(id);
     setReports((cur) => {
       const prev = cur.find((r) => r.id === id);
@@ -3385,7 +3391,7 @@ export default function ReportGenix() {
       if (prev) return cur.map((r) => (r.id === id ? { ...r, ...meta } : r));
       return [{ id, status: "draft", starred: false, pinned: false, folder: "", thumb: "", createdAt: now, lastViewedAt: now, ...meta }, ...cur];
     });
-  }, [schema, reportsLoaded, user, data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages, files, activeReportId, restoreState]);
+  }, [schema, reportsLoaded, user, data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages, files, activeReportId, restoreState, raeLookup.status, raeLookup.raeId]);
 
   /* Card thumbnail = first attached figure */
   useEffect(() => {
@@ -3424,6 +3430,7 @@ export default function ReportGenix() {
         setSyncTick((n) => n + 1);
       } catch (e) {
         if (e.status !== 401) console.error("Report save failed", e);
+        if ([404, 409, 423, 503].includes(e.status) && saveAlertRef.current !== e.message) { saveAlertRef.current = e.message; window.alert(e.message); }
       }
     }, 1200);
     return () => window.clearTimeout(timer);
@@ -3627,7 +3634,9 @@ export default function ReportGenix() {
 
   const duplicateReport = async (id) => {
     try {
-      const res = await request(`/api/report-store/reports/${id}/duplicate`, { method: "POST" });
+      const raeId = (window.prompt("RAE ID for the copy (each RAE ID has one report):") || "").trim();
+      if (!raeId) return;
+      const res = await request(`/api/report-store/reports/${id}/duplicate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rae_id: raeId }) });
       const copy = await res.json();
       syncedReports.current.add(copy.id);
       setReports((cur) => [copy, ...cur]);
@@ -3742,8 +3751,10 @@ export default function ReportGenix() {
       const hasComplianceContent = hasCustomComplianceRows(standards);
       const hasContent = [data.rae_no, data.project_name, data.report_title]
         .some((value) => String(value ?? "").trim()) || hasComplianceContent;
-      if (hasContent) {
-        const id = activeReportId || pendingId.current || (pendingId.current = newId());
+      const raeId = String(data.rae_no ?? "").trim();
+      const canSave = /^\d+$/.test(raeId) && (activeReportId ? raeId === activeReportId : (raeLookup.status === "ok" && raeLookup.raeId === raeId));
+      if (hasContent && canSave) {
+        const id = activeReportId || raeId;
         const snapshot = { data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages };
         const now = Date.now();
         const figures = Object.values(files).filter(Boolean).length;
@@ -4035,7 +4046,7 @@ export default function ReportGenix() {
         {raeField && (
           <Labeled label={raeField.label + (raeField.unit ? " (" + raeField.unit + ")" : "") + " Lookup"}>
             <div className="min-w-0 space-y-1">
-              <input className={`${INPUT} block w-full min-w-0`} type="text" value={data.rae_no ?? ""} onChange={(e) => setData((current) => ({ ...current, rae_no: e.target.value }))} />
+              <input className={`${INPUT} block w-full min-w-0`} type="text" readOnly={Boolean(activeReportId)} title={activeReportId ? "The RAE ID cannot be changed once the report exists" : undefined} value={data.rae_no ?? ""} onChange={(e) => setData((current) => ({ ...current, rae_no: e.target.value }))} />
               {raeLookup.status === "loading" && <span className="block text-xs text-[#c8dfe1]">searching…</span>}
               {raeLookup.status === "ok" && <span className="block break-words text-xs leading-4 text-[#6fd08a]">{raeLookup.message}</span>}
               {raeLookup.status === "error" && <span className="block break-words text-xs leading-4 text-[#ff8e9c]">{raeLookup.message}</span>}
@@ -4178,6 +4189,8 @@ export default function ReportGenix() {
                         <input
                           className={INPUT}
                           type="text"
+                          readOnly={Boolean(activeReportId)}
+                          title={activeReportId ? "The RAE ID cannot be changed once the report exists" : undefined}
                           value={data.rae_no ?? ""}
                           onChange={(e) => setData((current) => ({ ...current, rae_no: e.target.value }))}
                         />
