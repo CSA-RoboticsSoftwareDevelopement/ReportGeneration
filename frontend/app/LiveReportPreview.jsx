@@ -576,24 +576,37 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [fontsReady, setFontsReady] = useState(false);
   const [imgTick, setImgTick] = useState(0);
   const [box, setBox] = useState({ w: 800, h: 600 });
+  const lastActivePageReported = useRef(null);
+  const lastActiveSectionReported = useRef(null);
+  const onActivePageRef = useRef(onActivePage); onActivePageRef.current = onActivePage;
+  const onActiveSectionRef = useRef(onActiveSection); onActiveSectionRef.current = onActiveSection;
   const [view, setViewState] = useState("page");
-  const [custom, setCustom] = useState(null); // null = follow the selected view
+  const [custom, setCustom] = useState(() => embedded ? 0.75 : null); // embedded report editor opens at a steady 75%
   useEffect(() => {
     // Start every reload with the whole page visible, independent of an old
     // saved zoom or view preference.
     localStorage.setItem("rg-view", "page");
     localStorage.removeItem("rg-zoom");
   }, []);
-  const setView = (v) => { setViewState(v); setCustom(null); onZoomChange?.(null); localStorage.setItem("rg-view", v); localStorage.removeItem("rg-zoom"); };
+  const setView = (v) => { setViewState(v); setCustom(embedded && v === "page" ? 0.75 : null); onZoomChange?.(null); localStorage.setItem("rg-view", v); localStorage.removeItem("rg-zoom"); };
   // The embedded editor can report a tall content box when its parent hasn't
   // constrained height yet. Fit page against the actual viewport as well so
   // the initial page can't accidentally grow to fit width (or beyond).
   const pageFitHeight = typeof window === "undefined"
     ? box.h - 24
     : Math.min(box.h - 24, Math.max(200, window.innerHeight - 180));
-  const zoom = externalZoom ?? custom ?? VIEWS[view].zoom(box.w - 24, view === "page" ? pageFitHeight : box.h - 24);
+  const fitZoom = VIEWS[view].zoom(box.w - 24, view === "page" ? pageFitHeight : box.h - 24);
+  const zoom = externalZoom ?? custom ?? Math.round(fitZoom * 100) / 100;
   const zoomRef = useRef(zoom); zoomRef.current = zoom;
-  useEffect(() => { onZoomValue?.(zoom); }, [zoom, onZoomValue]);
+  const onZoomValueRef = useRef(onZoomValue); onZoomValueRef.current = onZoomValue;
+  const reportedZoomRef = useRef(null);
+  useEffect(() => {
+    if (!Number.isFinite(zoom)) return;
+    if (reportedZoomRef.current != null && Math.abs(reportedZoomRef.current - zoom) < 0.005) return;
+    reportedZoomRef.current = zoom;
+    const t = setTimeout(() => onZoomValueRef.current?.(zoom), 0);
+    return () => clearTimeout(t);
+  }, [zoom]);
   const [selImg, setSelImg] = useState(null);
   const [gridOn, setGridOn] = useState(false); // light alignment grid, shown while an image is moved / resized
   const [drag, setDrag] = useState(null); // live move/resize until the refreshed story arrives
@@ -794,29 +807,17 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     onRegisterApi?.({
       // true while an "add image" started from a page is pending: the figure belongs on that page, not in a designed slot elsewhere
       hasAddTarget: () => Boolean(addTargetRef.current && Date.now() - addTargetRef.current.at < 300000),
-      scrollToPage: (number) => viewRef.current?.querySelector(`[data-page="${Math.max(0, number - 1)}"]`)?.scrollIntoView({ block: "start" }),
+      scrollToPage: (number) => {
+        const root = boxRef.current;
+        const page = viewRef.current?.querySelector(`[data-page="${Math.max(0, number - 1)}"]`);
+        if (root && page) root.scrollTo({ top: root.scrollTop + page.getBoundingClientRect().top - root.getBoundingClientRect().top, behavior: "auto" });
+      },
       renderThumbnail: (number) => thumbnailRenderRef.current?.(number),
       fitToWidth: () => setView("width"),
       fitToPage: () => setView("page"),
       openImagePicker: (x, y, section) => { armAdd(activePageRef.current - 1); setMenu({ x, y, ctx: { only: "images", section: section || pageSectionRef.current[activePageRef.current - 1] || "" } }); },
     });
   }, [pages.length, onPageCount, onRegisterApi]);
-
-  const updateActivePage = () => {
-    const root = boxRef.current;
-    if (!root) return;
-    const pageEls = viewRef.current?.querySelectorAll("[data-page]");
-    if (!pageEls?.length) return;
-    const rootTop = root.getBoundingClientRect().top;
-    let active = 1, closest = Infinity;
-    pageEls.forEach((el, index) => {
-      const distance = Math.abs(el.getBoundingClientRect().top - rootTop);
-      if (distance < closest) { closest = distance; active = index + 1; }
-    });
-    activePageRef.current = active;
-    onActivePage?.(active);
-    onActiveSection?.(pageSectionRef.current[active - 1] || "");
-  };
 
   // Editing writes straight into a paragraph's DOM. Once the refreshed story arrives, re-create those paragraphs so the
   // new wording / formatting shows at once instead of going to nodes React no longer owns.
@@ -860,13 +861,20 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
+    const measureEl = el.parentElement || el;
+    let raf = 0;
     const ro = new ResizeObserver(([entry]) => {
-      const w = Math.round(entry.contentRect.width * 2) / 2;
-      const h = Math.round(entry.contentRect.height * 2) / 2;
-      setBox((current) => current.w === w && current.h === h ? current : { w, h });
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        // Observe the fixed canvas viewport, not this scroll container. Its
+        // dimensions stay fixed when zoom makes the pages need a scrollbar.
+        const w = Math.round(entry.target.clientWidth / 4) * 4;
+        const h = Math.round(entry.target.clientHeight / 4) * 4;
+        setBox((current) => Math.abs(current.w - w) < 4 && Math.abs(current.h - h) < 4 ? current : { w, h });
+      });
     });
-    ro.observe(el);
-    return () => ro.disconnect();
+    ro.observe(measureEl);
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
   }, []);
 
   useLayoutEffect(() => {
@@ -888,9 +896,36 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     return pages.map((page) => { page.forEach((i) => { const b = layoutBlocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
   }, [pages, layoutBlocks]);
   pageSectionRef.current = pageSection;
-  useLayoutEffect(() => {
-    updateActivePage();
-  }, [pageSection, box.h]);
+  useEffect(() => {
+    const root = viewRef.current;
+    if (!root || !pages.length) return;
+    const areas = new Map();
+    const report = () => {
+      let best = -1, bestArea = 0;
+      areas.forEach((area, el) => {
+        if (el.isConnected && area > bestArea) { bestArea = area; best = Number(el.dataset.page); }
+      });
+      if (best < 0) return;
+      const active = best + 1;
+      activePageRef.current = active;
+      if (lastActivePageReported.current !== active) {
+        lastActivePageReported.current = active;
+        onActivePageRef.current?.(active);
+      }
+      const section = pageSectionRef.current[active - 1] || "";
+      if (lastActiveSectionReported.current !== section) {
+        lastActiveSectionReported.current = section;
+        onActiveSectionRef.current?.(section);
+      }
+    };
+    // root: null = the real screen, already clipped by every scrolling ancestor, and zoom-aware
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => areas.set(entry.target, entry.isIntersecting ? entry.intersectionRect.width * entry.intersectionRect.height : 0));
+      report();
+    }, { root: null, threshold: Array.from({ length: 51 }, (_, i) => i / 50) });
+    root.querySelectorAll("[data-page]").forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [pages.length, pageSection, zoom, view]);
 
   const pageIndexOf = (value) => {
     let index = Math.max(0, Math.floor(Number(value.page || 1)) - 1);
@@ -1099,12 +1134,13 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       : value));
     const target = anchor?.pageEl?.isConnected ? anchor : null;
     const page = target ? Number(target.pageEl.dataset.page) : null;
-    const sec = page == null ? tableClipboard.sec : pageSection[page] || tableClipboard.sec || "";
-    const first = page == null ? -1 : pageSection.indexOf(sec);
-    const common = page == null ? {} : { page: page + 1, sec, rel: first < 0 ? 0 : page - first };
+    // Copies are positioned overlays. Clear the source table's flow anchor so
+    // the duplicate stays on the page and at the point where it was pasted.
+    const common = page == null ? {} : { page: page + 1, sec: "", rel: null };
     const copy = withFormulaValues({ ...tableClipboard, ...common,
       x: clamp(target ? target.x : x + 18, 0, PAGE_W - Number(tableClipboard.w || 160)),
       top: clamp(target ? target.y : top + 18, 0, PAGE_H - Number(tableClipboard.h || 80)),
+      flow: false, after: null,
       title: tableClipboard.title ? `${tableClipboard.title} copy` : "", name });
     onFieldChange?.(`tbl__${id}`, JSON.stringify(copy));
     setSelectedTableId(id);
@@ -1943,9 +1979,9 @@ const stylePara = (patch) => {
   };
 
   return (
-    <div ref={boxRef} onScroll={updateActivePage}
+    <div ref={boxRef} style={{ scrollbarGutter: "stable" }}
       onPointerDownCapture={(event) => {
-        if (!editable || event.target.closest?.("[data-tool-overlay],[data-table-overlay]")) return;
+        if (!editable || event.target.closest?.("[data-table-overlay],.rg-pgtools,.rg-page-insert")) return;
         const pageEl = event.target.closest?.("[data-page]");
         if (!pageEl || !viewRef.current?.contains(pageEl)) return;
         const rect = pageEl.getBoundingClientRect();

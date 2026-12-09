@@ -170,7 +170,7 @@ The fine mesh was created with the number of nodes as [ Mesh nodes ] and the num
   },
   {
     match: (title) => /analysis\s*1|longitudinal tension/i.test(title),
-    text: `ANALYSIS 1 (ADR 62/02- 14.2.1.1.1) - Longitudinal Tension and Compression
+    text: `ANALYSIS 1 - Longitudinal Tension and Compression
 
 Trailer restraint and the force applied as shown in the below image. The applied force is [ 1.5 x 9.81 x ATM ] N as per clause 14.2.1.1.1 of ADR 62/02 i.e., 1.5 x 9.81 x [ ATM ] kg, applied on the coupling holes in the longitudinal direction. All hanger holes faces are fixed in all DOF.
 
@@ -180,7 +180,7 @@ As shown above, the following is the deformation of the structure under the Anal
   },
   {
     match: (title) => /analysis\s*2|transverse thrust/i.test(title),
-    text: `ANALYSIS 2 (ADR 62/02- 14.2.1.2.1) - Transverse Thrust
+    text: `ANALYSIS 2 - Transverse Thrust
 
 Trailer restraint and the force applied as shown in the below image. The applied force is [ 0.5 x 9.81 x ATM ] N as per clause 14.2.1.2.1 of ADR 62/02 i.e., 0.5 x 9.81 x [ ATM ] kg, applied on the coupling holes in the transverse direction. All hanger holes faces are fixed in all DOF.
 
@@ -190,7 +190,7 @@ As shown above, the following is the deformation of the structure under the Anal
   },
   {
     match: (title) => /analysis\s*3|vertical tension/i.test(title),
-    text: `ANALYSIS 3 (ADR 62/02- 14.2.1.3.1) - Vertical Tension and Compression
+    text: `ANALYSIS 3 - Vertical Tension and Compression
 
 Trailer restraint and the force applied as shown in the below image. The applied force is [ 0.5 x 9.81 x ATM ] N as per clause 14.2.1.3.1 of ADR 62/02 i.e., 0.5 x 9.81 x [ ATM ] kg, applied on the coupling holes in the vertical direction (with an equal downward force on the chassis). All hanger holes faces are fixed in all DOF.
 
@@ -200,7 +200,7 @@ As shown above, the following is the deformation of the structure under the Anal
   },
   {
     match: (title) => /analysis\s*4|drawbar dynamic/i.test(title),
-    text: `ANALYSIS 4 (ADR 62/02- 14.2.2.1) - Drawbar Dynamic Test
+    text: `ANALYSIS 4 - Drawbar Dynamic Test
 
 The D-value for the trailer is [ D-value ] kN. The force applied is 0.6 x Coupling D-value = 0.6 x [ D-value ] x 103 = [ force ] N.
 
@@ -216,7 +216,7 @@ As shown above, the following is the deformation of the structure under the Anal
   },
   {
     match: (title) => /analysis\s*5|structural strength/i.test(title),
-    text: `ANALYSIS 5 (AS4100-1998 2016) - Structural strength of the trailer
+    text: `ANALYSIS 5 - Structural strength of the trailer
 
 For [ ATM ]kg ATM was used for this load case in the chassis. The structural members of the trailer are analyzed with 1G vertical load & 1G Horizontal load applied simultaneously to check the structural integrity of the trailer as per AS 4100-1998.
 
@@ -226,7 +226,7 @@ As shown above, the following is the deformation of the structure under the Anal
   },
   {
     match: (title) => /analysis\s*6|safety chain/i.test(title),
-    text: `ANALYSIS 6 (ADR 62/02- 14.4) - 'Drawbar' Safety Chain Attachment Points
+    text: `ANALYSIS 6 - 'Drawbar' Safety Chain Attachment Points
 
 The chain will be fitted on either side of the center line of the drawbar, which satisfies ADR62/02 - 14.4.1. The longitudinal tension of 9.81 x 'ATM' kg is [ force ] N (vertical tension 0.5 x 9.81 x 'ATM' = [ force ] N). As 2 bolt(s) will be supporting the safety chain, the force per bolt is [ force ] N. The plate thickness is 10mm.
 
@@ -247,32 +247,18 @@ The compressive stress induced per bolt = [ force ] / (Plate thickness x Hole cl
 
 function buildDynamicAnalysisHeading(row, number) {
   const suppliedTitles = {
-    1: "5.1 ANALYSIS 1(ADR62/02-14.2.1.1.1)-Longitudinal Tension and Compression",
-    2: "5.2 ANALYSIS 2(ADR62/02-14.2.1.2.1)-Transverse thrust",
-    3: "5.3 ANALYSIS 3 (ADR 62/02- 14.2.1.3.1) - Vertical Tension and Compression",
-    4: "5.4 ANALYSIS 4 (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test",
-    5: "5.5 ANALYSIS 5 (AS 4100-2020) - Structural strength of the trailer",
-    6: "5.6 ANALYSIS 6 (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points ",
+    1: "5.1 ANALYSIS 1 - Longitudinal Tension and Compression",
+    2: "5.2 ANALYSIS 2 - Transverse thrust",
+    3: "5.3 ANALYSIS 3 - Vertical Tension and Compression",
+    4: "5.4 ANALYSIS 4 - Drawbar Dynamic Test",
+    5: "5.5 ANALYSIS 5 - Structural strength of the trailer",
+    6: "5.6 ANALYSIS 6 - Drawbar Safety Chain Attachment Points ",
     7: "5.7 ANALYSIS 7 - Coupling",
   };
   if (suppliedTitles[number]) return suppliedTitles[number];
   const standard = String(row?.standard || "").trim().replace(/^standard\s*:\s*/i, "");
   const requirement = String(row?.requirement || "").trim().replace(/\r\n/g, "\n");
   const lines = requirement.split("\n").map((line) => line.trim()).filter(Boolean);
-
-  // Prefer a clause number from the requirement; only fall back to the
-  // standard label if the user entered the clause identifier there.
-  const clausePattern = /\b(?:clause\s*)?(\d+(?:\.\d+)+)\b/i;
-  // Clause from the standard label first; ignore numbers that belong to a formula ("= 9.81 x ATM").
-  let clauseNumber = "";
-  for (const text of [standard, requirement]) {
-    for (const m of text.matchAll(new RegExp(clausePattern.source, "gi"))) {
-      const before = text.slice(0, m.index).trimEnd().slice(-1), after = text.slice(m.index + m[0].length).trimStart().charAt(0).toLowerCase();
-      if (m[1] === "9.81" || before === "=" || after === "x") continue;
-      clauseNumber = m[1]; break;
-    }
-    if (clauseNumber) break;
-  }
 
   let description = "";
   for (const line of lines) {
@@ -283,21 +269,13 @@ function buildDynamicAnalysisHeading(row, number) {
       .trim();
     // keep only the clause title: drop the formula text ("Longitudinal tension (N) = 9.81 x 'ATM' (kg)...")
     candidate = candidate.split(/\s+(?:Longitudinal|Transverse|Vertical)\s+(?:tension|thrust)\b|\s*\(N\)\s*=|\s=\s/i)[0].replace(/^[\s\-–—;,]+|[\s\-–—;,]+$/g, "");
+    candidate = candidate.replace(/^\s*[^A-Za-z0-9]*\d+(?:\.\d+)+[^A-Za-z0-9]*/, "");
     if (candidate && !/^(?:standard|selected standard|selected clause requirement)\s*:/i.test(candidate)) {
       description = candidate;
       break;
     }
   }
 
-  const standardLabel = standard || "";
-  const standardAndClause = standardLabel
-    ? `${standardLabel}${clauseNumber && !standardLabel.includes(clauseNumber) ? `- ${clauseNumber}` : ""}`
-    : clauseNumber;
-
-  if (standardAndClause && description) {
-    return `5.${number} ANALYSIS ${number} (${standardAndClause}) - ${description}`;
-  }
-  if (standardAndClause) return `5.${number} ANALYSIS ${number} (${standardAndClause})`;
   if (description) return `5.${number} ANALYSIS ${number} - ${description}`;
   return `5.${number} ANALYSIS ${number}`;
 }
@@ -466,7 +444,7 @@ const GLOBAL_CSS = `
 
 const LABEL = "mb-1.5 block text-xs font-medium text-[#b9d0d8]";
 const INPUT =
-  "w-full rounded-md border border-[#2f5b75] bg-[#16415f] px-3.5 py-3 text-sm text-white placeholder:text-[#8fa9b5] outline-none transition focus:border-[#f84f63] focus:ring-2 focus:ring-[#f84f63]/25 disabled:opacity-60 read-only:opacity-75";
+  "w-full min-w-0 rounded-md border border-[#2f5b75] bg-[#16415f] px-3.5 py-3 text-sm text-white placeholder:text-[#8fa9b5] outline-none transition focus:border-[#f84f63] focus:ring-2 focus:ring-[#f84f63]/25 disabled:opacity-60 read-only:opacity-75";
 const CARD = "rounded-2xl border border-[#2a5068] bg-[#0e3250] p-5 sm:p-7";
 const INSET = "rounded-xl border border-[#2f5b75]/50 bg-[#0a2744]/70 p-4";
 const EYEBROW = "text-sm font-medium text-[#f84f63]";
@@ -505,7 +483,7 @@ function ActionButton({ children, variant = "primary", className = "", ...props 
 
 function Labeled({ label, className = "", children }) {
   return (
-    <label className={`block ${className}`}>
+    <label className={`block min-w-0 ${className}`}>
       <span className={LABEL}>{label}</span>
       {children}
     </label>
@@ -516,7 +494,7 @@ function Field({ field, value, onChange, readOnly = false }) {
   const label = `${field.label}${field.unit ? ` (${field.unit})` : ""}`;
   if (field.type === "textarea") {
     return (
-      <Labeled label={label} className={field.id === "applicant_address" ? "sm:col-span-2 xl:col-span-3" : ""}>
+      <Labeled label={label} className={field.id === "applicant_address" ? "col-span-full" : ""}>
         <textarea
           className={`${INPUT} min-h-28 resize-y`}
           value={value ?? ""}
@@ -2019,7 +1997,7 @@ function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
   const st = STATUS[r.status] || STATUS.draft;
   const dates = cardDates(r, isActive, actions);
   return (
-    <article className="rg-card group relative flex flex-col rounded-2xl border border-[#2a5068] bg-[#0e3250]">
+    <article className={`rg-card group relative flex flex-col rounded-2xl border border-[#2a5068] bg-[#0e3250] ${menuOpen ? "z-50" : ""}`}>
       <div className="relative h-44 cursor-pointer overflow-hidden rounded-t-2xl bg-[#0a2744]" onClick={() => actions.open(r.id)}>
         {r.thumb ? (
           <img src={r.thumb} alt="" className="h-full w-full object-contain p-4" />
@@ -2368,6 +2346,7 @@ export default function ReportGenix() {
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [busy, setBusy] = useState("");
   const [raeLookup, setRaeLookup] = useState({ status: "idle", message: "", matchType: null });
+  const raeLookupSequence = useRef(0);
   const [profileModal, setProfileModal] = useState(false);
   const [profileForm, setProfileForm] = useState({ full_name: "", email: "", current_password: "", initials: "" });
   const [resetForm, setResetForm] = useState({ current_password: "", new_password: "" });
@@ -2579,7 +2558,26 @@ export default function ReportGenix() {
     };
   }, []);
 
+  const updateRaeNo = useCallback((value) => {
+    const next = String(value ?? "");
+    raeLookupSequence.current += 1;
+    if (!next.trim()) {
+      if (raeTimer.current) window.clearTimeout(raeTimer.current);
+      setRaeLookup({ status: "idle", message: "", matchType: null });
+      setData((current) => ({
+        ...current,
+        rae_no: next,
+        project_name: "",
+        applicant: "",
+        applicant_address: "",
+      }));
+      return;
+    }
+    setData((current) => ({ ...current, rae_no: next }));
+  }, []);
+
   const lookupRae = useCallback(async (raeId) => {
+    const sequence = ++raeLookupSequence.current;
     if (!raeId || !/^\d+$/.test(raeId.trim())) {
       setRaeLookup({ status: "idle", message: "", matchType: null });
       return;
@@ -2589,6 +2587,7 @@ export default function ReportGenix() {
     try {
       const response = await request(`/api/project-by-rae/${encodeURIComponent(id)}`);
       const result = await response.json();
+      if (sequence !== raeLookupSequence.current) return;
       if (!response.ok) throw new Error(result.detail || "Project lookup failed.");
       if (result.project_name) {
         setData((current) => ({
@@ -2603,6 +2602,7 @@ export default function ReportGenix() {
         setRaeLookup({ status: "error", message: "No project found for this RAE ID.", matchType: null });
       }
     } catch (error) {
+      if (sequence !== raeLookupSequence.current) return;
       setRaeLookup({ status: "error", message: error.message || "Lookup failed.", matchType: null });
     }
   }, [request]);
@@ -4031,11 +4031,11 @@ export default function ReportGenix() {
   const projectFieldsBlock = (
     <details open className="rounded-xl border border-[#2a5068] bg-[#0a2744]/60">
       <summary className="cursor-pointer select-none px-3 py-2.5 text-[11px] font-bold uppercase tracking-wide text-[#c8dfe1]">Project</summary>
-      <div className={`grid gap-3 border-t border-[#2a5068] p-2 ${PANEL_COMPACT}`}>
+      <div className={`grid gap-3 border-t border-[#2a5068] p-2 ${PANEL_COMPACT}`} style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))" }}>
         {raeField && (
           <Labeled label={raeField.label + (raeField.unit ? " (" + raeField.unit + ")" : "") + " Lookup"}>
             <div className="min-w-0 space-y-1">
-              <input className={`${INPUT} block w-full min-w-0`} type="text" value={data.rae_no ?? ""} onChange={(e) => setData((current) => ({ ...current, rae_no: e.target.value }))} />
+              <input className={`${INPUT} block w-full min-w-0`} type="text" value={data.rae_no ?? ""} onChange={(e) => updateRaeNo(e.target.value)} />
               {raeLookup.status === "loading" && <span className="block text-xs text-[#c8dfe1]">searching…</span>}
               {raeLookup.status === "ok" && <span className="block break-words text-xs leading-4 text-[#6fd08a]">{raeLookup.message}</span>}
               {raeLookup.status === "error" && <span className="block break-words text-xs leading-4 text-[#ff8e9c]">{raeLookup.message}</span>}
@@ -4179,7 +4179,7 @@ export default function ReportGenix() {
                           className={INPUT}
                           type="text"
                           value={data.rae_no ?? ""}
-                          onChange={(e) => setData((current) => ({ ...current, rae_no: e.target.value }))}
+                          onChange={(e) => updateRaeNo(e.target.value)}
                         />
                         {raeLookup.status === "loading" && (
                           <span className="text-xs text-[#b9d2d3]">searchingâ€¦</span>

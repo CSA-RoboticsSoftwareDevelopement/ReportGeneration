@@ -73,7 +73,7 @@ def I(id, label, h):
 
 GENERAL = [
     F("rae_no", "RAE No."),
-    F("applicant", "Applicant", default="All Trades Trailer"),
+    F("applicant", "Applicant"),
     F("applicant_address", "Applicant address", "textarea"),
     F("client", "Client (short name)", default="ATT"),
     F("project_name", "Project name"),
@@ -122,10 +122,10 @@ SECTIONS = [
     dict(id="meshing", title="Meshing",
          fields=[F("nodes", "Mesh nodes", "number"), F("elements", "Mesh elements", "number")],
          images=[I("mesh", "Meshed model", 135)]),
-    dict(id="a1", title="5.1 ANALYSIS 1(ADR62/02-14.2.1.1.1)-Longitudinal Tension and Compression", fields=analysis_fields(1), images=analysis_images(1)),
-    dict(id="a2", title="5.2 ANALYSIS 2(ADR62/02-14.2.1.2.1)-Transverse thrust", fields=analysis_fields(2, "Hanger"), images=analysis_images(2)),
-    dict(id="a3", title="5.3 ANALYSIS 3 (ADR 62/02- 14.2.1.3.1) - Vertical Tension and Compression", fields=analysis_fields(3, "Chassis"), images=analysis_images(3)),
-    dict(id="a4", title="5.4 ANALYSIS 4 (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test",
+    dict(id="a1", title="5.1 ANALYSIS 1 - Longitudinal Tension and Compression", fields=analysis_fields(1), images=analysis_images(1)),
+    dict(id="a2", title="5.2 ANALYSIS 2 - Transverse thrust", fields=analysis_fields(2, "Hanger"), images=analysis_images(2)),
+    dict(id="a3", title="5.3 ANALYSIS 3 - Vertical Tension and Compression", fields=analysis_fields(3, "Chassis"), images=analysis_images(3)),
+    dict(id="a4", title="5.4 ANALYSIS 4 - Drawbar Dynamic Test",
          fields=[F("tow_mass", "Towing vehicle mass T", "number", unit="t")] + analysis_fields(4) + [
              F("a4_nmodes", "Number of modes", "number"), F("a4_mass", "mass participation", "number", unit="%"),
              F("a4_f1", "f1", "number", unit="Hz"), F("a4_f2", "f2", "number", unit="Hz"),
@@ -137,11 +137,11 @@ SECTIONS = [
                  I("a4_disp", "Displacement Plot for Analysis 4", 99),
                  I("a4_stress_img", "Stress Distribution Plot for Analysis 4", 56), I("a4_probe", "Stress Distribution Plot with the probe", 56),
                  I("a4_harm", "Normal Stress Distribution Plot at Y-axis from Harmonic Response Analysis", 72)]),
-    dict(id="a5", title="5.5 ANALYSIS 5 (AS 4100-2020) - Structural strength of the trailer", fields=analysis_fields(5, "Chassis"),
+    dict(id="a5", title="5.5 ANALYSIS 5 - Structural strength of the trailer", fields=analysis_fields(5, "Chassis"),
          images=[I("a5_load", "Force acting on Chassis top surface & Spring Hangers", 99), I("a5_remote", "Remote Displacement at Coupling Mount holes and Spring Hanger Bracket", 88),
                  I("a5_react", "Reaction forces at Coupling and Spring Bracket respectively", 78), I("a5_hangers", "Reaction forces at all Hangers", 64),
                  I("a5_disp", "Displacement Plot for Analysis 5", 85), I("a5_stress_img", "Stress Distribution Plot for Analysis 5", 56), I("a5_probe", "Stress Distribution Plot with the probe", 56)]),
-    dict(id="a6", title="5.6 ANALYSIS 6 (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points ",
+    dict(id="a6", title="5.6 ANALYSIS 6 - Drawbar Safety Chain Attachment Points ",
          fields=[F("sc_t", "Plate / RHS thickness", "number", unit="mm"), F("sc_d", "Hole clearance diameter", "number", unit="mm"),
                  F("sc_n", "Number of bolts carrying chain", "number"),
                  F("sc_leg", "Weld size t_w (minimum fillet weld size)", "number", unit="mm"), F("sc_wlen", "Weld length l_w", "number", unit="mm"),
@@ -916,7 +916,7 @@ def sec_static(n):
         clause, title, fac, verb, conj, direction, extra = STATIC[n]
         atm = kg(c)
         force = c.num(fac * G * atm if atm else None, "{:,.0f}", f"{fac} x 9.81 x ATM")
-        out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or ["", "5.1 ANALYSIS 1(ADR62/02-14.2.1.1.1)-Longitudinal Tension and Compression", "5.2 ANALYSIS 2(ADR62/02-14.2.1.2.1)-Transverse thrust", "5.3 ANALYSIS 3 (ADR 62/02- 14.2.1.3.1) - Vertical Tension and Compression"][d], "h16"),
+        out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or ["", "5.1 ANALYSIS 1 - Longitudinal Tension and Compression", "5.2 ANALYSIS 2 - Transverse thrust", "5.3 ANALYSIS 3 - Vertical Tension and Compression"][d], "h16"),
                c.P(f"Trailer boundary conditions and the force applied as shown in the below image. The trailer coupling was subjected to {verb} {force} N {conj} of ADR 62/02 i.e., {fac} x 9.81 x {c.v('atm')} kg, applied on the coupling holes in the {direction} direction{extra}. All hanger holes faces are fixed in all DOF.")]
         out += c.slot(f"a{n}_load", "Load & constraints applied on the trailer", 100) + [PageBreak()]
         out += c.slot(f"a{n}_disp", f"Displacement Plot for Analysis {d}", 99) + [deform_text(c, n), PageBreak()]
@@ -978,7 +978,7 @@ def sec_a4(c):
     modes, f1, f2 = c.v("a4_nmodes"), c.v("a4_f1"), c.v("a4_f2")
     left = ParagraphStyle("a4left", parent=c.s["p1"], spaceAfter=0)
     DC = _it("D") + "<sub>" + _it("C") + "</sub>"
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.4 ANALYSIS 4 (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test", "h16"),
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.4 ANALYSIS 4 - Drawbar Dynamic Test", "h16"),
            c.P(f"Trailer boundary conditions and applied force are illustrated in the image below. In the trailers with up to 3.5 tons, the horizontal force of <b>{Fc} N</b> is applied, calculated as <b>0.6 × ‘D<sub>c</sub>’</b> in accordance with <b>clause 14.2.2.1. of ADR 62/02</b>.", "p1"),
            c.P("D-value for this trailer is calculated as shown:", "p1"),
            _math_row(c, [f"{DC} = {_it('g')}.", (f"{_it('T')}·{_it('C')}", f"{_it('T')}+{_it('C')}"), "(from AS2213.4:2008- 5.1)"], "CENTER"),
@@ -1010,7 +1010,7 @@ def sec_a4(c):
 def sec_a5(c):
     d = active_analysis_number(c, 5)
     a = kg(c); v1 = G * a if a else None
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.5 ANALYSIS 5 (AS 4100-2020) - Structural strength of the trailer", "h16"),
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.5 ANALYSIS 5 - Structural strength of the trailer", "h16"),
            c.P(f"For {c.v('atm')} kg ATM was used for this load case in the chassis. The structural members of the trailer are analyzed with 1G vertical load & 1G Horizontal load applied simultaneously to check the structural integrity of the trailer as per AS 4100-2020.")]
     out += c.slot("a5_load", "Force acting on Chassis top surface & Spring Hangers", 99) + [PageBreak()]
     out += c.slot("a5_remote", "Remote Displacement at Coupling Mount holes and Spring Hanger Bracket", 88) + c.slot("a5_react", "Reaction forces at Coupling and Spring Bracket respectively", 78) + [PageBreak()]
@@ -1107,7 +1107,7 @@ def sec_a6(c):
     F_ = G * a if a else None
     per = F_ / nb if F_ and nb else None
     br = per / (t * dd) if per and t and dd else None
-    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.6 ANALYSIS 6 (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points ", "h16"),
+    out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.6 ANALYSIS 6 - ‘Drawbar’ Safety Chain Attachment Points ", "h16"),
            c.P("The chain will be fitted on either side of the center line of the drawbar, which satisfies ADR62/02 - 14.4.1.")]
     verdict = ""
     if br is not None and fy:
@@ -1942,14 +1942,14 @@ def _resolve_calculation_template(standard, requirement):
 
 
 def _dynamic_analysis_heading(number, standard, requirement):
-    """Format a complete analysis heading from the selected standard and clause."""
+    """Format an analysis heading without repeating the standard or clause."""
     supplied_titles = {
-        1: "5.1 ANALYSIS 1(ADR62/02-14.2.1.1.1)-Longitudinal Tension and Compression",
-        2: "5.2 ANALYSIS 2(ADR62/02-14.2.1.2.1)-Transverse thrust",
-        3: "5.3 ANALYSIS 3 (ADR 62/02- 14.2.1.3.1) - Vertical Tension and Compression",
-        4: "5.4 ANALYSIS 4 (ADR 62/02- 14.2.2.1)- Drawbar Dynamic Test",
-        5: "5.5 ANALYSIS 5 (AS 4100-2020) - Structural strength of the trailer",
-        6: "5.6 ANALYSIS 6 (ADR 62/02- 14.4) – ‘Drawbar’ Safety Chain Attachment Points ",
+        1: "5.1 ANALYSIS 1 - Longitudinal Tension and Compression",
+        2: "5.2 ANALYSIS 2 - Transverse thrust",
+        3: "5.3 ANALYSIS 3 - Vertical Tension and Compression",
+        4: "5.4 ANALYSIS 4 - Drawbar Dynamic Test",
+        5: "5.5 ANALYSIS 5 - Structural strength of the trailer",
+        6: "5.6 ANALYSIS 6 - Drawbar Safety Chain Attachment Points ",
         7: "5.7 ANALYSIS 7 - Coupling",
     }
     if number in supplied_titles:
@@ -1957,19 +1957,6 @@ def _dynamic_analysis_heading(number, standard, requirement):
     standard = re.sub(r"^standard\s*:\s*", "", str(standard or "").strip(), flags=re.I)
     requirement = str(requirement or "").strip().replace("\r\n", "\n")
     lines = [line.strip() for line in requirement.split("\n") if line.strip()]
-
-    clause_pattern = re.compile(r"\b(?:clause\s*)?(\d+(?:\.\d+)+)\b", re.I)
-    # Take the clause number from the standard label first ("ADR 62/02 – 14.4"); in the requirement text ignore
-    # numbers that are part of a formula such as "= 9.81 x ATM".
-    clause_number = ""
-    for source_text in (standard, requirement):
-        for m in clause_pattern.finditer(source_text):
-            before, after = source_text[:m.start()].rstrip()[-2:], source_text[m.end():].lstrip()[:1]
-            if m.group(1) == "9.81" or before.endswith("=") or after.lower() == "x":
-                continue
-            clause_number = m.group(1); break
-        if clause_number:
-            break
 
     description = ""
     for line in lines:
@@ -1989,6 +1976,7 @@ def _dynamic_analysis_heading(number, standard, requirement):
         # keep only the clause title: drop the formula text ("Longitudinal tension (N) = 9.81 x 'ATM' (kg)...")
         candidate = re.split(r"\s+(?:Longitudinal|Transverse|Vertical)\s+(?:tension|thrust)\b|\s*\(N\)\s*=|\s=\s", candidate, maxsplit=1, flags=re.I)[0].strip(" -–—;,")
         candidate = re.sub(r"\s+For (?:the )?trailers?\b[\s\S]*$", "", candidate, flags=re.I).strip(" -")
+        candidate = re.sub(r"^\s*[^A-Za-z0-9]*\d+(?:\.\d+)+[^A-Za-z0-9]*", "", candidate)
         if candidate and not re.match(
             r"^(?:standard|selected standard|selected clause requirement)\s*:",
             candidate,
@@ -1997,14 +1985,6 @@ def _dynamic_analysis_heading(number, standard, requirement):
             description = candidate
             break
 
-    standard_and_clause = standard
-    if clause_number and clause_number not in standard:
-        standard_and_clause = f"{standard}{'- ' if standard else ''}{clause_number}"
-
-    if standard_and_clause and description:
-        return f"5.{number} ANALYSIS {number} ({standard_and_clause}) - {description}"
-    if standard_and_clause:
-        return f"5.{number} ANALYSIS {number} ({standard_and_clause})"
     if description:
         return f"5.{number} ANALYSIS {number} - {description}"
     return f"5.{number} ANALYSIS {number}"

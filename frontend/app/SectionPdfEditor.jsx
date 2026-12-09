@@ -25,6 +25,8 @@ const EyeIcon = (p) => <Glyph {...p}><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-1
 const DownloadIcon = (p) => <Glyph {...p}><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></Glyph>;
 const ArrowLeftIcon = (p) => <Glyph {...p}><path d="M19 12H5" /><path d="M12 19l-7-7 7-7" /></Glyph>;
 const ArrowRightIcon = (p) => <Glyph {...p}><path d="M5 12h14" /><path d="M12 5l7 7-7 7" /></Glyph>;
+const ArrowUpIcon = (p) => <Glyph {...p}><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /></Glyph>;
+const ArrowDownIcon = (p) => <Glyph {...p}><path d="M12 5v14" /><path d="m19 12-7 7-7-7" /></Glyph>;
 const CloseIcon = (p) => <Glyph {...p}><path d="M6 6l12 12M18 6L6 18" /></Glyph>;
 const FieldsIcon = (p) => <Glyph {...p}><path d="M4 5h16M4 12h16M4 19h10" /></Glyph>;
 const OcrIcon = (p) => <Glyph {...p}><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3" /><path d="M8 15l2.5-6 2.5 6M9 13h3" /></Glyph>;
@@ -382,7 +384,7 @@ export default function SectionPdfEditor({
   const [version, setVersion] = useState(0);
   const [sectionPages, setSectionPages] = useState({});
   const [page, setPage] = useState(1);
-  const [zoom, setZoom] = useState(0.95);
+  const [zoom, setZoom] = useState(isLivePreview ? 0.75 : 0.95);
   const [liveZoomControlled, setLiveZoomControlled] = useState(false);
   const [autoFit, setAutoFit] = useState(true);
   const [tool, setTool] = useState("select");
@@ -397,6 +399,11 @@ export default function SectionPdfEditor({
   const [drag, setDrag] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
+  const [searchActiveIndex, setSearchActiveIndex] = useState(-1);
+  const [searchMatchCount, setSearchMatchCount] = useState(0);
+  const liveSearchMatches = useRef([]);
+  const searchRequestSequence = useRef(0);
+  const searchRunRef = useRef(null);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false); /* Preview & Download popup */
@@ -982,20 +989,98 @@ export default function SectionPdfEditor({
     setLog((l) => l.filter((x) => x !== entry));
   };
 
+  const collectLiveSearchMatches = (query) => {
+    const root = scrollRef.current?.querySelector(".rg-live");
+    if (!root || !query) return [];
+    const matches = [];
+    const normalizedQuery = query.toLocaleLowerCase();
+    root.querySelectorAll("[data-page]").forEach((page) => {
+      if (matches.length >= 500) return;
+      const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.parentElement?.closest("[data-tool-overlay], .rg-pgtools")) continue;
+        const text = node.textContent || "";
+        const normalizedText = text.toLocaleLowerCase();
+        let from = 0, at;
+        while ((at = normalizedText.indexOf(normalizedQuery, from)) >= 0) {
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + query.length);
+          matches.push({ page: page.dataset.page, range });
+          if (matches.length >= 500) break;
+          from = at + Math.max(1, query.length);
+        }
+      }
+    });
+    return matches;
+  };
+
+  const selectLiveSearchMatch = (index) => {
+    const match = liveSearchMatches.current[index];
+    if (!match || !match.range.startContainer.isConnected || !match.range.endContainer.isConnected) return;
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(match.range);
+    const host = scrollRef.current?.querySelector(".rg-live");
+    const rect = match.range.getBoundingClientRect();
+    if (host && rect.height) {
+      const hostRect = host.getBoundingClientRect();
+      host.scrollTo({ top: host.scrollTop + rect.top - hostRect.top - 36, behavior: "smooth" });
+    }
+  };
+
   const search = async () => {
+    const sequence = ++searchRequestSequence.current;
     if (isLivePreview) {
-      const found = searchQuery.trim() && typeof window.find === "function" ? window.find(searchQuery.trim()) : false;
-      if (!found) notify("No matches found.", "error");
+      const query = searchQuery.trim();
+      const matches = collectLiveSearchMatches(query);
+      liveSearchMatches.current = matches;
+      setSearchResults([]);
+      setSearchMatchCount(matches.length);
+      setSearchActiveIndex(matches.length ? 0 : -1);
+      if (matches.length) selectLiveSearchMatch(0);
       return;
     }
     if (!searchQuery.trim() || !docRef.current) return;
     setSearchBusy(true);
     try {
       const d = await get(`/search?q=${encodeURIComponent(searchQuery.trim())}`);
+      if (sequence !== searchRequestSequence.current) return;
       setSearchResults(d?.results || []);
+      setSearchMatchCount(d?.results?.length || 0);
+      setSearchActiveIndex(d?.results?.length ? 0 : -1);
       if (d?.results?.length) setPage(d.results[0].page);
-      else notify("No matches found.", "error");
-    } catch (e) { notify(e.message, "error"); } finally { setSearchBusy(false); }
+    } catch (e) { if (sequence === searchRequestSequence.current) notify(e.message, "error"); }
+    finally { if (sequence === searchRequestSequence.current) setSearchBusy(false); }
+  };
+
+  searchRunRef.current = search;
+  useEffect(() => {
+    if (!searchOpen) return undefined;
+    if (!searchQuery.trim()) {
+      searchRequestSequence.current += 1;
+      liveSearchMatches.current = [];
+      setSearchResults([]);
+      setSearchMatchCount(0);
+      setSearchActiveIndex(-1);
+      setSearchBusy(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => searchRunRef.current?.(), 350);
+    return () => window.clearTimeout(timer);
+  }, [searchOpen, searchQuery, isLivePreview]);
+
+  const moveSearchMatch = (direction) => {
+    if (!searchQuery.trim() || searchMatchCount < 1) return;
+    const next = (searchActiveIndex + direction + searchMatchCount) % searchMatchCount;
+    setSearchActiveIndex(next);
+    if (isLivePreview) {
+      selectLiveSearchMatch(next);
+      return;
+    }
+    const match = searchResults[next];
+    if (match) setPage(match.page);
   };
 
   /* ---- images: add from the toolbar, replace / edit / remove from the floating controls ---- */
@@ -1383,7 +1468,7 @@ export default function SectionPdfEditor({
     return () => clearTimeout(t);
   }, [page]);
 
-  const hits = searchResults.filter((r) => r.page === page);
+  const hits = searchResults.map((result, index) => ({ ...result, resultIndex: index })).filter((result) => result.page === page);
   const dragRect = drag && {
     left: `${Math.min(drag.start.x, drag.end.x) * 100}%`, top: `${Math.min(drag.start.y, drag.end.y) * 100}%`,
     width: `${Math.abs(drag.start.x - drag.end.x) * 100}%`, height: `${Math.abs(drag.start.y - drag.end.y) * 100}%`,
@@ -1417,7 +1502,13 @@ export default function SectionPdfEditor({
     return () => { cancelAnimationFrame(raf); ro.disconnect(); };
   }, [pdf]);
   useEffect(() => {
-    thumbsRef.current?.querySelector(`[data-thumb="${isLivePreview ? livePage : page}"]`)?.scrollIntoView({ block: "nearest" });
+    const container = thumbsRef.current;
+    const thumb = container?.querySelector(`[data-thumb="${isLivePreview ? livePage : page}"]`);
+    if (!container || !thumb) return;
+    const viewport = container.getBoundingClientRect();
+    const item = thumb.getBoundingClientRect();
+    if (item.top < viewport.top) container.scrollTop -= viewport.top - item.top;
+    else if (item.bottom > viewport.bottom) container.scrollTop += item.bottom - viewport.bottom;
   }, [page, info, livePage, isLivePreview]);
 
   /* ---- layout helpers ---- */
@@ -1478,20 +1569,16 @@ export default function SectionPdfEditor({
       setSubDlg({ title: "", body: "", sec }); return true;
     },
     externalZoom: liveZoomControlled ? zoom : null,
-    onZoomChange: (next) => { setLiveZoomControlled(true); setZoom(next); },
-    onZoomValue: setZoom,
+    onZoomChange: (next) => {
+      if (next == null) { setLiveZoomControlled(false); setZoom(0.75); return; }
+      setLiveZoomControlled(true);
+      setZoom(next);
+    },
+    onZoomValue: (next) => setZoom((current) => Math.abs(current - next) < 0.005 ? current : next),
     onPageCount: onLivePageCount,
     onActivePage: onLiveActivePage,
     onRegisterApi: (api) => { liveEditorApi.current = api; onLiveRegisterApi?.(api); },
   }) : null;
-
-  /* completion rate: how many of the project fields and this section's fields have a value */
-  const trackedFields = [
-    ...(Array.isArray(schema?.general) ? schema.general : []),
-    ...(Array.isArray(section?.fields) ? section.fields : []),
-  ];
-  const filledCount = trackedFields.filter((f) => String(data?.[f.id] ?? "").trim() !== "").length;
-  const completion = trackedFields.length ? Math.round((filledCount / trackedFields.length) * 100) : 0;
 
   /* ---- Preview & Download popup ---- */
   const openReportPreview = async () => {
@@ -1614,21 +1701,10 @@ export default function SectionPdfEditor({
             : "grid grid-cols-[1fr_auto_1fr] items-center gap-3 pl-[78px]"}>
             {!dockOpen ? <div /> : null}
 
-            {/* middle group: completion · zoom/history/search/fit · section arrows */}
+            {/* middle group: zoom/history/search/fit · section arrows */}
             <div className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
-              {/* completion */}
-              <div data-tour="progress" className={`${bar} w-[210px] flex-col items-stretch justify-center gap-2 px-4`}>
-                <div className="flex items-baseline justify-between gap-4">
-                  <span className="text-xs font-semibold text-white">Completion rate</span>
-                  <span className="text-[11px] font-semibold tabular-nums text-[#32cd6a]">{completion}%</span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-[#12304a]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion} aria-label="Completion rate">
-                  <div className="h-full rounded-full bg-[#27c25c] transition-all duration-500" style={{ width: `${completion}%` }} />
-                </div>
-              </div>
-
               {/* zoom · history · search · fit */}
-              <div className={`${bar} gap-1 px-2`}>
+              <div className={`${card} flex min-h-14 max-w-full flex-wrap items-center gap-1 px-2 py-1`}>
                 <button type="button" className={cb} onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom((z) => clamp(z - 0.15, 0.3, 3.5)); }} aria-label="Zoom out" title="Zoom out"><Icon name="zoomOut" className="h-5 w-5" /></button>
                 <button type="button" className={cb} onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom((z) => clamp(z + 0.15, 0.3, 3.5)); }} aria-label="Zoom in" title="Zoom in"><Icon name="zoomIn" className="h-5 w-5" /></button>
                 <button type="button" className="h-10 w-14 shrink-0 rounded-xl text-center text-sm font-semibold tabular-nums text-[#c8dfe1] hover:bg-white/10" onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom(1); }} title="Reset to 100%">{Math.round(zoom * 100)}%</button>
@@ -1641,12 +1717,22 @@ export default function SectionPdfEditor({
                 <span className="mx-1.5 h-6 w-px shrink-0 bg-[#16324c]" />
 
                 {searchOpen ? (
-                  <input autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") search(); if (e.key === "Escape") setSearchOpen(false); }}
+                  <input autoFocus value={searchQuery}
+                    onChange={(e) => { searchRequestSequence.current += 1; liveSearchMatches.current = []; setSearchQuery(e.target.value); setSearchResults([]); setSearchMatchCount(0); setSearchActiveIndex(-1); setSearchBusy(false); }}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchMatchCount ? moveSearchMatch(e.shiftKey ? -1 : 1) : search(); } if (e.key === "Escape") setSearchOpen(false); }}
                     placeholder={searchBusy ? "Searching…" : "Find in PDF"}
                     className="h-9 w-36 shrink-0 rounded-lg border border-[#2d5871] bg-[#103a55] px-2.5 text-xs text-white outline-none focus:border-[#f84f63]" />
                 ) : null}
-                <button type="button" className={`${cb} ${searchOpen ? "bg-white/10" : ""}`} onClick={() => setSearchOpen((v) => !v)} aria-label="Find in PDF" aria-pressed={searchOpen} title="Find in PDF"><SearchIcon className="h-5 w-5" /></button>
+                {searchOpen ? <>
+                  <button type="button" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#c8dfe1] hover:bg-white/10 disabled:opacity-30" onClick={() => moveSearchMatch(-1)} disabled={!searchMatchCount} aria-label="Previous search match" title="Previous match (Shift+Enter)"><ArrowUpIcon className="h-4 w-4" /></button>
+                  <button type="button" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#c8dfe1] hover:bg-white/10 disabled:opacity-30" onClick={() => moveSearchMatch(1)} disabled={!searchMatchCount} aria-label="Next search match" title="Next match (Enter)"><ArrowDownIcon className="h-4 w-4" /></button>
+                  <span className="min-w-9 px-1 text-center text-[10px] tabular-nums text-[#9ab7c2]" aria-live="polite">{searchMatchCount ? `${searchActiveIndex + 1}/${searchMatchCount}` : searchQuery.trim() && !searchBusy ? "0/0" : ""}</span>
+                </> : null}
+                <button type="button" className={`${cb} ${searchOpen ? "bg-white/10" : ""}`} onClick={() => {
+                  if (!searchOpen) setSearchOpen(true);
+                  else if (searchQuery.trim()) searchMatchCount ? moveSearchMatch(1) : search();
+                  else setSearchOpen(false);
+                }} aria-label={searchOpen ? "Search PDF" : "Find in PDF"} aria-pressed={searchOpen} title={searchOpen ? "Search PDF" : "Find in PDF"}><SearchIcon className="h-5 w-5" /></button>
                 <button type="button" className={cb} onClick={() => { if (isLivePreview) { fitAuto.current = false; setLiveZoomControlled(false); onLiveFit?.(); } else { fitAuto.current = true; fit(); } }} aria-label="Fit page to screen" title="Fit page to screen"><Icon name="fit" className="h-5 w-5" /></button>
               </div>
 
@@ -1733,7 +1819,7 @@ export default function SectionPdfEditor({
 
               {/* canvas */}
               <div data-tour="report-canvas" ref={scrollRef} onPointerDown={(e) => { if (!e.target.closest?.("[data-img-ui]")) setSel(null); }}
-                className={`studio-scroll thumbnail-scrollbar-hidden relative min-w-0 flex-1 rounded-2xl border border-[#16324c] bg-[#050f1c] ${isLivePreview ? "overflow-hidden p-0" : "overflow-auto p-6"}`}>
+                className={`studio-scroll thumbnail-scrollbar-hidden relative min-h-0 min-w-0 flex-1 rounded-2xl border border-[#16324c] bg-[#050f1c] ${isLivePreview ? "overflow-hidden p-0" : "overflow-auto p-6"}`}>
                 <AnimatePresence initial={false}>
                   {!dockOpen ? (
                     <motion.button
@@ -1760,7 +1846,7 @@ export default function SectionPdfEditor({
                       <div ref={overlayRef} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}
                         className={`absolute inset-0 z-20 touch-none ${tool === "select" ? "cursor-pointer" : tool === "edit-text" ? "cursor-text" : "cursor-crosshair"}`}>
                         {hits.map((h, i) => (
-                          <div key={i} className="pointer-events-none absolute border border-[#ffd54a] bg-[#ffd54a]/30"
+                          <div key={i} className={`pointer-events-none absolute ${h.resultIndex === searchActiveIndex ? "border-2 border-[#f84f63] bg-[#f84f63]/35" : "border border-[#ffd54a] bg-[#ffd54a]/30"}`}
                             style={{ left: `${h.rect.x * 100}%`, top: `${h.rect.y * 100}%`, width: `${h.rect.w * 100}%`, height: `${h.rect.h * 100}%` }} />
                         ))}
                         {dragRect ? <div className="pointer-events-none absolute border-2 border-dashed border-[#f84f63] bg-[#f84f63]/15" style={dragRect} /> : null}
