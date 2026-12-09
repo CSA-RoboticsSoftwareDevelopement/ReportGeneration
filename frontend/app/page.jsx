@@ -2085,7 +2085,7 @@ function ReportRow({ r, isActive, menuOpen, setMenuId, folders, actions }) {
 
 const DASH_SELECT = "rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]";
 
-function Dashboard({ reports, folders, activeId, revKey, liveData, onOpen, onCreate, onDuplicate, onDelete, onUpdate, onAddFolder }) {  // Revision date is a live calendar date, not a saved/frozen snapshot value.
+function Dashboard({ reports, folders, activeId, revKey, liveData, onOpen, onCreate, onDuplicate, onDelete, onUpdate, onAddFolder, onRenameFolder, onDeleteFolder }) {  // Revision date is a live calendar date, not a saved/frozen snapshot value.
   const [todayRevisionDate, setTodayRevisionDate] = useState(() => localDateISO());
   useEffect(() => {
     const refreshToday = () => setTodayRevisionDate(localDateISO());
@@ -2103,7 +2103,11 @@ function Dashboard({ reports, folders, activeId, revKey, liveData, onOpen, onCre
   const searchRef = useRef(null);
   const [folderModal, setFolderModal] = useState(false);
   const [folderName, setFolderName] = useState("");
-  const [folderError, setFolderError] = useState("")
+  const [folderError, setFolderError] = useState("");
+  const [editingFolder, setEditingFolder] = useState(null);
+  const [deletingFolder, setDeletingFolder] = useState(null);
+  const [folderBusy, setFolderBusy] = useState(false);
+  const [folderMenu, setFolderMenu] = useState(null);
 
 
   useEffect(() => {
@@ -2112,7 +2116,7 @@ function Dashboard({ reports, folders, activeId, revKey, liveData, onOpen, onCre
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); searchRef.current?.focus(); }
       else if (e.key === "/" && !typing) { e.preventDefault(); searchRef.current?.focus(); }
     };
-    const onDown = (e) => { if (!e.target.closest?.("[data-menu]")) setMenuId(null); };
+    const onDown = (e) => { if (!e.target.closest?.("[data-menu]")) { setMenuId(null); setFolderMenu(null); } };
     window.addEventListener("keydown", onKey);
     window.addEventListener("mousedown", onDown);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("mousedown", onDown); };
@@ -2140,12 +2144,18 @@ function Dashboard({ reports, folders, activeId, revKey, liveData, onOpen, onCre
     return scope === "recents" ? list.slice(0, 12) : list;
   }, [reports, scope, tab, status, sort, query]);
 
-  const openFolderModal = () => { setFolderName(""); setFolderError(""); setFolderModal(true); };
+  const openFolderModal = () => { setEditingFolder(null); setFolderName(""); setFolderError(""); setFolderModal(true); };
   const submitFolder = async (e) => {
     e.preventDefault();
-    const err = await onAddFolder(folderName);
+    if (folderBusy) return;
+    setFolderBusy(true);
+    const err = editingFolder === null ? await onAddFolder(folderName) : await onRenameFolder(editingFolder, folderName);
+    setFolderBusy(false);
     if (err) setFolderError(err);
-    else setFolderModal(false);
+    else {
+      if (editingFolder !== null && scope === `folder:${editingFolder}`) setScope(`folder:${folderName.trim()}`);
+      setFolderModal(false);
+    }
   };
 
 const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update: onUpdate, revKey, liveData };
@@ -2184,11 +2194,22 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
           <div className="space-y-1">
             {folders.length === 0 && <p className="px-3 text-xs text-[#7f9fae]">No folders yet.</p>}
             {folders.map((f) => (
-              <button key={f} onClick={() => setScope(`folder:${f}`)} className={navBtn(scope === `folder:${f}`)}>
-                <Icon name="folder" className="h-[18px] w-[18px]" />
-                <span className="flex-1 truncate text-left">{f}</span>
-                <span className="text-xs text-[#7f9fae]">{reports.filter((r) => r.folder === f).length}</span>
-              </button>
+              <div key={f} className="relative" data-menu>
+                <div className={navBtn(scope === `folder:${f}`)}>
+                  <button onClick={() => setScope(`folder:${f}`)} className="flex min-w-0 flex-1 items-center gap-3">
+                    <Icon name="folder" className="h-[18px] w-[18px] shrink-0" />
+                    <span className="flex-1 truncate text-left">{f}</span>
+                    <span className="text-xs text-[#7f9fae]">{reports.filter((r) => r.folder === f).length}</span>
+                  </button>
+                  <button aria-label={`Options for ${f}`} aria-haspopup="menu" aria-expanded={folderMenu === f} onClick={() => setFolderMenu(folderMenu === f ? null : f)} className="rounded p-1 hover:bg-white/10">
+                    <Icon name="dots" sw={3} />
+                  </button>
+                </div>
+                {folderMenu === f && <div role="menu" onKeyDown={(e) => e.key === "Escape" && setFolderMenu(null)} className="absolute right-0 top-full z-30 w-36 rounded-lg border border-[#2f5b75] bg-[#0b2b47] p-1 shadow-xl">
+                  <button role="menuitem" className="w-full rounded px-3 py-2 text-left text-sm text-[#c8dfe1] hover:bg-white/10" onClick={() => { setFolderMenu(null); setEditingFolder(f); setFolderName(f); setFolderError(""); setFolderModal(true); }}>Edit</button>
+                  <button role="menuitem" className="w-full rounded px-3 py-2 text-left text-sm text-[#ff8e9c] hover:bg-white/10" onClick={() => { setFolderMenu(null); setFolderError(""); setDeletingFolder(f); }}>Delete</button>
+                </div>}
+              </div>
             ))}
           </div>
         </div>
@@ -2283,13 +2304,34 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
           )}
         </div>
       </div>
+      {deletingFolder !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center" onKeyDown={(e) => e.key === "Escape" && !folderBusy && setDeletingFolder(null)}>
+          <div className="absolute inset-0 bg-[#0a1f36]/60 backdrop-blur-sm" onClick={() => !folderBusy && setDeletingFolder(null)} />
+          <div role="alertdialog" aria-modal="true" aria-labelledby="delete-folder-title" aria-describedby="delete-folder-description" className="relative mx-4 w-full max-w-sm rounded-2xl border border-[#2a5068] bg-[#0b2b47] p-6 shadow-2xl">
+            <h3 id="delete-folder-title" className="font-semibold text-white">Delete folder?</h3>
+            <p id="delete-folder-description" className="mt-3 text-sm text-[#c8dfe1]">Delete ?{deletingFolder}?? All reports in this folder will be kept and remain available in All reports. Only the folder will be removed.</p>
+            {folderError && <p role="alert" className="mt-2 text-xs text-[#ff8e9c]">{folderError}</p>}
+            <div className="mt-6 flex gap-3">
+              <button autoFocus disabled={folderBusy} onClick={() => setDeletingFolder(null)} className="flex-1 rounded-md border border-[#2f5b75] px-4 py-2 text-sm font-semibold text-[#c8dfe1] hover:bg-white/5">Cancel</button>
+              <button disabled={folderBusy} onClick={async () => {
+                if (folderBusy) return;
+                setFolderBusy(true);
+                const err = await onDeleteFolder(deletingFolder);
+                setFolderBusy(false);
+                if (err) setFolderError(err);
+                else { if (scope === `folder:${deletingFolder}`) setScope("all"); setDeletingFolder(null); }
+              }} className="flex-1 rounded-md border border-[#f84f63] bg-[#f84f63] px-4 py-2 text-sm font-semibold text-[#0a1f36] hover:bg-[#ff667a]">{folderBusy ? "Deleting?" : "Delete folder"}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {folderModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" onKeyDown={(e) => e.key === "Escape" && setFolderModal(false)}>
-          <div className="absolute inset-0 bg-[#0a1f36]/60 backdrop-blur-sm" onClick={() => setFolderModal(false)} />
-          <form onSubmit={submitFolder} className="relative mx-4 w-full max-w-sm rounded-2xl border border-[#2a5068] bg-[#0b2b47] p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center" onKeyDown={(e) => e.key === "Escape" && !folderBusy && setFolderModal(false)}>
+          <div className="absolute inset-0 bg-[#0a1f36]/60 backdrop-blur-sm" onClick={() => !folderBusy && setFolderModal(false)} />
+          <form role="dialog" aria-modal="true" aria-labelledby="folder-dialog-title" onSubmit={submitFolder} className="relative mx-4 w-full max-w-sm rounded-2xl border border-[#2a5068] bg-[#0b2b47] p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="font-semibold text-white">New folder</h3>
-              <button type="button" onClick={() => setFolderModal(false)} aria-label="Close" className="rounded-full border border-[#2f5b75] px-2 py-1 text-xs text-[#c8dfe1] hover:bg-white/5">&times;</button>
+              <h3 id="folder-dialog-title" className="font-semibold text-white">{editingFolder === null ? "New folder" : "Edit folder"}</h3>
+              <button type="button" onClick={() => !folderBusy && setFolderModal(false)} aria-label="Close" className="rounded-full border border-[#2f5b75] px-2 py-1 text-xs text-[#c8dfe1] hover:bg-white/5">&times;</button>
             </div>
             <label className="block text-xs font-medium text-[#b9d0d8]">Folder name</label>
             <input
@@ -2302,8 +2344,8 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
             />
             {folderError && <p className="mt-2 text-xs text-[#ff8e9c]">{folderError}</p>}
             <div className="mt-6 flex gap-3">
-              <button type="button" onClick={() => setFolderModal(false)} className="flex-1 rounded-md border border-[#2f5b75] bg-transparent px-4 py-2 text-sm font-semibold text-[#c8dfe1] hover:bg-white/5">Cancel</button>
-              <button type="submit" className="flex-1 rounded-md border border-[#f84f63] bg-[#f84f63] px-4 py-2 text-sm font-semibold text-[#0a1f36] hover:bg-[#ff667a]">Create folder</button>
+              <button type="button" onClick={() => !folderBusy && setFolderModal(false)} className="flex-1 rounded-md border border-[#2f5b75] bg-transparent px-4 py-2 text-sm font-semibold text-[#c8dfe1] hover:bg-white/5">Cancel</button>
+              <button type="submit" disabled={folderBusy} className="flex-1 rounded-md border border-[#f84f63] bg-[#f84f63] px-4 py-2 text-sm font-semibold text-[#0a1f36] hover:bg-[#ff667a]">{folderBusy ? "Saving?" : editingFolder === null ? "Create folder" : "Save changes"}</button>
             </div>
           </form>
         </div>
@@ -3674,6 +3716,29 @@ export default function ReportGenix() {
     }
   };
 
+  const renameFolder = async (oldName, rawName) => {
+    const name = String(rawName || "").trim();
+    if (!name || name.length > 60) return "Enter a folder name of 1 to 60 characters.";
+    if (folders.some((f) => f !== oldName && f.toLowerCase() === name.toLowerCase())) return "A folder with this name already exists.";
+    try {
+      await request("/api/report-store/folders", {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ oldName, name }),
+      });
+      setFolders((cur) => cur.map((f) => f === oldName ? name : f));
+      setReports((cur) => cur.map((r) => r.folder === oldName ? { ...r, folder: name } : r));
+      return "";
+    } catch (e) { return e.message || "Could not rename the folder."; }
+  };
+
+  const deleteFolder = async (name) => {
+    try {
+      await request(`/api/report-store/folders?name=${encodeURIComponent(name)}`, { method: "DELETE" });
+      setFolders((cur) => cur.filter((f) => f !== name));
+      setReports((cur) => cur.map((r) => r.folder === name ? { ...r, folder: "" } : r));
+      return "";
+    } catch (e) { return e.message || "Could not delete the folder."; }
+  };
+
   // Clause lists for the library standards, loaded once so the Compliance menu can show them.
   useEffect(() => {
     if (!user || !standardsCatalog.length) return undefined;
@@ -4174,6 +4239,8 @@ export default function ReportGenix() {
                 onDelete={deleteReport}
                 onUpdate={updateReport}
                 onAddFolder={addFolder}
+                onRenameFolder={renameFolder}
+                onDeleteFolder={deleteFolder}
                 revKey={revisionKeyOf(schema)}
                 liveData={data}
               />
