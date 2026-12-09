@@ -498,6 +498,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]")
     || toolbarRef.current?.contains(document.activeElement);
   const [menu, setMenu] = useState(null);
+  const [pageDelete, setPageDelete] = useState(null);
   const [paraRev, setParaRev] = useState({}), editedPids = useRef(new Set());
   const [serverBlocks, setBlocks] = useState(null); // blocks as sent by the report engine
   const [error, setError] = useState("");
@@ -505,12 +506,13 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [fontsReady, setFontsReady] = useState(false);
   const [imgTick, setImgTick] = useState(0);
   const [box, setBox] = useState({ w: 800, h: 600 });
-  const [view, setViewState] = useState("width");
-  const [custom, setCustom] = useState(0.95); // open at 95%; null = follow the selected view
+  const [view, setViewState] = useState("page");
+  const [custom, setCustom] = useState(null); // null = follow the selected view
   useEffect(() => {
-    const v = localStorage.getItem("rg-view"), z = Number(localStorage.getItem("rg-zoom"));
-    if (VIEWS[v]) setViewState(v);
-    if (z) setCustom(z);
+    // Start every reload with the whole page visible, independent of an old
+    // saved zoom or view preference.
+    localStorage.setItem("rg-view", "page");
+    localStorage.removeItem("rg-zoom");
   }, []);
   const setView = (v) => { setViewState(v); setCustom(null); onZoomChange?.(null); localStorage.setItem("rg-view", v); localStorage.removeItem("rg-zoom"); };
   const zoom = externalZoom ?? custom ?? VIEWS[view].zoom(box.w - 24, box.h - 24);
@@ -687,12 +689,26 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const addPageAfter = (m, k) => { if (onAddSubsection?.(pageSectionRef.current[k] || m?.sec)) return; addBlankAfter(m, k); };
   const deletePage = (m, k) => {
     const bid = Number.isFinite(k) ? blankIdOf(k) : "";
-    if (!window.confirm(m.blank || bid ? "Remove this blank page?" : "Delete this page and its content?")) return;
+    setPageDelete({ meta: m, blankId: bid });
+  };
+  const confirmDeletePage = () => {
+    if (!pageDelete) return;
+    const { meta: m, blankId: bid } = pageDelete;
     const o = parseOps(data.pgops);
     if (bid) o.blank = o.blank.filter((x) => x.id !== bid);
     else if (m.blank) o.blank.splice(m.op, 1); else o.del.push({ sec: m.sec, rel: m.rel });
     onFieldChange?.("pgops", JSON.stringify(o));
+    setPageDelete(null);
   };
+
+  useEffect(() => {
+    if (!pageDelete) return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setPageDelete(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pageDelete]);
 
   useEffect(() => {
     onPageCount?.(pages.length);
@@ -702,6 +718,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       scrollToPage: (number) => viewRef.current?.querySelector(`[data-page="${Math.max(0, number - 1)}"]`)?.scrollIntoView({ block: "start" }),
       renderThumbnail: (number) => thumbnailRenderRef.current?.(number),
       fitToWidth: () => setView("width"),
+      fitToPage: () => setView("page"),
       openImagePicker: (x, y, section) => { armAdd(activePageRef.current - 1); setMenu({ x, y, ctx: { only: "images", section: section || pageSectionRef.current[activePageRef.current - 1] || "" } }); },
     });
   }, [pages.length, onPageCount, onRegisterApi]);
@@ -1656,10 +1673,10 @@ const stylePara = (patch) => {
           <Fragment key={k}>
           <div data-page={k} style={{ position: "relative", width: pt(PAGE_W), height: pt(PAGE_H), flex: "none", background: "#fff", color: "#000", overflow: "hidden", boxShadow: "0 2px 14px rgba(0,0,0,.4)", cursor: toolMode === "textbox" ? "crosshair" : undefined }}>
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} defaultQr={!urls.qr} />
-            {editable && (pageMeta[k]?.blank || blankIdOf(k) || view === "spread") ? (
+            {editable && (k > 0 || pageMeta[k]?.blank || blankIdOf(k) || view === "spread") ? (
               <span className="rg-pgtools" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
                 {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addPageAfter(pageMeta[k], k)}>+</button> : null}
-                {pageMeta[k]?.blank || blankIdOf(k) ? <button type="button" className="rg-pgbtn rg-pgbtn-del" title="Delete this added page" aria-label="Delete this added page" onClick={() => deletePage(pageMeta[k], k)}>−</button> : null}
+                {k > 0 || pageMeta[k]?.blank || blankIdOf(k) ? <button type="button" className="rg-pgbtn rg-pgbtn-del" title={pageMeta[k]?.blank || blankIdOf(k) ? "Delete this added page" : `Delete page ${k + 1}`} aria-label={pageMeta[k]?.blank || blankIdOf(k) ? "Delete this added page" : `Delete page ${k + 1}`} onClick={() => deletePage(pageMeta[k], k)}>−</button> : null}
               </span>
             ) : null}
             {pageMeta[k]?.blank ? (() => {
@@ -1760,6 +1777,18 @@ style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.le
           </div>
         );
       })()}
+      {pageDelete && (
+        <div className="fixed inset-0 z-[100] grid items-start justify-items-center bg-[#020d18]/70 p-4 pt-12 sm:pt-16" onMouseDown={(event) => { if (event.target === event.currentTarget) setPageDelete(null); }}>
+          <div role="alertdialog" aria-modal="true" aria-labelledby="delete-page-title" aria-describedby="delete-page-description" className="w-full max-w-md rounded-xl border border-[#2f5b75] bg-[#0b2b47] p-5 text-[#e8f3f4] shadow-2xl">
+            <h2 id="delete-page-title" className="text-base font-semibold">Delete page?</h2>
+            <p id="delete-page-description" className="mt-2 text-sm leading-5 text-[#c8dfe1]">{pageDelete.meta.blank || pageDelete.blankId ? "Remove this blank page?" : "Delete this page and its content?"}</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" autoFocus onClick={() => setPageDelete(null)} className="rounded-lg border border-[#42657b] px-4 py-2 text-sm font-medium text-[#d7e7e9] hover:bg-[#16415f] focus:outline-none focus:ring-2 focus:ring-[#8ed0c9]">Cancel</button>
+              <button type="button" onClick={confirmDeletePage} className="rounded-lg bg-[#c7374b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#df4358] focus:outline-none focus:ring-2 focus:ring-[#ff9cab]">Delete page</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -52,9 +52,14 @@ def _query_record(connection, record_id, fuzzy=False):
                 s.subproject_name,
                 p.project_id,
                 p.project_name,
+                c.customer_name AS customer_name,
+                c.address AS address,
+                c.customer_name AS applicant,
+                c.address AS applicant_address,
                 CASE WHEN p.project_id = %s THEN 'project' ELSE 'subproject' END AS source,
                 'fuzzy' AS match_type
             FROM projects AS p
+            LEFT JOIN contacts AS c ON c.contact_id = p.contact_id
             LEFT JOIN subprojects AS s ON s.project_id = p.project_id
             WHERE CAST(p.project_id AS CHAR) LIKE %s OR CAST(s.table_id AS CHAR) LIKE %s
             ORDER BY p.project_id ASC, s.table_id ASC
@@ -68,9 +73,14 @@ def _query_record(connection, record_id, fuzzy=False):
                 s.subproject_name,
                 p.project_id,
                 p.project_name,
+                c.customer_name AS customer_name,
+                c.address AS address,
+                c.customer_name AS applicant,
+                c.address AS applicant_address,
                 CASE WHEN p.project_id = %s THEN 'project' ELSE 'subproject' END AS source,
                 'exact' AS match_type
             FROM projects AS p
+            LEFT JOIN contacts AS c ON c.contact_id = p.contact_id
             LEFT JOIN subprojects AS s ON s.project_id = p.project_id
             WHERE p.project_id = %s OR s.table_id = %s
             ORDER BY CASE WHEN p.project_id = %s THEN 0 ELSE 1 END, s.table_id ASC

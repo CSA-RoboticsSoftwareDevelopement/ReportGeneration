@@ -2589,8 +2589,14 @@ export default function ReportGenix() {
     try {
       const response = await request(`/api/project-by-rae/${encodeURIComponent(id)}`);
       const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Project lookup failed.");
       if (result.project_name) {
-        setData((current) => ({ ...current, project_name: result.project_name }));
+        setData((current) => ({
+          ...current,
+          project_name: result.project_name,
+          ...(result.applicant != null ? { applicant: result.applicant } : {}),
+          ...(result.applicant_address != null ? { applicant_address: result.applicant_address } : {}),
+        }));
         const label = result.subproject_name ? `${result.project_name} — ${result.subproject_name}` : result.project_name;
         setRaeLookup({ status: "ok", message: `Found: ${label} (${result.match_type || "exact"} match)`, matchType: result.match_type || "exact" });
       } else {
@@ -4261,7 +4267,7 @@ export default function ReportGenix() {
                   onLivePageCount={setLivePageCount}
                   onLiveActivePage={setLivePage}
                   onLiveRegisterApi={registerLivePreviewApi}
-                  onLiveFit={() => livePreviewApi.current?.fitToWidth()}
+                  onLiveFit={() => livePreviewApi.current?.fitToPage()}
                   renderLiveThumbnail={(number) => livePreviewApi.current?.renderThumbnail(number)}
                   livePreview={(
                     <LiveReportPreview

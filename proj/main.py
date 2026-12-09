@@ -325,7 +325,7 @@ def logout(request: Request):
 
 @app.get("/api/project-by-rae/{rae_id}")
 def project_by_rae(rae_id: str, request: Request):
-    """Read-only RAE/subproject lookup used to prefill the project name."""
+    """Read-only RAE/subproject lookup used to prefill project and applicant details."""
     require_user(request)
     try:
         result = project_lookup.find_project(rae_id)
@@ -333,6 +333,7 @@ def project_by_rae(rae_id: str, request: Request):
         raise HTTPException(status_code=503, detail=str(exc))
     except Exception:
         # Do not reveal host, credentials, or internal database details to a browser.
+        logging.getLogger("uvicorn.error").exception("RAE project lookup failed")
         raise HTTPException(status_code=502, detail="Project lookup is temporarily unavailable.")
     if not result:
         raise HTTPException(status_code=404, detail="No project was found for this RAE ID.")
