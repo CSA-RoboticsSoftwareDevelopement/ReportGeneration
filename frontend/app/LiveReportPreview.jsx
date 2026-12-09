@@ -515,7 +515,13 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     localStorage.removeItem("rg-zoom");
   }, []);
   const setView = (v) => { setViewState(v); setCustom(null); onZoomChange?.(null); localStorage.setItem("rg-view", v); localStorage.removeItem("rg-zoom"); };
-  const zoom = externalZoom ?? custom ?? VIEWS[view].zoom(box.w - 24, box.h - 24);
+  // The embedded editor can report a tall content box when its parent hasn't
+  // constrained height yet. Fit page against the actual viewport as well so
+  // the initial page can't accidentally grow to fit width (or beyond).
+  const pageFitHeight = typeof window === "undefined"
+    ? box.h - 24
+    : Math.min(box.h - 24, Math.max(200, window.innerHeight - 180));
+  const zoom = externalZoom ?? custom ?? VIEWS[view].zoom(box.w - 24, view === "page" ? pageFitHeight : box.h - 24);
   const zoomRef = useRef(zoom); zoomRef.current = zoom;
   useEffect(() => { onZoomValue?.(zoom); }, [zoom, onZoomValue]);
   const [selImg, setSelImg] = useState(null);
