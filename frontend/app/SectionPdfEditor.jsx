@@ -161,7 +161,7 @@ function LiveThumb({ number, active, onClick, renderThumbnail }) {
   return (
     <button ref={ref} type="button" data-thumb={number} onClick={onClick} aria-label={`Go to page ${number}`} aria-current={active ? "page" : undefined}
       className={`relative block w-full overflow-hidden rounded-md border-2 bg-white transition ${active ? "border-[#f84f63] shadow-[0_0_0_3px_rgba(248,79,99,.25)]" : "border-transparent hover:border-[#7fd3c9]/70"}`}>
-      {seen ? renderThumbnail?.(number) : <span className="block aspect-[.773] w-full bg-white" />}
+      {seen ? <div style={{ zoom: 0.72 }}>{renderThumbnail?.(number)}</div> : <span className="block aspect-[.773] w-full bg-white" />}
       <span className={`absolute bottom-1 left-1 rounded px-1.5 text-[10px] font-bold ${active ? "bg-[#f84f63] text-[#081f35]" : "bg-[#081f35]/85 text-[#c8dfe1]"}`}>{number}</span>
     </button>
   );
@@ -195,7 +195,7 @@ const readSubsections = (v) => { try { const o = JSON.parse(String(v || "[]")); 
 const r1 = (v) => Math.round(v * 10) / 10;
 
 const TOOLS = [
-  { id: "select", label: "Select (V)", icon: "cursor", hint: "Select, move or resize an added image, text box or table." },
+  { id: "select", label: "Select (V)", icon: "cursor" },
   { id: "textbox", label: "Add text (A)", icon: "text", hint: "Click where the text should go, then type. It uses the report's own font, size and margins." },
   { id: "table", label: "Add table (G)", icon: "table", hint: "Drag on the page to size a table. Click any cell to type; Tab moves to the next cell and adds a row at the end." },
 ];
@@ -408,19 +408,10 @@ export default function SectionPdfEditor({
   const [inlineField, setInlineField] = useState(null);
   const inlineFieldRef = useRef(null);
   const inlineSaveLock = useRef(false);
-  // Start the report with the project fields visible only on PDF page 1
-  // (Certificate of Conformity). They close as soon as the reader moves to
-  // page 2, even when page 2 still belongs to the certificate section.
-  const certificateSection = !section?.dynamicAnalysis && (
-    section?.id === "cert" || /certificate/i.test(String(section?.title || ""))
-  );
-  const activePdfPage = isLivePreview ? livePage : page;
-  const showInitialFields = certificateSection && activePdfPage === 1;
-  const [fieldsOpen, setFieldsOpen] = useState(showInitialFields);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
   const resizingRef = useRef(false);
-  useEffect(() => { setFieldsOpen(showInitialFields); }, [section?.id, activePdfPage, showInitialFields]);
   const [renaming, setRenaming] = useState(false);
-  const [dockW, setDockW] = useState(() => typeof window === "undefined" ? 420 : clamp(window.innerWidth * 0.3, 360, 700));
+  const [dockW, setDockW] = useState(() => typeof window === "undefined" ? 420 : clamp(window.innerWidth * (window.innerWidth >= 1280 ? 0.20 : 0.21), 360, 460));
 
   useEffect(() => {
     const fitDockToViewport = () => {
@@ -633,6 +624,11 @@ export default function SectionPdfEditor({
   const sectionEndPage = endOf || Math.max(1, pageCount);
   const hasPreviousPage = page > sectionStartPage;
   const hasNextPage = page < sectionEndPage;
+  const activePage = isLivePreview ? livePage : Math.max(page, sectionStartPage);
+  useEffect(() => {
+    const pageReady = isLivePreview ? livePageCount > 0 : Boolean(info?.page_count && startOf);
+    if (pageReady) setFieldsOpen(activePage === 1);
+  }, [activePage, info?.page_count, isLivePreview, livePageCount, startOf]);
   const pendingPage = useRef(null); /* page to open once the section switched by a thumbnail click has loaded */
   useEffect(() => {
     if (pendingPage.current) { setPage(pendingPage.current); pendingPage.current = null; }
@@ -1420,11 +1416,11 @@ export default function SectionPdfEditor({
   const dockOpen = !!aiFor || fieldsOpen;
   const isTableDlg = !!dlg && (dlg.mode === "tbl" || dlg.mode === "tbset");
   const card = "rounded-2xl border border-[#16324c] bg-[#0b2038]";
-  const cb = "grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[#c8dfe1] transition hover:bg-white/10 disabled:opacity-30";
-  const arrowBtn = "grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#0f2a47] text-[#c8dfe1] transition hover:bg-[#16395e] hover:text-white disabled:opacity-30";
-  const bar = `${card} flex h-14 shrink-0 items-center`;
+  const cb = "grid h-10 w-10 xl:size-8 xl:[&>svg]:size-4 shrink-0 place-items-center rounded-xl text-[#c8dfe1] transition hover:bg-white/10 disabled:opacity-30";
+  const arrowBtn = "grid h-10 w-10 xl:size-8 xl:[&>svg]:size-4 shrink-0 place-items-center rounded-xl bg-[#0f2a47] text-[#c8dfe1] transition hover:bg-[#16395e] hover:text-white disabled:opacity-30";
+  const bar = `${card} flex h-[50px] shrink-0 items-center`;
   const barBtn = `${card} flex h-14 shrink-0 items-center gap-2 px-6 text-sm font-semibold text-[#c8dfe1] transition hover:bg-[#10294a]`;
-  const toolBtn = (on) => `grid h-[50px] w-[50px] shrink-0 place-items-center rounded-full transition-all duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8ec5ff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b1d33] disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-[#f84f63] text-[#061b2c] shadow-[0_4px_14px_rgba(248,79,99,0.24)]" : "bg-[#001629] text-[#b9d5e4] hover:bg-[#09243a] hover:text-white active:scale-95"}`;
+  const toolBtn = (on) => `grid h-[50px] w-[50px] xl:size-9 xl:[&>svg]:size-5 shrink-0 place-items-center rounded-full transition-all duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8ec5ff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b1d33] disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-[#f84f63] text-[#061b2c] shadow-[0_4px_14px_rgba(248,79,99,0.24)]" : "bg-[#001629] text-[#b9d5e4] hover:bg-[#09243a] hover:text-white active:scale-95"}`;
 
   // follows the page being viewed (scrolling), not only the section chosen with the next/back buttons
   const headingKey = `heading__${pageSection?.id || section?.id || ""}`;
@@ -1578,13 +1574,13 @@ export default function SectionPdfEditor({
 
   return (
     <div className="studio-root flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[#12304a] bg-[#071526]">
-      <div className="flex min-h-0 flex-1 gap-4 p-4">
+      <div className="flex min-h-0 min-w-0 flex-1 gap-2 p-2 sm:gap-4 sm:p-4 xl:gap-2 xl:p-2">
         {/* ---------- left: page thumbnails ---------- */}
         {!isLivePreview && pdf && info ? (
-          <aside data-tour="page-thumbnails" style={{ flex: "0 0 230px", width: 230 }} className="hidden min-h-0 flex-col lg:flex">
-            <div ref={thumbsRef} className="studio-scroll thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
+          <aside data-tour="page-thumbnails" style={{ flex: "0 0 156px" }} className="hidden min-h-0 flex-col xl:flex">
+            <div ref={thumbsRef} className="studio-scroll thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-2 overflow-y-auto pr-2">
               {info.pages.map((p) => {
-                const sc = 200 / Math.max(1, p.width);
+                const sc = 144 / Math.max(1, p.width);
                 return (
                   <LazyThumb key={p.number} pdf={pdf} number={p.number} scale={sc} height={p.height * sc} version={version}
                     active={p.number === page} onClick={() => goToPage(p.number)} />
@@ -1593,8 +1589,8 @@ export default function SectionPdfEditor({
             </div>
           </aside>
         ) : isLivePreview && livePageCount ? (
-          <aside data-tour="page-thumbnails" style={{ flex: "0 0 230px", width: 230 }} className="hidden min-h-0 flex-col lg:flex">
-            <div ref={thumbsRef} className="thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
+          <aside data-tour="page-thumbnails" style={{ flex: "0 0 156px" }} className="hidden min-h-0 flex-col xl:flex">
+            <div ref={thumbsRef} className="thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-2 overflow-y-auto pr-2">
               {Array.from({ length: livePageCount }, (_, i) => i + 1).map((number) => (
                 <LiveThumb key={number} number={number} active={number === livePage} onClick={() => onLivePageSelect?.(number)} renderThumbnail={renderLiveThumbnail} />
               ))}
@@ -1603,31 +1599,26 @@ export default function SectionPdfEditor({
         ) : null}
 
         {/* ---------- centre ---------- */}
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-          {/* top row: left-aligned while the right panel is open, centred when it is closed */}
-          <div className={dockOpen
-            ? "flex flex-wrap items-center gap-3 pl-[78px] xl:flex-nowrap"
-            : "grid grid-cols-[1fr_auto_1fr] items-center gap-3 pl-[78px]"}>
-            {!dockOpen ? <div /> : null}
-
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 xl:gap-1">
+          <div className={`flex min-w-0 items-center ${dockOpen ? "justify-between" : "justify-center"} gap-2 overflow-x-auto sm:gap-3 xl:grid xl:gap-2 xl:overflow-visible ${dockOpen ? "xl:grid-cols-[auto_minmax(0,1fr)_auto]" : "xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"}`}>
             {/* middle group: completion · zoom/history/search/fit · section arrows */}
-            <div className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
+            <div className={`flex shrink-0 items-center gap-2 ${dockOpen ? "xl:col-start-1 xl:justify-self-start xl:translate-x-14" : "xl:col-start-2 xl:justify-self-center"}`}>
               {/* completion */}
-              <div data-tour="progress" className={`${bar} w-[210px] flex-col items-stretch justify-center gap-2 px-4`}>
+              <div data-tour="progress" className={`${card} flex h-[50px] w-[190px] shrink-0 flex-col items-stretch justify-center gap-2 px-4`}>
                 <div className="flex items-baseline justify-between gap-4">
                   <span className="text-xs font-semibold text-white">Completion rate</span>
                   <span className="text-[11px] font-semibold tabular-nums text-[#32cd6a]">{completion}%</span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-[#12304a]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion} aria-label="Completion rate">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#12304a]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion} aria-label="Completion rate">
                   <div className="h-full rounded-full bg-[#27c25c] transition-all duration-500" style={{ width: `${completion}%` }} />
                 </div>
               </div>
 
               {/* zoom · history · search · fit */}
-              <div className={`${bar} gap-1 px-2`}>
+              <div className={`${bar} max-w-full gap-1 overflow-x-auto px-2`}>
                 <button type="button" className={cb} onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom((z) => clamp(z - 0.15, 0.3, 3.5)); }} aria-label="Zoom out" title="Zoom out"><Icon name="zoomOut" className="h-5 w-5" /></button>
                 <button type="button" className={cb} onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom((z) => clamp(z + 0.15, 0.3, 3.5)); }} aria-label="Zoom in" title="Zoom in"><Icon name="zoomIn" className="h-5 w-5" /></button>
-                <button type="button" className="h-10 w-14 shrink-0 rounded-xl text-center text-sm font-semibold tabular-nums text-[#c8dfe1] hover:bg-white/10" onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom(1); }} title="Reset to 100%">{Math.round(zoom * 100)}%</button>
+                <button type="button" className="h-10 w-14 xl:h-8 xl:w-12 xl:text-xs shrink-0 rounded-xl text-center text-sm font-semibold tabular-nums text-[#c8dfe1] hover:bg-white/10" onClick={() => { fitAuto.current = false; if (isLivePreview) setLiveZoomControlled(true); setZoom(1); }} title="Reset to 100%">{Math.round(zoom * 100)}%</button>
 
                 <span className="mx-1.5 h-6 w-px shrink-0 bg-[#16324c]" />
 
@@ -1647,24 +1638,24 @@ export default function SectionPdfEditor({
               </div>
 
               {/* section navigation */}
-              <div data-tour="section-navigation" className={`${bar} gap-1.5 px-2`}>
+              <div data-tour="section-navigation" className={`${bar} gap-1 px-2`}>
                 <button type="button" onClick={onBack} className={arrowBtn} aria-label="Previous section" title="Previous section"><ArrowLeftIcon className="h-5 w-5" /></button>
                 <button type="button" onClick={onNext} className={arrowBtn} aria-label="Next section" title="Next section"><ArrowRightIcon className="h-5 w-5" /></button>
               </div>
             </div>
 
             {/* actions, pushed to the right */}
-            <div className={`flex shrink-0 items-center gap-3 ${dockOpen ? "ml-auto" : "justify-self-end"}`}>
+            <div className="flex shrink-0 items-center gap-3 xl:col-start-3 xl:justify-self-end">
               <button type="button" onClick={openReportPreview}
-                className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63] px-6 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]">
+                className="flex h-14 xl:h-9 xl:px-3 xl:text-xs xl:rounded-xl xl:[&>svg]:size-4 items-center gap-2 rounded-2xl bg-[#f84f63] px-6 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]">
                 Preview &amp; Download <EyeIcon className="h-5 w-5" />
               </button>
             </div>
           </div>
 
           {/* title line */}
-          <div className="flex flex-wrap items-center gap-3 pl-[78px]">
-            <div className="flex min-w-0 items-center gap-2 text-base font-semibold text-[#c8dfe1]">
+          <div className="flex flex-wrap items-center gap-2 xl:gap-2 xl:pl-14">
+            <div className="flex min-w-0 items-center gap-2 text-base xl:text-sm font-semibold text-[#c8dfe1]">
               <span className="whitespace-nowrap tabular-nums">Page {Math.min(isLivePreview ? livePage : page, Math.max(pageCount, 1))} of {Math.max(pageCount, 1)}</span>
               <span className="text-[#f84f63]">•</span>
               {renaming ? (
@@ -1676,18 +1667,18 @@ export default function SectionPdfEditor({
               ) : (
                 <span className="truncate">{displayedSectionHeading}</span>
               )}
-              {!renaming ? (
-                <button type="button" onClick={() => setRenaming(true)} title="Edit section name" aria-label="Edit section name" className="rounded-md p-1 text-[#c8dfe1] hover:bg-white/10 hover:text-white"><PencilIcon className="h-4 w-4" /></button>
-              ) : null}
+              
             </div>
             {pageSection?.dynamicAnalysis ? <button type="button" onClick={() => setSubDlg({ title: "", body: "", sec: pageSection?.id })} className="rounded-lg border border-[#2f5b75] px-2.5 py-1.5 text-[11px] font-semibold text-[#c8dfe1] hover:border-[#f84f63] hover:bg-white/5">+ Add subsection {`5.${analysisNumber}.${readSubsections(data[subsectionKey]).length + 1}`}</button> : null}
-            <p className="ml-auto hidden max-w-[45%] truncate text-[11px] text-[#7f9dab] 2xl:block">{TOOLS.find((t) => t.id === tool)?.hint}</p>
+            {TOOLS.find((t) => t.id === tool)?.hint ? (
+              <p className="ml-auto hidden max-w-[45%] truncate text-[11px] text-[#7f9dab] 2xl:block">{TOOLS.find((t) => t.id === tool)?.hint}</p>
+            ) : null}
           </div>
 
           {/* body: tools + canvas on the left, Fields / AI panel on the right */}
-          <div className="flex min-h-0 flex-1 gap-4">
-            <div className="flex min-h-0 min-w-0 flex-1 gap-3">
-              <div data-tour="editor-tools" className="relative z-30 flex w-[68px] shrink-0 flex-col items-center gap-1.5 self-start rounded-[30px] border border-[#16324c] bg-[#0b1d33] px-2 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
+          <div className="flex min-h-0 min-w-0 flex-1 gap-2 lg:gap-4 xl:gap-2">
+            <div className="flex min-h-0 min-w-0 flex-1 gap-1 sm:gap-3 xl:gap-2">
+              <div data-tour="editor-tools" className="relative z-30 flex max-h-full w-[52px] shrink-0 flex-col items-center gap-1.5 self-start overflow-y-auto rounded-[30px] border border-[#16324c] bg-[#0b1d33] px-1 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.16)] sm:w-[68px] sm:overflow-visible sm:px-2 xl:w-12 xl:px-1 xl:py-1.5 xl:gap-1">
                 <button type="button" title="Select (V)" aria-label="Select (V)" aria-pressed={tool === "select"} onClick={() => setTool("select")} className={toolBtn(tool === "select")}><ToolbarSelectIcon className="h-6 w-6" /></button>
                 {imageApi ? (
                   <>
@@ -1705,7 +1696,7 @@ export default function SectionPdfEditor({
                 <span className="my-1 h-px w-7 shrink-0 rounded-full bg-[#21445f]" />
                 <button type="button" onClick={openOcr} disabled={(!info && !isLivePreview) || !!busy} aria-expanded={!!ocr} title="Recognise text in scanned pages (OCR)" aria-label="OCR" className={toolBtn(!!ocr)}><OcrIcon className="h-6 w-6" /></button>
                 {ocr ? (
-                  <div className="absolute left-full top-0 z-[80] ml-3 w-[340px] rounded-xl border border-[#2f5b75] bg-[#0e3250] p-3 text-white shadow-2xl">
+                  <div className="fixed left-2 right-2 top-20 z-[80] max-h-[75dvh] overflow-y-auto rounded-xl border border-[#2f5b75] bg-[#0e3250] p-3 text-white shadow-2xl sm:absolute sm:left-full sm:right-auto sm:top-0 sm:ml-3 sm:w-[340px]">
                     <div className="mb-2 flex items-center justify-between">
                       <p className="text-[11px] font-bold uppercase tracking-wide text-[#8faebb]">OCR</p>
                       <button type="button" onClick={() => setOcr(null)} aria-label="Close OCR" className="grid h-6 w-6 place-items-center rounded-full text-base text-[#c8dfe1] hover:bg-white/10">×</button>
@@ -1744,7 +1735,7 @@ export default function SectionPdfEditor({
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.6 }}
                       transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
-                      className={`${card} absolute right-3 top-3 z-20 hidden h-14 w-14 place-items-center text-[#c8dfe1] shadow-lg hover:bg-[#10294a] lg:grid`}
+                      className={`${card} absolute right-3 top-3 z-20 grid h-14 w-14 place-items-center text-[#c8dfe1] shadow-lg transition hover:bg-[#10294a]`}
                       aria-label="Open side panel"
                       title="Open side panel"
                     >
@@ -1963,21 +1954,16 @@ export default function SectionPdfEditor({
             {/* ---------- right: fields (hidden while the AI panel is open) ---------- */}
             <AnimatePresence initial={false}>
             {fieldsOpen && !aiFor ? (
-              <motion.div key="fields-dock" className="relative hidden min-h-0 lg:block"
-                style={{ flexShrink: 0 }}
-                initial={{ width: 0 }}
-                animate={{ width: Math.max(dockW, 340) }}
-                exit={{ width: 0 }}
-                transition={resizingRef.current ? { duration: 0 } : { duration: 0.5, ease: [0.32, 0.72, 0, 1] }}>
-              <motion.aside style={{ width: Math.max(dockW, 340), transformOrigin: "100% 0%" }}
+              <motion.aside key="fields-dock" aria-label="Fields" layout="size"
+                style={{ "--dock-width": `${dockW}px`, flexShrink: 0, transformOrigin: "100% 0%" }}
                 initial={{ opacity: 0, scale: 0.5, x: 24, y: -8 }}
                 animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
                 exit={{ opacity: 0, scale: 0.5, x: 24, y: -8, transition: { duration: 0.34, ease: [0.32, 0.72, 0, 1] } }}
-                transition={{ type: "spring", stiffness: 260, damping: 30, mass: 0.9, opacity: { duration: 0.22 } }}
-                className="absolute inset-y-0 right-0 flex min-h-0 flex-col rounded-2xl border border-[#16324c] bg-[#0a1f36]">
+                transition={resizingRef.current ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 30, mass: 0.9, opacity: { duration: 0.22 } }}
+                className="fixed inset-y-2 right-2 z-[80] flex w-[min(92vw,420px)] min-h-0 flex-col rounded-2xl border border-[#16324c] bg-[#0a1f36] shadow-2xl lg:relative lg:inset-auto lg:z-auto lg:w-[var(--dock-width)] lg:shrink-0 lg:shadow-none">
                 <div
                   title="Drag to resize"
-                  className="absolute inset-y-0 -left-2 z-20 w-2 cursor-col-resize touch-none rounded hover:bg-[#f84f63]/40"
+                  className="absolute inset-y-0 -left-2 z-20 hidden w-2 cursor-col-resize touch-none rounded hover:bg-[#f84f63]/40 lg:block"
                   onPointerDown={(e) => {
                     e.preventDefault();
                     resizingRef.current = true;
@@ -1998,7 +1984,7 @@ export default function SectionPdfEditor({
                       className="grid h-7 w-7 place-items-center rounded-full bg-[#f84f63] text-[#081f35] transition hover:bg-[#ff6377]"><CloseIcon className="h-4 w-4" /></button>
                   </div>
                 </div>
-                <div className="studio-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 pb-4">
+                <div className="fields-scroll studio-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 pb-4">
                   {![
                     ...(Array.isArray(schema?.general) ? schema.general : []),
                     ...(Array.isArray(schema?.sections) ? schema.sections.flatMap((item) => item?.fields || []) : []),
@@ -2049,15 +2035,14 @@ export default function SectionPdfEditor({
                   </div>
                 </div>
               </motion.aside>
-              </motion.div>
             ) : null}
             </AnimatePresence>
 
             {/* ---------- right: AI suggestions (takes the same slot as Fields) ---------- */}
             {aiFor ? (
               <aside
-                style={{ flex: `0 0 ${dockW}px`, width: dockW, minWidth: 340 }}
-                className="relative hidden min-h-0 flex-col rounded-2xl border border-[#16324c] bg-[#0a1f36] lg:flex"
+                style={{ '--dock-width': `${dockW}px` }}
+                className="fixed inset-y-2 right-2 z-[80] flex w-[min(92vw,420px)] min-h-0 flex-col overflow-y-auto rounded-2xl border border-[#16324c] bg-[#0a1f36] shadow-2xl lg:relative lg:inset-auto lg:z-auto lg:w-[var(--dock-width)] lg:shrink-0 lg:shadow-none"
               >
                 <AiSidePanel
                   file={imageApi?.getFile?.(aiFor) || null}

@@ -503,9 +503,9 @@ function ActionButton({ children, variant = "primary", className = "", ...props 
   );
 }
 
-function Labeled({ label, className = "", children }) {
+function Labeled({ label, className = "", fieldId, children }) {
   return (
-    <label className={`block ${className}`}>
+    <label data-field={fieldId} className={`block ${className}`}>
       <span className={LABEL}>{label}</span>
       {children}
     </label>
@@ -516,7 +516,7 @@ function Field({ field, value, onChange, readOnly = false }) {
   const label = `${field.label}${field.unit ? ` (${field.unit})` : ""}`;
   if (field.type === "textarea") {
     return (
-      <Labeled label={label} className={field.id === "applicant_address" ? "sm:col-span-2 xl:col-span-3" : ""}>
+      <Labeled fieldId={field.id} label={label} className={field.id === "applicant_address" ? "sm:col-span-2 xl:col-span-3" : ""}>
         <textarea
           className={`${INPUT} min-h-28 resize-y`}
           value={value ?? ""}
@@ -529,7 +529,7 @@ function Field({ field, value, onChange, readOnly = false }) {
   }
   if (field.type === "select") {
     return (
-      <Labeled label={label}>
+      <Labeled fieldId={field.id} label={label}>
         <select className={INPUT} value={value ?? ""} onChange={(e) => onChange(e.target.value)} disabled={readOnly}>
           {field.opts.map((option) => (
             <option key={option} value={option}>{option}</option>
@@ -539,7 +539,7 @@ function Field({ field, value, onChange, readOnly = false }) {
     );
   }
   return (
-    <Labeled label={label}>
+    <Labeled fieldId={field.id} label={label}>
       <input
         className={INPUT}
         type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
@@ -2019,14 +2019,14 @@ function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
   const st = STATUS[r.status] || STATUS.draft;
   const dates = cardDates(r, isActive, actions);
   return (
-    <article className="rg-card group relative flex flex-col rounded-2xl border border-[#2a5068] bg-[#0e3250]">
-      <div className="relative h-44 cursor-pointer overflow-hidden rounded-t-2xl bg-[#0a2744]" onClick={() => actions.open(r.id)}>
+    <article className="rg-card group relative flex flex-col rounded-2xl xl:min-w-0 xl:rounded-xl border border-[#2a5068] bg-[#0e3250] transition hover:border-[#2f5b75]">
+      <div className="relative h-44 xl:h-28 xl:rounded-t-xl cursor-pointer overflow-hidden rounded-t-2xl bg-[#0a2744]" onClick={() => actions.open(r.id)}>
         {r.thumb ? (
-          <img src={r.thumb} alt="" className="h-full w-full object-contain p-4" />
+          <img src={r.thumb} alt="" className="h-full w-full object-contain p-4 xl:p-2" />
         ) : (
           <div className="flex h-full items-center justify-center p-6"><BlueprintArt /></div>
         )}
-        <div className="absolute left-4 top-4 flex flex-wrap gap-2">
+        <div className="absolute left-4 top-4 xl:left-2 xl:top-2 flex flex-wrap gap-2">
           {r.status === "archived" ? <Chip>Archived</Chip> : (<>{r.axle && <Chip>{r.axle}</Chip>}{r.rev && <Chip>Rev {r.rev}</Chip>}</>)}
         </div>
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-[#0a2744]/70 opacity-0 backdrop-blur-sm transition group-hover:pointer-events-auto group-hover:opacity-100">
@@ -2046,10 +2046,10 @@ function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
             <Icon name="copy" />
           </button>
         </div>
-        <StarButton r={r} onUpdate={actions.update} className="absolute right-4 top-4 z-10" />
+        <StarButton r={r} onUpdate={actions.update} className="absolute right-4 top-4 xl:right-2 xl:top-2 z-10" />
       </div>
 
-      <div className="flex flex-1 flex-col p-5">
+      <div className="flex flex-1 flex-col p-5 xl:p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-2 text-[11px] font-semibold uppercase tracking-[.12em]" style={{ color: st.dot }}>
             <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: st.dot }} />
@@ -2058,10 +2058,10 @@ function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
           </span>
           <CardMenu r={r} folders={folders} open={menuOpen} setMenuId={setMenuId} actions={actions} />
         </div>
-        <h3 className="mt-3 truncate text-base font-semibold text-white" title={r.title}>{r.title}</h3>
+        <h3 className="mt-3 truncate xl:mt-1 xl:whitespace-normal xl:break-words xl:text-sm xl:leading-5 text-base font-semibold text-white" title={r.title}>{r.title}</h3>
         <p className="mt-1 text-xs text-[#c8dfe1]">Edited {timeAgo(r.updatedAt)} by <span className="text-[#c8dfe1]">{r.editor || "—"}</span></p>
-        <div className="mt-auto pt-5 flex flex-wrap items-end justify-between gap-3 text-xs text-[#9bbcc0]">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="mt-auto pt-5 xl:pt-2.5 flex flex-wrap items-end justify-between gap-3 text-xs text-[#9bbcc0]">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 xl:gap-x-3 xl:gap-y-1 xl:break-all xl:[&_svg]:size-4">
             <span className="flex items-center gap-1.5"><Icon name="doc" /> {r.sections} sections</span>
             <span className="flex items-center gap-1.5"><Icon name="image" /> {r.figures} figures</span>
             {r.pinned && <span className="flex items-center gap-1.5 text-[#77c2bd]"><Icon name="pin" /> Pinned</span>}
@@ -2082,13 +2082,13 @@ function ReportRow({ r, isActive, menuOpen, setMenuId, folders, actions }) {
   return (
     <div
       onClick={() => actions.open(r.id)}
-      className="flex cursor-pointer items-center gap-4 rounded-xl border border-[#2a5068] bg-[#0e3250] px-4 py-3 transition hover:border-[#2f5b75]"
+      className="flex cursor-pointer items-center gap-4 xl:gap-3 xl:py-2 rounded-xl border border-[#2a5068] bg-[#0e3250] px-4 py-3 transition hover:border-[#2f5b75]"
     >
-      <div className="flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#0a2744]">
+      <div className="flex h-12 w-16 xl:h-9 xl:w-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#0a2744]">
         {r.thumb ? <img src={r.thumb} alt="" className="h-full w-full object-contain" /> : <div className="h-full w-full p-1"><BlueprintArt /></div>}
       </div>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-white">{r.title}{isActive && <span className="ml-2 text-[10px] font-medium text-[#f84f63]">Current</span>}</p>
+        <p className="truncate xl:whitespace-normal xl:break-words text-sm font-semibold text-white" title={r.title}>{r.title}{isActive && <span className="ml-2 text-[10px] font-medium text-[#f84f63]">Current</span>}</p>
         <p className="mt-0.5 text-xs text-[#9bbcc0]">Edited {timeAgo(r.updatedAt)} by {r.editor || "â€”"}</p>
       </div>
       <span className="hidden items-center gap-2 text-[11px] font-semibold uppercase tracking-[.12em] sm:flex" style={{ color: st.dot }}>
@@ -2178,14 +2178,14 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
     ["starred", "Starred", "star", null],
   ];
   const TABS = [["viewed", "Recently viewed", "clock"], ["shared", "Shared with me", "users"], ["pinned", "Pinned", "pin"]];
-  const navBtn = (on) => `flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${on ? "bg-[#16415f] font-semibold text-white ring-1 ring-[#f84f63]/60" : "text-[#c8dfe1] hover:bg-white/5 hover:text-white"}`;
+  const navBtn = (on) => `flex w-full items-center gap-3 rounded-lg px-3 py-2.5 xl:gap-2 xl:px-2 xl:py-1.5 xl:text-[13px] text-sm transition ${on ? "bg-[#16415f] font-semibold text-white ring-1 ring-[#f84f63]/60" : "text-[#c8dfe1] hover:bg-white/5 hover:text-white"}`;
   const label = "px-3 pb-2 text-[11px] font-semibold uppercase tracking-[.14em] text-[#7f9fae]";
 
   return (
-    <div className="flex h-[calc(100vh-90px)] overflow-hidden rounded-2xl border border-[#2a5068] bg-[#0b2b47]">
+    <div className="flex h-[calc(100dvh-90px)] min-h-[320px] xl:h-full xl:min-h-0 overflow-hidden rounded-2xl border border-[#2a5068] bg-[#0b2b47]">
       {/* Left panel */}
-      <aside data-tour="sidebar-steps" className="hidden w-60 shrink-0 flex-col border-r border-[#2a5068]/60 bg-[#0a2744] md:flex">
-        <div className="flex-1 overflow-y-auto px-3 py-5">
+      <aside data-tour="sidebar-steps" className="hidden w-60 xl:w-48 xl:[&_svg]:size-4 shrink-0 flex-col border-r border-[#2a5068]/60 bg-[#0a2744] md:flex">
+        <div className="flex-1 overflow-y-auto px-3 py-5 xl:min-h-0 xl:p-2.5">
           <p className={label}>Navigation</p>
           <div className="space-y-1">
             {NAV.map(([key, text, icon, count]) => (
@@ -2197,7 +2197,7 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
             ))}
           </div>
 
-          <div className="mb-2 mt-8 flex items-center justify-between pr-2">
+          <div className="mb-2 mt-8 xl:mt-4 flex items-center justify-between pr-2">
             <p className={label}>Project folders</p>
             <button onClick={openFolderModal} title="New folder" className="rounded p-1 text-[#9bbcc0] hover:bg-white/10 hover:text-white">
               <Icon name="folderPlus" className="h-[18px] w-[18px]" />
@@ -2214,7 +2214,7 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
             ))}
           </div>
         </div>
-        <div className="border-t border-[#2a5068]/60 px-5 py-4">
+        <div className="border-t border-[#2a5068]/60 px-5 py-4 xl:p-3">
           <p className={`${label} px-0`}>Workspaces</p>
           <div className="flex items-center gap-3 text-[#c8dfe1]">
             <Icon name="building" className="h-6 w-6" />
@@ -2228,8 +2228,8 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
 
       {/* Main */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div data-tour="dashboard-actions" className="flex items-center gap-3 border-b border-[#2a5068]/60 px-5 py-4">
-          <div className="relative flex-1">
+        <div data-tour="dashboard-actions" className="flex flex-wrap items-center gap-3 border-b border-[#2a5068]/60 px-3 py-3 sm:flex-nowrap sm:px-5 sm:py-4 xl:gap-2 xl:px-3 xl:py-2 xl:[&_input]:h-9 xl:[&_input]:py-1 xl:[&>button]:h-9 xl:[&>button]:px-3 xl:[&>button]:py-1">
+          <div className="relative min-w-0 flex-1 basis-full sm:basis-auto">
             <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8fa9b5]"><Icon name="search" className="h-5 w-5" /></span>
             <input
               ref={searchRef}
@@ -2245,7 +2245,7 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
           </button>
         </div>
 
-        <div data-tour="dashboard-filters" className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div data-tour="dashboard-filters" className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 xl:gap-2 xl:px-3 xl:py-2 xl:[&_button]:h-8 xl:[&_button]:px-2.5 xl:[&_button]:py-1 xl:[&_select]:h-8 xl:[&_select]:py-1 xl:[&_select]:text-xs xl:[&_button]:text-[13px] xl:[&_svg]:size-4">
           <div className="flex flex-wrap items-center gap-1">
             <select value={scope} onChange={(e) => setScope(e.target.value)} className={`${DASH_SELECT} md:hidden`} aria-label="Section">
               {NAV.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
@@ -2281,7 +2281,7 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
           </div>
         </div>
 
-        <div data-tour="saved-reports" className="flex-1 overflow-y-auto px-5 pb-8 pt-3">
+        <div data-tour="saved-reports" className="flex-1 overflow-y-auto px-5 pb-8 xl:min-h-0 xl:px-3 xl:pb-3">
           {visible.length === 0 ? (
             <div className="mt-6 rounded-xl border border-dashed border-[#2f5b75] p-10 text-center text-sm text-[#a9c1ca]">
               {tab === "shared"
@@ -2291,7 +2291,7 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
                   : "No reports match these filters."}
             </div>
           ) : view === "grid" ? (
-            <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid gap-5 lg:grid-cols-2 xl:gap-3 xl:grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))]">
               {visible.map((r) => (
                 <ReportCard key={r.id} r={r} isActive={r.id === activeId} menuOpen={menuId === r.id} setMenuId={setMenuId} folders={folders} actions={actions} />
               ))}
@@ -3799,7 +3799,7 @@ export default function ReportGenix() {
 
   const navClass = (active) => `rounded-md px-3 py-2 text-sm font-medium transition ${active ? "bg-[#f84f63] text-[#0a1f36]" : "text-[#c6dce2] hover:bg-white/5 hover:text-white"}`;
   const workspaceClass = route === "dashboard"
-    ? "px-4 py-4 sm:px-6"
+    ? "px-4 py-4 sm:px-6 xl:px-3 xl:py-2"
     : route === "section"
       ? "w-full px-0 py-0 sm:px-1 sm:py-1 lg:px-1"
       : "w-full px-4 py-6 sm:px-6 sm:py-8 lg:px-6";
@@ -4031,7 +4031,7 @@ export default function ReportGenix() {
   const projectFieldsBlock = (
     <details open className="rounded-xl border border-[#2a5068] bg-[#0a2744]/60">
       <summary className="cursor-pointer select-none px-3 py-2.5 text-[11px] font-bold uppercase tracking-wide text-[#c8dfe1]">Project</summary>
-      <div className={`grid gap-3 border-t border-[#2a5068] p-2 ${PANEL_COMPACT}`}>
+      <div className={`project-fields-grid grid gap-3 border-t border-[#2a5068] p-2 ${PANEL_COMPACT}`}>
         {raeField && (
           <Labeled label={raeField.label + (raeField.unit ? " (" + raeField.unit + ")" : "") + " Lookup"}>
             <div className="min-w-0 space-y-1">
@@ -4065,15 +4065,15 @@ export default function ReportGenix() {
     </details>
   );
 
-  // Front page -> Project fields. Summary of Compliance -> Libraries. Every other page -> no fields panel.
-  const sectionFieldsPanel = isFrontPage
-    ? <div className="space-y-3">{projectFieldsBlock}</div>
-    : isCompliancePage
-      ? <div className="space-y-3">{librariesBlock}</div>
-      : null;
+  const sectionFieldsPanel = (
+    <div className="space-y-3">
+      {projectFieldsBlock}
+      {isCompliancePage && librariesBlock}
+    </div>
+  );
   return (
     <Shell>
-        <div>
+        <div className={route === "dashboard" || route === "section" ? "xl:flex xl:h-dvh xl:flex-col [&>header]:shrink-0" : undefined}>
        {(restoreState.status === "error" || restoreState.status === "list-error") && (
          <div role="status" className="fixed left-1/2 top-3 z-[100] flex -translate-x-1/2 items-center gap-3 rounded-lg border border-[#2f5b75] bg-[#081c33] px-4 py-3 text-sm text-white shadow-xl">
            {restoreState.status === "list-error" ? "Unable to connect to the report service." : "Some images could not be loaded. Retry to resume saving."}
@@ -4083,7 +4083,7 @@ export default function ReportGenix() {
            }}>Retry</button>
          </div>
        )}
-       <header className={`sticky top-0 z-30 w-full min-w-0 border-b border-white/5 bg-[#030b14]/95 backdrop-blur ${route === "section" ? "px-2 py-1 sm:px-4 lg:px-6" : "px-2 py-2.5 sm:px-4 lg:px-6"}`}>
+       <header className={`sticky top-0 z-30 w-full min-w-0 border-b border-white/5 bg-[#030b14]/95 backdrop-blur ${route === "section" ? "editor-header px-2 py-1 sm:px-4 lg:px-6" : route === "dashboard" ? "editor-header px-2 py-2.5 sm:px-4 lg:px-6" : "px-2 py-2.5 sm:px-4 lg:px-6"}`}>
   <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 sm:gap-3">
     <Link href="/dashboard" onClick={goToDashboard} className="flex shrink-0 items-center gap-4">
       <img src="/csa_logo.webp" alt="CSA Engineering" className="h-10 w-auto object-contain" />
@@ -4135,7 +4135,7 @@ export default function ReportGenix() {
     </div>
   </div>
 </header>
-        <div className={workspaceClass}>
+        <div className={workspaceClass + (route === "dashboard" || route === "section" ? " xl:flex xl:min-h-0 xl:flex-1 xl:flex-col" : "")}>
           <div data-tour="page-header" className={`${route === "dashboard" || route === "section" ? "hidden " : ""}${pageHeaderClass}`}><div>{route !== "section" && <p className={EYEBROW}>{route === "home" ? "Project information" : route === "projects" ? "Project" : route === "help" ? "Help & documentation" : "Report issue"}</p>}<h1 className="mt-1 text-2xl font-semibold text-white">{route === "home" ? "Report details" : route === "projects" ? "Materials & compliance" : route === "help" ? "Help & documentation" : "Review and export"}</h1></div><div className="flex flex-wrap gap-2 lg:hidden"><Link href="/" className={navClass(route === "home")}>Project</Link><Link href="/studio" className={navClass(false)}>Studio</Link><Link href="/help" className={navClass(route === "help")}>Help</Link><Link href="/issue" className={navClass(route === "issue")}>Preview and Download</Link></div></div>
 
           <nav className={`${route === "dashboard" || route === "section" ? "hidden " : ""}flex items-center gap-1 text-xs text-[#8fbcc0] mt-4 ml-2`} aria-label="Breadcrumb">
@@ -4152,7 +4152,7 @@ export default function ReportGenix() {
             ))}
           </nav>
           {route === "dashboard" && (
-            <div>
+            <div className="xl:min-h-0 xl:flex-1">
               <Dashboard
                 reports={reports}
                 folders={folders}
@@ -4217,7 +4217,7 @@ export default function ReportGenix() {
           {route === "projects" && <div data-tour="project-libraries" className="space-y-6"><MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} /><ComplianceEditor rows={standards} setRows={setStandards} catalog={standardsCatalog} request={request} /></div>}
 
           {route === "section" && (
-            <div className="h-[calc(100dvh-52px)] min-h-[420px]">
+            <div className="h-[calc(100dvh-52px)] min-h-[300px] xl:h-auto xl:min-h-0 xl:flex-1">
               {schema && activeSection && (
                 <SectionPdfEditor
                   section={activeSection}

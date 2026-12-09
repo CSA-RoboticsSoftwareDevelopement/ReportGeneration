@@ -937,13 +937,13 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
 
   return (
     <div
-      className={`flex flex-col overflow-hidden border border-[#2a5068] bg-[#071a2d] ${full ? "fixed inset-0 z-[90] h-screen" : "h-full rounded-2xl"}`}
+      className={`flex flex-col overflow-hidden border border-[#2a5068] bg-[#071a2d] ${full ? "fixed inset-0 z-[90] h-[100dvh]" : "h-full rounded-2xl"}`}
       style={full ? { animation: "iePop .18s ease-out" } : undefined}
     >
       <style>{`@keyframes iePop{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}`}</style>
 
       {/* ---------------- top bar ---------------- */}
-      <div className="flex items-center gap-2 border-b border-[#2a5068]/50 bg-[#0a2744]/80 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#2a5068]/50 bg-[#0a2744]/80 px-3 py-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-white">{title || "Image editor"}</p>
           <p className="hidden text-[11px] text-[#7f9fae] sm:block">{size.w} × {size.h}px · {Math.round(scale * 100)}% view</p>
@@ -1088,7 +1088,7 @@ export default function ImageEditor({ imageUrl, initialState, title, onSave, onC
         {/* layers card */}
         {showLayers && (
           <div
-            className="absolute left-3 top-3 z-10 flex w-56 flex-col overflow-hidden rounded-2xl border border-[#2a5068] bg-[#061523]/90 shadow-2xl backdrop-blur"
+            className="absolute left-3 top-3 z-10 flex w-[min(14rem,70%)] flex-col overflow-hidden rounded-2xl border border-[#2a5068] bg-[#061523]/90 shadow-2xl backdrop-blur"
             style={{ maxHeight: `calc(100% - ${avail.dock + 36}px)` }}
           >
             <div className="flex items-center justify-between px-3 py-2.5">
