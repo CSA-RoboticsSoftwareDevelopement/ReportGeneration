@@ -63,6 +63,21 @@ def _register_cover_title_font():
 
 COVER_TITLE_FONT = _register_cover_title_font()
 
+COVER_TITLE_DEFAULT = "Certificate of Conformity"
+COVER_TITLE_LEFT, COVER_TITLE_RIGHT = 190, 32   # the logo ends at x=182; the title ends 32pt from the page edge
+
+
+def cover_title_fit(text, width_of):
+    """The cover title in capitals, and the scale (1 or less) that keeps it on one line beside the logo.
+
+    The first letter is always 36pt and the rest 22pt. When the text is too long for the space, both
+    sizes shrink together. width_of(character, size) measures one character in the cover font.
+    """
+    title = " ".join(str(text or "").split()).upper() or COVER_TITLE_DEFAULT.upper()
+    room = W - COVER_TITLE_RIGHT - COVER_TITLE_LEFT
+    natural = sum(width_of(ch, 36 if i == 0 else 22) for i, ch in enumerate(title))
+    return title, (min(1.0, room / natural) if natural else 1.0)
+
 
 # ----------------------------------------------------------------- schema
 def F(id, label, type="text", default="", opts=None, unit=""):
@@ -78,6 +93,7 @@ GENERAL = [
     F("client", "Client (short name)", default="ATT"),
     F("project_name", "Project name"),
     F("cert_no", "Certification No."),
+    F("cert_title", "Certificate title", default="Certificate of Conformity"),
     F("report_title", "Report title"),
     F("date", "Report date", "date"),
     F("atm", "ATM", "number", unit="kg"),
@@ -365,12 +381,12 @@ class NumCanvas(rl_canvas.Canvas):
         if os.path.isfile(LOGO):
             c.drawImage(LOGO, 76, H - 100, 106, 58, mask="auto", preserveAspectRatio=True, anchor="w")
         c.setFillColor(colors.black)
-        title = "CERTIFICATE OF CONFORMITY"
-        right_margin = 32
-        title_width = sum(c.stringWidth(ch, COVER_TITLE_FONT, 36 if i == 0 else 22) for i, ch in enumerate(title))
-        x, base = W - right_margin - title_width, H - 82
+        title, scale = cover_title_fit(self.meta.get("cert_title"), lambda ch, size: c.stringWidth(ch, COVER_TITLE_FONT, size))
+        title_width = sum(c.stringWidth(ch, COVER_TITLE_FONT, (36 if i == 0 else 22) * scale) for i, ch in enumerate(title))
+        room = W - COVER_TITLE_RIGHT - COVER_TITLE_LEFT
+        x, base = COVER_TITLE_LEFT + (room - title_width) / 2, H - 82   # centred in the space beside the logo
         for i, ch in enumerate(title):
-            size = 36 if i == 0 else 22
+            size = (36 if i == 0 else 22) * scale
             c.setFont(COVER_TITLE_FONT, size)
             c.drawString(x, base, ch)
             x += c.stringWidth(ch, COVER_TITLE_FONT, size)
@@ -1603,7 +1619,7 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
     else:
         qr = images["qr"]
     meta = {"footer": [part("rae_no", "RAE No."), part("applicant", "Applicant"), part("project_name", "Project name"), ("Certification Report", True)],
-            "cover": cover, "qr": qr, "default_qr": default_qr}
+            "cover": cover, "qr": qr, "default_qr": default_qr, "cert_title": c.raw("cert_title")}
     canvas = functools.partial(NumCanvas, meta=meta, section_pages=section_pages, toc_pages=toc_pages,
                                ops=_page_ops(c.d.get("pgops"), c.d))
     doc.build(story, canvasmaker=canvas)
@@ -2200,9 +2216,10 @@ def build_word_template(data, images, selected, layout, extras, removed):
     set_cell_margins(cell1)
     p1 = cell1.paragraphs[0]
     p1.alignment = CENTER
-    run = p1.add_run("CERTIFICATE OF CONFORMITY")
+    cert_title = " ".join(str(data.get("cert_title") or "Certificate of Conformity").split()).upper()
+    run = p1.add_run(cert_title)
     run.bold = True
-    run.font.size = Pt(16)
+    run.font.size = Pt(16 if len(cert_title) <= 28 else max(8.0, 16 * 28 / len(cert_title)))  # shrink long titles to stay on one line
     run.font.color.rgb = NAVY
 
     # ---------- 2. Spacer ----------

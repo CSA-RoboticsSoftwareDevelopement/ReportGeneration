@@ -12,6 +12,7 @@ import { createContext, Fragment, memo, useCallback, useContext, useEffect, useL
 const ASSET = "/api/report-assets/";
 const PX = 4 / 3; // CSS px per pt
 const PAGE_W = 612, PAGE_H = 792, BAR = 54, FX = 90, FW = 468, FRAME_TOP = 138, FRAME_H = 584;
+const TITLE_LEFT = 190, TITLE_RIGHT = 32; // space for the cover title: right of the logo, left of the page edge (same as the engine)
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const NAVY = "#00205B", BLUE = "#4F81BD", HEAD = "#95B3D7", GREY = "#9A9A9A";
 const FAMILY = { c: "Carlito, Calibri, sans-serif", h: "Helvetica, Arial, sans-serif", t: "'Times New Roman', Times, serif", m: "'Courier New', Courier, monospace" };
@@ -33,6 +34,8 @@ const FONT_CSS =
   ".rg-live [data-page=\"0\"] [data-pid]:has(:is([data-f='applicant'],[data-f='applicant_address'],[data-f='project_name'],[data-f='cert_no'])) [data-f]{font-weight:400 !important}" +
   // Cover page revision table: the typed values (R0, date, Initial Release, HK, Checked by) are normal weight; the header row stays bold.
   ".rg-live [data-page=\"0\"] td [data-f]{font-weight:400 !important}" +
+  ".rg-live [data-fit]{display:inline-block;white-space:nowrap;line-height:1;text-transform:uppercase;font-family:Verdana,sans-serif;font-size:calc(22pt*var(--ct,1))}" +
+  ".rg-live [data-fit]:not([data-empty='1'])::first-letter{font-size:calc(36pt*var(--ct,1))}" +
   ".rg-edit [data-f]{cursor:text;border-radius:2px;background:#e8f0fa;box-shadow:inset 0 -1.5px 0 #4F81BD;-webkit-box-decoration-break:clone;box-decoration-break:clone}" +
   ".rg-edit [data-f]:hover{background:#d4e3f5}" +
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
@@ -462,7 +465,8 @@ function patch(root, data, toc, editable, only = null) {
     const key = el.dataset.f;
     if (el === document.activeElement) return; // don't fight the caret
     let v;
-    if (!(key in data)) {
+    if (!(key in data) && el.dataset.d !== undefined) v = el.dataset.d; // reports saved before the field existed show its default
+    else if (!(key in data)) {
       // Blank fields are often omitted from report data. The server already
       // rendered their grey hint; mark it as empty so the first click replaces
       // the hint instead of inserting the value into it. Keep actual schema
@@ -472,6 +476,7 @@ function patch(root, data, toc, editable, only = null) {
     } else {
       v = String(data[key] ?? "").trim();
     }
+    if (!v && el.dataset.d) v = el.dataset.d; // a cleared title goes back to its default wording
     if ((key === "date" || key === "rev_date") && /^\d{4}-\d{2}-\d{2}$/.test(v)) v = `${v.slice(8)}-${v.slice(5, 7)}-${v.slice(0, 4)}`;
     if (el.dataset.v === v) return; // unchanged: leave the DOM alone
     el.dataset.v = v;
@@ -487,6 +492,18 @@ function patch(root, data, toc, editable, only = null) {
   if (!only) root.querySelectorAll("[data-toc]").forEach((el) => {
     const t = String(toc[el.dataset.toc] ?? "");
     if (el.textContent !== t) el.textContent = t;
+  });
+}
+
+// The cover title always stays on one line: when the text is too long for the space beside the logo,
+// both letter sizes shrink together (the first letter stays bigger).
+function fitCoverTitle(root) {
+  root?.querySelectorAll("[data-fit]").forEach((el) => {
+    const room = el.parentElement?.clientWidth || 0;
+    if (!room) return;
+    el.style.setProperty("--ct", "1");
+    const natural = el.scrollWidth;
+    el.style.setProperty("--ct", natural > room ? String((room / natural) * 0.995) : "1");
   });
 }
 
@@ -530,8 +547,8 @@ function Chrome({ n, total, cover, data, qr, defaultQr }) {
         <>
           <img src={`${ASSET}watermark.png`} alt="" style={abs({ left: pt(125), top: pt(206), width: pt(414), height: pt(334), objectFit: "contain", opacity: 0.5 })} />
           <img src={`${ASSET}logo.png`} alt="CSA Engineering" style={abs({ left: pt(76), top: pt(42), width: pt(106), height: pt(58), objectFit: "contain", objectPosition: "left center" })} />
-          <div style={abs({ right: pt(32), bottom: pt(PAGE_H - 82 - 7.5), fontFamily: "Verdana, sans-serif", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" })}>
-            <span style={{ fontSize: pt(36) }}>C</span><span style={{ fontSize: pt(22) }}>ERTIFICATE OF CONFORMITY</span>
+          <div style={abs({ left: pt(TITLE_LEFT), right: pt(TITLE_RIGHT), bottom: pt(PAGE_H - 82 - 7.5), textAlign: "center", fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" })}>
+            <div data-f="cert_title" data-fit="1" data-l="Certificate of Conformity" data-d="Certificate of Conformity" />
           </div>
           <div style={abs({ left: pt(90), top: pt(636), ...carl(10.6, 12.75) })}>
             {["Composite Structures Australia Pty Ltd", "www.csaengineering.com.au", "info@csaengineering.com.au", "8/8 Christensen Road, Stapylton Qld 4207.", "P: +61 452 292 355"].map((t) => <div key={t}>{t}</div>)}
@@ -1604,7 +1621,7 @@ const stylePara = (patch) => {
     return typed;
   };
   useEffect(() => () => clearTimeout(flushTimer.current), []);
-  useLayoutEffect(() => { if (viewRef.current) patch(viewRef.current, { ...data, ...typedRef.current }, toc, editable); });
+  useLayoutEffect(() => { if (viewRef.current) { patch(viewRef.current, { ...data, ...typedRef.current }, toc, editable); fitCoverTitle(viewRef.current); } });
 
   // Date fields: the browser's own calendar, anchored on the clicked value (stored as yyyy-mm-dd).
   const pickDate = (el) => {
@@ -1683,6 +1700,7 @@ const stylePara = (patch) => {
       if (!value.trim()) el.replaceChildren(); // drop the stray <br> so :empty shows the hint again
       typedRef.current[key] = value;
       patch(viewRef.current, { [key]: value }, toc, editable, key);
+      if (key === "cert_title") fitCoverTitle(viewRef.current); // keep it on one line while typing
       clearTimeout(flushTimer.current);
       flushTimer.current = setTimeout(flush, 250);
     },
@@ -1695,7 +1713,7 @@ const stylePara = (patch) => {
       requestAnimationFrame(() => {
         if (editing()) return;
         if (pendingRef.current) { setBlocks(pendingRef.current); pendingRef.current = null; }
-        else if (viewRef.current) patch(viewRef.current, { ...data, ...justTyped }, toc, editable); // restore placeholder if left empty
+        else if (viewRef.current) { patch(viewRef.current, { ...data, ...justTyped }, toc, editable); fitCoverTitle(viewRef.current); } // restore placeholder if left empty
       });
     },
   } : {};
