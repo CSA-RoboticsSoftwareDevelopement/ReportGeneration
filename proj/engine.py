@@ -93,8 +93,7 @@ GENERAL = [
     F("client", "Client (short name)", default="ATT"),
     F("project_name", "Project name"),
     F("cert_no", "Certification No."),
-    F("cert_title", "Certificate title", default="Certificate of Conformity"),
-    F("report_title", "Report title"),
+ 
     F("date", "Report date", "date"),
     F("atm", "ATM", "number", unit="kg"),
     F("axle_type", "Axle type", "select", "Dual Axle", ["Dual Axle", "Single Axle", "Tri Axle"]),
