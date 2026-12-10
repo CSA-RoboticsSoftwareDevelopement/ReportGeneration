@@ -207,7 +207,7 @@ function Para({ b }) {
   const rev = useContext(ParaRevCtx)[b.pid] || 0;
   if (!s) return <div key={rev} data-pid={b.pid || undefined} data-bullet={b.bullet ? "1" : undefined} style={{ position: "relative" }}>
     {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
-      onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
+      onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`${b.pid.includes("__blank_") ? "para__" : "para_hidden__"}${b.pid}`, b.pid.includes("__blank_") ? "" : "1"); }}>
       <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
     </button>}
     <div dangerouslySetInnerHTML={html} />
@@ -226,7 +226,7 @@ function Para({ b }) {
         data-bullet-indent={b.bi || 0}
         style={{ ...font, position: "relative", color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined }}>
         {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
-          onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
+          onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`${b.pid.includes("__blank_") ? "para__" : "para_hidden__"}${b.pid}`, b.pid.includes("__blank_") ? "" : "1"); }}>
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
         </button>}
         <div dangerouslySetInnerHTML={html} />
@@ -776,7 +776,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       } else {
         out.push([...carry, ...p]); meta.push({ sec, rel }); carry = [];
       }
-      ops.blank.forEach((o, op) => { if (!o.at && o.sec === sec && o.rel === rel) { out.push([]); meta.push({ sec, rel, blank: true, op, id: o.id || `legacy-${op}`, title: o.title || "Add a title here" }); } });
+      ops.blank.forEach((o, op) => { if (!o.at && o.sec === sec && o.rel === rel) { out.push([]); meta.push({ sec, rel, blank: true, op, id: o.id || `legacy-${op}`, title: o.title || "" }); } });
     });
     if (carry.length) { out.push(carry); meta.push({ sec: "", rel: 0 }); }
     return { pages: out, pageMeta: meta };
@@ -805,13 +805,27 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const addPageAfter = (m, k) => { if (onAddSubsection?.(pageSectionRef.current[k] || m?.sec)) return; addBlankAfter(m, k); };
   const deletePage = (m, k) => {
     const bid = Number.isFinite(k) ? blankIdOf(k) : "";
-    setPageDelete({ meta: m, blankId: bid });
+    setPageDelete({ meta: m, blankId: bid || (m?.blank ? m.id : ""), pageIndex: k });
   };
   const confirmDeletePage = () => {
     if (!pageDelete) return;
-    const { meta: m, blankId: bid } = pageDelete;
+    const { meta: m, blankId: bid, pageIndex } = pageDelete;
     const o = parseOps(data.pgops);
-    if (bid) o.blank = o.blank.filter((x) => x.id !== bid);
+    if (bid) {
+      for (const overlay of editorOverlays[pageIndex] || []) {
+        if (overlay.kind === "text") onTextRemove?.(overlay.id);
+        else onOverlayTableRemove?.(overlay.id);
+      }
+      const suffix = `__blank_${bid}`;
+      for (const [key, value] of Object.entries(data)) {
+        if (key.startsWith("img_after__") && String(value).endsWith(suffix)) {
+          const id = key.slice("img_after__".length);
+          onImageAction?.("remove", id, pageSection[pageIndex] || m.sec);
+        }
+        if (key.endsWith(suffix) && /^(para__|para_hidden__|para_align__|pstyle__|pinline__)/.test(key)) onFieldChange?.(key, undefined);
+      }
+      o.blank = o.blank.filter((x) => x.id !== bid);
+    }
     else if (m.blank) o.blank.splice(m.op, 1); else o.del.push({ sec: m.sec, rel: m.rel });
     onFieldChange?.("pgops", JSON.stringify(o));
     setPageDelete(null);
@@ -1079,6 +1093,18 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     return { x, y };
   };
   const beginPlacement = (event) => {
+    if (!toolMode && embedded && editable && event.button === 0 && !event.target.closest?.("[data-tool-overlay], [contenteditable], [data-pid], button, img")) {
+      const pageEl = event.target.closest?.("[data-page]");
+      const index = Number(pageEl?.dataset.page);
+      if (pageEl && (blankIdOf(index) || pageMeta[index]?.blank)) {
+        const { x, y } = placementPoint(event, pageEl);
+        if (x >= FX && x <= FX + FW && y >= FRAME_TOP && y <= FRAME_TOP + FRAME_H) {
+          const sec = pageSection[index] || "", first = pageSection.indexOf(sec);
+          onToolPlace?.({ kind: "text", page: index + 1, sec, rel: first < 0 ? 0 : index - first, x, y, w: FX + FW - x, h: 18 });
+          return;
+        }
+      }
+    }
     if (!toolMode || !embedded || event.button !== 0 || event.target.closest?.("[data-tool-overlay]")) return;
     const pageEl = event.target.closest?.("[data-page]");
     if (!pageEl || !viewRef.current?.contains(pageEl)) return;
@@ -1283,6 +1309,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       if (typeof st.bold === "boolean") css.push(`font-weight:${st.bold ? 700 : 400}`);
       if (typeof st.italic === "boolean") css.push(`font-style:${st.italic ? "italic" : "normal"}`);
       if (typeof st.underline === "boolean") css.push(`text-decoration:${st.underline ? "underline" : "none"}`);
+      if (st.strike) css.push(`text-decoration-line:${st.underline ? "underline line-through" : "line-through"}`);
       if (/^#[0-9a-f]{6}$/i.test(st.color || "")) css.push(`color:${st.color}`);
       if (/^#[0-9a-f]{6}$/i.test(st.bg || "")) css.push(`background-color:${st.bg}`);
       const raw = escapeHtml(source.slice(start, end));
@@ -1453,11 +1480,12 @@ const stylePara = (patch) => {
   const selection = window.getSelection();
   const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
   const hasSel = range && !range.collapsed && el.contains(range.startContainer) && el.contains(range.endContainer);
+  if (patch.strike !== undefined && !hasSel) return;
 
   if (hasSel) {
     const key = Object.keys(patch)[0];
     let value = patch[key];
-    if (typeof value === "boolean") value = !selectionHas(range, el, key);
+    if (typeof value === "boolean" && key !== "strike") value = !selectionHas(range, el, key);
     const { start, end } = textOffsets(el, range);
     const text = overlay ? el.textContent : el.innerText;
     const prior = overlay ? readInlineRuns(el)
@@ -1659,6 +1687,55 @@ const stylePara = (patch) => {
   };
 
   const editHandlers = editable ? {
+    onPaste: (e) => {
+      const el = e.target.closest?.("[data-added-text], [data-pid]");
+      const pageEl = e.target.closest?.("[data-page]");
+      const index = Number(pageEl?.dataset.page);
+      if (!el?.isContentEditable || !pageEl || !(blankIdOf(index) || pageMeta[index]?.blank)) return;
+      const text = e.clipboardData?.getData("text/plain");
+      if (text == null || text === "") return;
+      e.preventDefault();
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || !el.contains(selection.anchorNode)) return;
+      const range = selection.getRangeAt(0);
+      range.deleteContents();
+      const html = e.clipboardData?.getData("text/html");
+      const fragment = document.createDocumentFragment();
+      if (html) {
+        const parsed = new DOMParser().parseFromString(html, "text/html");
+        const visit = (node, inherited = {}) => {
+          if (node.nodeType === Node.TEXT_NODE) {
+            if (!node.nodeValue) return;
+            const span = document.createElement("span");
+            span.dataset.rgInline = "1"; span.dataset.rgStyle = JSON.stringify(inherited);
+            span.innerHTML = inlineHtml(node.nodeValue, [{ start: 0, end: node.nodeValue.length, style: inherited }], true);
+            fragment.appendChild(span);
+            return;
+          }
+          if (node.nodeType !== Node.ELEMENT_NODE) return;
+          const tag = node.tagName.toLowerCase();
+          if (["script", "style", "meta", "link"].includes(tag)) return;
+          if (tag === "br") { fragment.appendChild(document.createTextNode("\n")); return; }
+          const style = { ...inherited }, css = node.style;
+          if (tag === "b" || tag === "strong" || css.fontWeight === "bold" || Number(css.fontWeight) >= 600) style.bold = true;
+          if (tag === "i" || tag === "em" || css.fontStyle === "italic") style.italic = true;
+          if (tag === "u" || css.textDecoration.includes("underline")) style.underline = true;
+          const size = parseFloat(css.fontSize);
+          if (size && /^(pt|px)$/.test(css.fontSize.slice(String(size).length))) style.size = Math.max(6, Math.min(36, size * (css.fontSize.endsWith("px") ? 0.75 : 1)));
+          if (/^#[0-9a-f]{6}$/i.test(css.color)) style.color = css.color;
+          const block = ["p", "div", "li", "tr"].includes(tag);
+          if (block && fragment.lastChild && !fragment.lastChild.textContent.endsWith("\n")) fragment.appendChild(document.createTextNode("\n"));
+          for (const child of node.childNodes) visit(child, style);
+        };
+        for (const child of parsed.body.childNodes) visit(child);
+      }
+      if (!fragment.hasChildNodes()) fragment.appendChild(document.createTextNode(text.replace(/\r\n?/g, "\n")));
+      const last = fragment.lastChild;
+      range.insertNode(fragment);
+      range.setStartAfter(last); range.collapse(true);
+      selection.removeAllRanges(); selection.addRange(range);
+      if (paraTool?.kind === "overlay" && paraTool.el === el) saveAddedText(paraTool, paraTool.st, paraTool.align, el.innerText);
+    },
     // One click edits: focus the field ourselves and put the caret where clicked (or clear the placeholder).
     onMouseDown: (e) => {
       if (!e.target.closest?.("[data-img]")) setSelImg(null);
@@ -2092,7 +2169,7 @@ const stylePara = (patch) => {
               return <div data-pid={pid} data-tool-overlay style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), color: saved.color || "#000000", background: saved.bg || undefined,
                 fontFamily: FAMILY[{ carlito: "c", helvetica: "h", times: "t", courier: "m" }[family]] || FAMILY.c, fontSize: pt(Number(saved.size) || 10.5), lineHeight: pt(Math.round((Number(saved.size) || 10.5) * 1.24 * 100) / 100),
                 fontWeight: saved.bold ? 700 : 400, fontStyle: saved.italic ? "italic" : "normal", textDecoration: saved.underline ? "underline" : "none", textAlign: align }}>
-                {data[`para__${pid}`] || pageMeta[k].title}
+                {data[`para__${pid}`] ?? pageMeta[k].title}
               </div>;
             })() : null}
             {/* clip only vertically (content past the page bottom); let field highlights/outlines spill a little sideways */}
@@ -2142,7 +2219,7 @@ style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.le
             className="w-14 rounded border border-[#2f5b75] bg-[#16415f] px-1 py-1 text-xs text-white">
             {[...new Set([8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, paraTool.st.size])].sort((x, y) => x - y).map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
-         {[["bold", "B", "Bold", "font-bold"], ["italic", "I", "Italic", "italic"], ["underline", "U", "Underline", "underline"]].map(([k, label, title, cls]) => {
+         {[["bold", "B", "Bold", "font-bold"], ["italic", "I", "Italic", "italic"], ["underline", "U", "Underline", "underline"], ["strike", "S", "Strikethrough (select text)", "line-through"]].map(([k, label, title, cls]) => {
               const on = Boolean((paraTool.selSt || paraTool.st)[k]);
               return (
                 <button key={k} type="button" onClick={() => stylePara({ [k]: !on })} aria-pressed={on} title={title} aria-label={title}

@@ -9,6 +9,23 @@ import engine
 
 
 class ManualPageFlowTests(unittest.TestCase):
+    def test_cleared_title_keeps_zero_height_anchor_and_following_figure(self):
+        section = "background"
+        anchor = next(block["pid"] for block in engine.build_html(selected=[section]) if block.get("pid"))
+        pid = "background__blank_manual1"
+        data = {
+            "pgops": json.dumps({"blank": [{"id": "manual1", "title": "Add a title here", "at": {"k": "after", "t": "p", "v": anchor}}]}),
+            f"para__{pid}": "",
+            "img_after__first": pid,
+        }
+        blocks = engine.build_html(data, selected=[section], extras={section: [{"id": "first", "label": "First", "h": 40}]}, image_ids={"first"})
+        index = next(i for i, block in enumerate(blocks) if block.get("pid") == pid)
+        self.assertEqual(blocks[index]["html"], "")
+        self.assertEqual(blocks[index]["st"]["sb"], 0)
+        self.assertEqual(blocks[index]["st"]["sa"], 0)
+        self.assertEqual(blocks[index]["st"]["lead"], 0)
+        self.assertEqual(blocks[index + 1]["items"][0]["id"], "first")
+
     def test_figures_on_added_page_flow_without_shrinking(self):
         section = "background"
         anchor = next(block["pid"] for block in engine.build_html(selected=[section]) if block.get("pid"))
