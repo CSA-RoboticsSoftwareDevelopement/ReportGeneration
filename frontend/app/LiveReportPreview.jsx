@@ -1376,7 +1376,7 @@ const captureDefaultRuns = (el) => {
     const cs = getComputedStyle(el), saved = data[`pstyle__${el.dataset.pid}`];
     const fam = FONT_CHOICES.find(([, , code]) => FAMILY[code] === el.style.fontFamily || cs.fontFamily.startsWith(FAMILY[code].split(",")[0]))?.[0] || "carlito";
     setParaTool({
-      pid: el.dataset.pid, el, align: cs.textAlign,
+      pid: el.dataset.pid, el, align: cs.textAlign, bullet: el.dataset.bullet === "1",
       st: { font: fam, size: Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2, bold: Number(cs.fontWeight) >= 600, italic: cs.fontStyle === "italic",
         underline: false, color: "#000000", bg: "", ...(saved && typeof saved === "object" ? saved : {}) },
       inlineRuns,
@@ -1513,6 +1513,13 @@ const stylePara = (patch) => {
     setParaTool({ ...paraTool, align });
     if (paraTool.kind === "overlay") saveAddedText(paraTool, paraTool.st, align);
     else onFieldChange(`para_align__${paraTool.pid}`, align);
+  };
+  const toggleParaBullet = () => {
+    if (!paraTool || paraTool.kind === "overlay") return;
+    const bullet = !paraTool.bullet;
+    paraTool.el.dataset.bullet = bullet ? "1" : "";
+    setParaTool({ ...paraTool, bullet });
+    onFieldChange(`para_bullet__${paraTool.pid}`, bullet ? "1" : "0");
   };
   const menuLabel = (it) => String(it.label || "").trim().toLowerCase();
   const isFigureItem = (it) => !it.divider && /^add (image:|extra figure)/.test(menuLabel(it));
@@ -1715,13 +1722,22 @@ const stylePara = (patch) => {
       if (e.key !== "Enter" || e.shiftKey) return;
       const paragraph = e.target.closest?.("[data-pid][contenteditable]");
       if (paragraph) {
-        if (paragraph.dataset.bullet === "1") {
-          e.preventDefault();
-          const gap = Math.max(0, Number(paragraph.dataset.leftIndent || 0) - Number(paragraph.dataset.bulletIndent || 0));
-          const bullet = gap
-            ? `<span style="display:inline-block;width:${gap}pt;margin-left:-${gap}pt">•&nbsp;</span>`
-            : "•&nbsp;";
-          document.execCommand("insertHTML", false, `<br>${bullet}`);
+        // A paragraph is a bullet list when it carries a bullet flag, or when the line being edited starts with a typed "•".
+        const lineAtCaret = () => {
+          const sel = window.getSelection();
+          if (!sel || !sel.rangeCount || !paragraph.contains(sel.anchorNode)) return "";
+          const r = sel.getRangeAt(0).cloneRange();
+          r.selectNodeContents(paragraph); r.setEnd(sel.anchorNode, sel.anchorOffset);
+          const box = document.createElement("div"); box.appendChild(r.cloneContents());
+          box.querySelectorAll("br").forEach((b) => b.replaceWith("\n"));
+          return box.textContent.split("\n").pop().replace(/\u00a0/g, " ");
+        };
+        if (paragraph.dataset.bullet === "1" || /^\s*•/.test(lineAtCaret())) {
+            e.preventDefault();
+          // Insert the bullet as plain text, never as the fixed-width spacer span: text typed after a span can land
+          // inside it and wrap one word per line. The preview adds the spacing itself when it redraws the paragraph.
+          document.execCommand("insertLineBreak");
+          document.execCommand("insertText", false, "\u2022\u00a0");
         }
         return;
       }
@@ -2135,6 +2151,8 @@ style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.le
             <span aria-hidden="true">BG</span>
             <input type="color" aria-label="Background colour" value={paraTool.st.bg || "#ffffff"} onChange={(e) => stylePara({ bg: e.target.value })} className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" />
           </label>
+          {paraTool.kind !== "overlay" && <button type="button" onClick={toggleParaBullet} aria-pressed={paraTool.bullet} title="Toggle bullet" aria-label="Toggle bullet"
+            className={`w-7 rounded py-1 text-base leading-5 ${paraTool.bullet ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>•</button>}
           <button type="button" onClick={resetParaStyle} title="Clear formatting" aria-label="Clear formatting" className="rounded px-2 py-1 hover:bg-[#16415f]">Clear</button>
           {paraTool.kind === "overlay" && (
   <>

@@ -1505,6 +1505,15 @@ def _para_overrides(c, sid, flowables):
                     continue
             if c.d.get("para_hidden__" + pid):
                 continue
+            bullet_override = c.d.get("para_bullet__" + pid)
+            if str(bullet_override).lower() in ("1", "true", "on") and not f.bulletText:
+                bullet_style = f.style
+                if bullet_style.leftIndent <= 0:
+                    bullet_style = bullet_style.clone(f"{bullet_style.name}_{pid}_bullet", leftIndent=14, firstLineIndent=0, bulletIndent=0)
+                f = _keep_marks(f, Paragraph(f.text, bullet_style, bulletText="•"))
+            elif str(bullet_override).lower() in ("0", "false", "off") and f.bulletText:
+                bullet_style = f.style.clone(f"{f.style.name}_{pid}_plain", leftIndent=0, firstLineIndent=0, bulletIndent=0)
+                f = _keep_marks(f, Paragraph(f.text, bullet_style, bulletText=None))
             text = c.d.get("para__" + pid)
             if isinstance(text, str) and text.strip():
                 # {field} tokens stay live: they are filled from the report data like the default wording
@@ -1526,7 +1535,46 @@ def _para_overrides(c, sid, flowables):
                 f = _keep_marks(f, g)
             f.rg_pid = pid
             out.extend((c.anchored.get(sid) or {}).pop(sid + "__before__" + pid.split(sid + "__", 1)[-1], []))
-            out.append(f)
+            # Each entered bullet line is its own flowable/block. Child ids let
+            # the live editor change or remove one item without replacing its
+            # siblings; the PDF uses the same one-paragraph-per-item layout.
+            bullet_lines = re.split(r"<br\s*/?>", f.text, flags=re.I) if f.bulletText else []
+            if len(bullet_lines) > 1:
+                def expand_bullet_line(markup, item_pid, depth=0):
+                    if depth > 12:
+                        return [(item_pid, markup)]
+                    saved = c.d.get("para__" + item_pid)
+                    if isinstance(saved, str):
+                        inline = _inline_para_markup(c, item_pid, saved, f.style.fontName)
+                        markup = inline if inline is not None else re.sub(r"\{([A-Za-z0-9_-]+)\}", lambda m: c.v(m[1]) if m[1] in c.labels or m[1] in c.d else m[0], escape(saved).replace("\n", "<br/>"))
+                    parts = re.split(r"<br\s*/?>", markup, flags=re.I)
+                    if len(parts) == 1:
+                        return [(item_pid, markup)]
+                    expanded = []
+                    for part_index, part in enumerate(parts):
+                        if part_index:
+                            part = re.sub(r"^(?:<span\b[^>]*>)?•(?:&nbsp;|\u00a0|\s)*(?:</span>)?", "", part)
+                        expanded.extend(expand_bullet_line(part, f"{item_pid}__part_{part_index}", depth + 1))
+                    return expanded
+
+                for line_index, line in enumerate(bullet_lines):
+                    child_pid = f"{pid}__line_{line_index}"
+                    if line_index:
+                        line = re.sub(r"^(?:<span\b[^>]*>)?•(?:&nbsp;|\u00a0|\s)*(?:</span>)?", "", line)
+                    for line_pid, part in expand_bullet_line(line, child_pid):
+                        if c.d.get("para_hidden__" + line_pid):
+                            continue
+                        if not part.strip():
+                            continue
+                        item = _keep_marks(f, Paragraph(part, f.style, bulletText=f.bulletText))
+                        item = _para_style(c, line_pid, item)
+                        item_align = str(c.d.get("para_align__" + line_pid) or "").lower()
+                        if item_align in ("left", "center", "right", "justify"):
+                            item = _keep_marks(item, Paragraph(item.text, item.style.clone(f"{item.style.name}_{line_pid}", alignment=_align(item_align)), bulletText=item.bulletText))
+                        item.rg_pid = line_pid
+                        out.append(item)
+            else:
+                out.append(f)
             out.extend((c.anchored.get(sid) or {}).pop(pid, []))
             if pend:
                 post = blanks("after", "p", pid)

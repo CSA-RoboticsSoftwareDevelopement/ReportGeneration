@@ -1966,7 +1966,7 @@ function CardMenu({ r, folders, open, setMenuId, actions }) {
           <button className={item} onClick={run(() => actions.duplicate(r.id))}>Duplicate</button>
           <button className={item} onClick={run(() => actions.update(r.id, { pinned: !r.pinned }))}>{r.pinned ? "Unpin" : "Pin"}</button>
           <p className={head}>Status</p>
-          {Object.entries(STATUS).map(([key, s]) => (
+          {Object.entries(STATUS).filter(([key]) => key === "draft" || key === "archived").map(([key, s]) => (
             <button key={key} className={item} onClick={run(() => actions.update(r.id, { status: key }))}>
               <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full" style={{ background: s.dot }} />{s.label}</span>
               {done(r.status === key)}
