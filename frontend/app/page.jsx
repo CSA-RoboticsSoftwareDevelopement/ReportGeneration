@@ -3352,6 +3352,10 @@ export default function ReportGenix() {
     resetWorkspace();
   }, [reportsLoaded, reports, activeReportId]);
 
+  /* A report for this RAE ID already exists: never create or overwrite, offer to continue it instead. */
+  const [dupDismissed, setDupDismissed] = useState("");
+  const dupRaeId = !activeReportId && raeLookup.status === "ok" && /^\d+$/.test(String(data.rae_no ?? "").trim()) && raeLookup.raeId === String(data.rae_no).trim() && reports.some((r) => r.id === raeLookup.raeId) ? raeLookup.raeId : "";
+
   /* Keep the current report's card up to date (only when something really changed). */
   useEffect(() => {
     if (!schema || !reportsLoaded || !user) return;
@@ -3368,6 +3372,7 @@ export default function ReportGenix() {
     if (!/^\d+$/.test(raeId)) return;
     if (activeReportId && raeId !== activeReportId) return;
     if (!activeReportId && !(raeLookup.status === "ok" && raeLookup.raeId === raeId)) return;
+    if (!activeReportId && dupRaeId) return;
     const id = activeReportId || raeId;
     if (!activeReportId) setActiveReportId(id);
     setReports((cur) => {
@@ -3391,7 +3396,7 @@ export default function ReportGenix() {
       if (prev) return cur.map((r) => (r.id === id ? { ...r, ...meta } : r));
       return [{ id, status: "draft", starred: false, pinned: false, folder: "", thumb: "", createdAt: now, lastViewedAt: now, ...meta }, ...cur];
     });
-  }, [schema, reportsLoaded, user, data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages, files, activeReportId, restoreState, raeLookup.status, raeLookup.raeId]);
+  }, [schema, reportsLoaded, user, data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages, files, activeReportId, restoreState, raeLookup.status, raeLookup.raeId, dupRaeId]);
 
   /* Card thumbnail = first attached figure */
   useEffect(() => {
@@ -3422,6 +3427,7 @@ export default function ReportGenix() {
             title: r.title, rae: r.rae, project: r.project, rev: r.rev, axle: r.axle, editor: r.editor,
             sections: r.sections, figures: r.figures, thumb: r.thumb || "", sig: r.sig,
             snapshot: r.snapshot, editor_states: editorStates,
+            create: !syncedReports.current.has(r.id),
           }),
         });
         if (!syncedReports.current.has(r.id)) hydratedRef.current = r.id;
@@ -3752,7 +3758,7 @@ export default function ReportGenix() {
       const hasContent = [data.rae_no, data.project_name, data.report_title]
         .some((value) => String(value ?? "").trim()) || hasComplianceContent;
       const raeId = String(data.rae_no ?? "").trim();
-      const canSave = /^\d+$/.test(raeId) && (activeReportId ? raeId === activeReportId : (raeLookup.status === "ok" && raeLookup.raeId === raeId));
+      const canSave = /^\d+$/.test(raeId) && (activeReportId ? raeId === activeReportId : (raeLookup.status === "ok" && raeLookup.raeId === raeId && !dupRaeId));
       if (hasContent && canSave) {
         const id = activeReportId || raeId;
         const snapshot = { data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages };
@@ -4092,6 +4098,18 @@ export default function ReportGenix() {
              if (restoreState.status === "list-error") { setRestoreState({ status: "idle", id: "" }); setReportListAttempt((n) => n + 1); }
              else openReport(restoreState.id);
            }}>Retry</button>
+         </div>
+       )}
+       {dupRaeId && dupDismissed !== dupRaeId && (
+         <div role="alertdialog" aria-modal="true" className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 px-4">
+           <div className="w-full max-w-md rounded-xl border border-[#2f5b75] bg-[#0e3250] p-6 text-[#f3f8f7] shadow-2xl">
+             <h2 className="text-lg font-semibold">Report already exists</h2>
+             <p className="mt-2 text-sm text-[#c8dfe1]">Report with RAE ID <b>{dupRaeId}</b> already exists. Click here to continue from where you left off.</p>
+             <div className="mt-5 flex justify-end gap-3">
+               <button type="button" className="rounded border border-[#2f5b75] px-4 py-2 text-sm" onClick={() => setDupDismissed(dupRaeId)}>Close</button>
+               <button type="button" className="rounded bg-[#f84f63] px-4 py-2 text-sm font-semibold text-[#081c33]" onClick={() => openReport(dupRaeId)}>Continue report</button>
+             </div>
+           </div>
          </div>
        )}
        <header className={`sticky top-0 z-30 w-full min-w-0 border-b border-white/5 bg-[#030b14]/95 backdrop-blur ${route === "section" ? "px-2 py-1 sm:px-4 lg:px-6" : "px-2 py-2.5 sm:px-4 lg:px-6"}`}>

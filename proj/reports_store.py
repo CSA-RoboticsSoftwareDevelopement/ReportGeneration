@@ -238,6 +238,8 @@ def create_router(require_user, require_csrf) -> APIRouter:
                 existing = cur.fetchone()
                 if existing and existing["owner_id"] != uid:
                     raise HTTPException(status_code=409, detail=f"A report for RAE {rid} already exists and belongs to another user.")
+                if existing and p.get("create") is True:
+                    raise HTTPException(status_code=409, detail=f"Report with RAE ID {rid} already exists. Open it from the dashboard to continue where you left off.")
                 if existing and existing["status"] == "issued":
                     raise HTTPException(status_code=423, detail="This report is issued and locked. Ask an admin to reopen it.")
                 if existing and base_version is not None and base_version != existing["row_version"]:
