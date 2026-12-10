@@ -29,16 +29,16 @@ class FolderTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         calls = self.cur.execute.call_args_list
         self.assertIn("FOR UPDATE", calls[0].args[0])
-        self.assertEqual(calls[1].args, ("UPDATE report_folders SET name=%s WHERE owner_id=%s AND name=%s", ("Renamed", 7, "Project")))
-        self.assertEqual(calls[2].args, ("UPDATE reports SET folder=%s WHERE owner_id=%s AND folder=%s", ("Renamed", 7, "Project")))
+        self.assertEqual(calls[1].args, ("UPDATE rg_folders SET name=%s WHERE owner=%s AND name=%s", ("Renamed", "7", "Project")))
+        self.assertEqual(calls[2].args, ("UPDATE rg_reports SET folder=%s WHERE owner=%s AND folder=%s", ("Renamed", "7", "Project")))
         self.con.commit.assert_called_once()
 
     def test_delete_keeps_reports_and_clears_only_folder_assignment(self):
         response = self.client.delete("/api/report-store/folders", params={"name": "Project"})
         self.assertEqual(response.status_code, 200)
         calls = self.cur.execute.call_args_list
-        self.assertEqual(calls[1].args, ("DELETE FROM report_folders WHERE owner_id=%s AND name=%s", (7, "Project")))
-        self.assertEqual(calls[2].args, ("UPDATE reports SET folder='' WHERE owner_id=%s AND folder=%s", (7, "Project")))
+        self.assertEqual(calls[1].args, ("DELETE FROM rg_folders WHERE owner=%s AND name=%s", ("7", "Project")))
+        self.assertEqual(calls[2].args, ("UPDATE rg_reports SET folder=%s WHERE owner=%s AND folder=%s", ("", "7", "Project")))
         self.con.commit.assert_called_once()
 
     def test_duplicate_rolls_back(self):
