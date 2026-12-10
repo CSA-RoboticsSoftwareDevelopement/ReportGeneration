@@ -415,9 +415,20 @@ class NumCanvas(rl_canvas.Canvas):
         c.setFont("Helvetica", 10.4); c.drawCentredString(0, 0, "CSA Engineering"); c.restoreState()
         # Shared page badge: inset, rounded, and deliberately independent from
         # the sidebar width so its geometry stays identical on every page.
-        badge_x, badge_y, badge_w, badge_h, badge_r = 6, 98, 44, 46, 8
-        c.setFillColor(BLUE); c.setStrokeColor(colors.white); c.setLineWidth(.8)
-        c.roundRect(badge_x, badge_y, badge_w, badge_h, badge_r, stroke=1, fill=1)
+        badge_x, badge_y, badge_w, badge_h, badge_r = 6, 120, 44, 49, 12
+        c.setFillColor(colors.HexColor("#4F81BD")); c.setStrokeColor(colors.white); c.setLineWidth(1.5)
+        c.roundRect(badge_x, badge_y, badge_w, badge_h, badge_r, stroke=0, fill=1)
+        path = c.beginPath()
+        k = badge_r * 0.55228475
+        path.moveTo(badge_x + badge_r, badge_y)
+        path.curveTo(badge_x + badge_r - k, badge_y, badge_x, badge_y + badge_r - k, badge_x, badge_y + badge_r)
+        path.lineTo(badge_x, badge_y + badge_h - badge_r)
+        path.curveTo(badge_x, badge_y + badge_h - badge_r + k, badge_x + badge_r - k, badge_y + badge_h, badge_x + badge_r, badge_y + badge_h)
+        path.moveTo(badge_x + badge_w - badge_r, badge_y)
+        path.curveTo(badge_x + badge_w - badge_r + k, badge_y, badge_x + badge_w, badge_y + badge_r - k, badge_x + badge_w, badge_y + badge_r)
+        path.lineTo(badge_x + badge_w, badge_y + badge_h - badge_r)
+        path.curveTo(badge_x + badge_w, badge_y + badge_h - badge_r + k, badge_x + badge_w - badge_r + k, badge_y + badge_h, badge_x + badge_w - badge_r, badge_y + badge_h)
+        c.drawPath(path, stroke=1, fill=0)
         c.setFillColor(colors.white); c.setFont("Helvetica", 12)
         c.drawCentredString(badge_x + badge_w / 2, badge_y + (badge_h - 12) / 2 + .5, f"{i + 1}/{n}")
         if i == 0 and self.meta.get("cover"):
@@ -1391,6 +1402,7 @@ def _inline_para_markup(c, pid, text, font_name="Carlito"):
             pass
         for key in ("bold", "italic", "underline", "strike"):
             if isinstance(st.get(key), bool): clean[key] = st[key]
+        if st.get("script") in ("super", "sub"): clean["script"] = st["script"]
         for key in ("color", "bg"):
             if isinstance(st.get(key), str) and _HEX.fullmatch(st[key]): clean[key] = st[key]
         if clean: valid.append((start, min(end, len(source)), clean))
@@ -1431,6 +1443,8 @@ def _inline_para_markup(c, pid, text, font_name="Carlito"):
         if italic: body = f"<i>{body}</i>"
         if st.get("underline", base_underline): body = f"<u>{body}</u>"
         if st.get("strike"): body = f"<strike>{body}</strike>"
+        if st.get("script") == "super": body = f"<super>{body}</super>"
+        if st.get("script") == "sub": body = f"<sub>{body}</sub>"
         out.append(body)
     return "".join(out)
 

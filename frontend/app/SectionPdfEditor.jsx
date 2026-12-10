@@ -537,7 +537,6 @@ export default function SectionPdfEditor({
       let sp = {};
       try { sp = JSON.parse(decodeURIComponent(res.headers.get("X-Section-Pages") || "{}")); } catch { /* none */ }
       const blob = await res.blob();
-      blobRef.current = blob;
       if (seq !== seqRef.current) return;
       const previewForm = (id = "") => {
         const form = new FormData();
@@ -575,6 +574,7 @@ export default function SectionPdfEditor({
         return;
       }
       showPdf(loaded);
+      blobRef.current = blob;
       setSectionPages(sp);
       setVersion((v) => v + 1);
       setTimeout(() => setPending((p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v.n > upto))), 350);
@@ -1593,6 +1593,15 @@ export default function SectionPdfEditor({
   }) : null;
 
   /* ---- Preview & Download popup ---- */
+  const downloadPreview = () => {
+    if (!blobRef.current) return;
+    const url = URL.createObjectURL(blobRef.current);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Report.pdf";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const openReportPreview = async () => {
     setPreviewOpen(true);
     if (isLivePreview) {
@@ -1670,7 +1679,7 @@ export default function SectionPdfEditor({
 
   const downloadBtn = "flex h-11 items-center gap-2 rounded-xl bg-[#f84f63] px-5 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]";
   const downloadControl = onDownload ? (
-    <button type="button" onClick={onDownload} disabled={previewBusy || !!busy} className={`${downloadBtn} disabled:opacity-50`}>
+    <button type="button" onClick={isLivePreview && previewOpen ? downloadPreview : onDownload} disabled={previewBusy || !!busy} className={`${downloadBtn} disabled:opacity-50`}>
       Download <DownloadIcon className="h-5 w-5" />
     </button>
   ) : docId && !previewBusy ? (

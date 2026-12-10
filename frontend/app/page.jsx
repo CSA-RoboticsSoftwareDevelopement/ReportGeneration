@@ -4084,17 +4084,17 @@ export default function ReportGenix() {
     setImgTitle({ id, title });
   });
 
-  const imageAddItems = (sectionId) => {
+  const imageAddItems = (sectionId, manualPage = false) => {
     const sec = reportSections.find((item) => item.id === sectionId);
-    return sec?.images?.length
+    return sec && (manualPage || sec.images?.length)
       ? [{ label: "Add image", onClick: () => addImageToSection(sec.id) }]
       : [{ label: "This section has no image slots", disabled: true }];
   };
 
-  const templateMenu = ({ field, image, section, only }) => {
+  const templateMenu = ({ field, image, section, only, manualPage }) => {
     if (only === "compliance") return complianceMenu();
     if (only === "materials") return materialsMenu();
-    if (only === "images") return imageAddItems(section);
+    if (only === "images") return imageAddItems(section, manualPage);
     const sec = reportSections.find((item) => item.id === section);
     const items = [];
     if (field) items.push({ label: "Clear field", onClick: () => setData((current) => ({ ...current, [field]: "" })) });
@@ -4105,7 +4105,7 @@ export default function ReportGenix() {
         { label: "Remove image", onClick: () => templateImageAction("remove", image, section) },
       );
     }
-     if (sec?.images?.length) items.push(...imageAddItems(sec.id));
+     if (sec && (manualPage || sec.images?.length)) items.push(...imageAddItems(sec.id, manualPage));
     if (items.length) items.push({ divider: true });
     items.push(
       { label: "Undo", disabled: !changeHistory.length, onClick: undoChange },

@@ -506,6 +506,8 @@ def _styled_paragraphs(text, runs, base):
             upd["underline"] = st["underline"]
         if isinstance(st.get("strike"), bool):
             upd["strike"] = st["strike"]
+        if st.get("script") in ("super", "sub"):
+            upd["script"] = st["script"]
         try:
             sz = float(st.get("size"))
             if 6 <= sz <= 36:
@@ -636,7 +638,8 @@ def _apply_texts(fitz, doc, sp, data, layout):
                         sw = f.text_length(piece, s["size"])
                         if s["bg"] is not None and s["bg"] != base["bg"]:
                             page.draw_rect(fitz.Rect(cx, y, cx + sw, y + ln["lead"]), color=None, fill=s["bg"], overlay=True, width=0)
-                        page.insert_text(fitz.Point(cx, baseline), piece, fontname=name, fontsize=s["size"], color=s["color"])
+                        shift = -s["size"] * 0.3 if s.get("script") == "super" else s["size"] * 0.2 if s.get("script") == "sub" else 0
+                        page.insert_text(fitz.Point(cx, baseline + shift), piece, fontname=name, fontsize=s["size"], color=s["color"])
                         if s["underline"]:
                             uy = baseline + max(0.7, s["size"] * 0.08)
                             page.draw_line(fitz.Point(cx, uy), fitz.Point(cx + sw, uy), color=s["color"], width=max(0.4, s["size"] * 0.045))
