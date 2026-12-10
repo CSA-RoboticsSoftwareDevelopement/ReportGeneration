@@ -1,6 +1,6 @@
 "use client";
 
-import { cloneElement, useCallback, useEffect, useRef, useState } from "react";
+import { cloneElement, useCallback, useEffect, useRef, useState,useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import PageSurface from "./studio/PageSurface";
@@ -1488,6 +1488,18 @@ export default function SectionPdfEditor({
     setZoom((z) => (Math.abs(z - next) < 0.005 ? z : next));
   };
   fitRef.current = fit;
+    /* keep the centre of the view fixed when zooming the PDF canvas */
+  const canvasAnchor = useRef({ top: 0, left: 0, zoom });
+  useLayoutEffect(() => {
+    if (isLivePreview) return;
+    const el = scrollRef.current, a = canvasAnchor.current;
+    if (!el || !a.zoom || Math.abs(a.zoom - zoom) < 0.0001) return;
+    const PAD = 24; // p-6
+    const k = zoom / a.zoom;
+    el.scrollLeft = Math.max(0, (a.left + el.clientWidth / 2 - PAD) * k + PAD - el.clientWidth / 2);
+    el.scrollTop = Math.max(0, (a.top + el.clientHeight / 2 - PAD) * k + PAD - el.clientHeight / 2);
+    canvasAnchor.current = { top: el.scrollTop, left: el.scrollLeft, zoom };
+  }, [zoom, isLivePreview]);
 
   useEffect(() => { if (fitAuto.current) fitRef.current?.(); }, [info, page, pdf]);
   useEffect(() => {
@@ -1815,7 +1827,7 @@ export default function SectionPdfEditor({
               </div>
 
               {/* canvas */}
-              <div data-tour="report-canvas" ref={scrollRef} onPointerDown={(e) => { if (!e.target.closest?.("[data-img-ui]")) setSel(null); }}
+              <div data-tour="report-canvas" ref={scrollRef} onPointerDown={(e) => { if (!e.target.closest?.("[data-img-ui]")) setSel(null); }} onScroll={(e) => { canvasAnchor.current = { top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft, zoom }; }}
                 className={`studio-scroll thumbnail-scrollbar-hidden relative min-h-0 min-w-0 flex-1 rounded-2xl border border-[#16324c] bg-[#050f1c] ${isLivePreview ? "overflow-hidden p-0" : "overflow-auto p-6"}`}>
                 <AnimatePresence initial={false}>
                   {!dockOpen ? (

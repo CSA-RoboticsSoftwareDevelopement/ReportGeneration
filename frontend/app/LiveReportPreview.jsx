@@ -712,13 +712,25 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   };
   const zoomByRef = useRef(zoomBy); zoomByRef.current = zoomBy;
   // Keep the same spot of the report in view when the zoom changes.
-  const scrollRatio = useRef(0);
-  useLayoutEffect(() => {
+   // Keep the point at the centre of the viewport fixed when the zoom changes, whoever changed it
+  // (toolbar buttons via externalZoom, Ctrl+wheel, view menu, fit on resize).
+  // The scroll position is recorded on every scroll, so it still holds the pre-zoom values when the
+  // layout effect runs (the browser may already have clamped scrollTop after zooming out).
+  const viewAnchor = useRef({ top: 0, left: 0, zoom });
+  const noteScroll = () => {
     const el = boxRef.current;
-    if (el && scrollRatio.current) el.scrollTop = scrollRatio.current * el.scrollHeight;
-    scrollRatio.current = 0;
+    if (el) viewAnchor.current = { top: el.scrollTop, left: el.scrollLeft, zoom: zoomRef.current };
+  };
+  useLayoutEffect(() => {
+    const el = boxRef.current, a = viewAnchor.current;
+    if (!el || !a.zoom || Math.abs(a.zoom - zoom) < 0.0001) return;
+    const PAD = 12; // the view's padding: 12 / zoom inside the zoomed element = 12 screen px
+    const k = zoom / a.zoom;
+    const cx = a.left + el.clientWidth / 2 - PAD, cy = a.top + el.clientHeight / 2 - PAD;
+    el.scrollLeft = Math.max(0, cx * k + PAD - el.clientWidth / 2);
+    el.scrollTop = Math.max(0, cy * k + PAD - el.clientHeight / 2);
+    viewAnchor.current = { top: el.scrollTop, left: el.scrollLeft, zoom };
   }, [zoom]);
-  const noteScroll = () => { const el = boxRef.current; if (el) scrollRatio.current = el.scrollTop / el.scrollHeight; };
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
@@ -2118,7 +2130,7 @@ const stylePara = (patch) => {
   };
 
   return (
-    <div ref={boxRef} style={{ scrollbarGutter: "stable" }}
+    <div ref={boxRef} style={{ scrollbarGutter: "stable" }} onScroll={noteScroll}
       onPointerDownCapture={(event) => {
         if (!editable || event.target.closest?.("[data-table-overlay],.rg-pgtools,.rg-page-insert")) return;
         const pageEl = event.target.closest?.("[data-page]");
@@ -2149,8 +2161,8 @@ const stylePara = (patch) => {
         </div>
       )}
       <div ref={viewRef} {...editHandlers} onPointerDown={beginPlacement} onPointerMove={movePlacement} onPointerUp={finishPlacement} onPointerCancel={() => setPlacementDrag(null)} onContextMenu={onContextMenu} className={editable ? "rg-edit" : undefined} style={{ zoom, padding: `${12 / zoom}px`, display: "flex", gap: `${12 / zoom}px`, ...(view === "spread"
-          ? { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignContent: "flex-start" }
-          : { flexDirection: "column", alignItems: "center" }) }}>
+          ? { flexDirection: "row", flexWrap: "wrap", justifyContent: "safe center", alignContent: "flex-start" }
+          : { flexDirection: "column", alignItems: "safe center" }) }}>
         <ParaRevCtx.Provider value={paraRev}>
         <ImgCtx.Provider value={imgCtx}>
         {layoutBlocks && pages.map((page, k) => (
