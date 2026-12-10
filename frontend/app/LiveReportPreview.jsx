@@ -924,6 +924,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const root = viewRef.current;
     if (!root || !pages.length) return;
     const areas = new Map();
+    let reportTimer = 0;
     const report = () => {
       let best = -1, bestArea = 0;
       areas.forEach((area, el) => {
@@ -932,15 +933,20 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       if (best < 0) return;
       const active = best + 1;
       activePageRef.current = active;
-      if (lastActivePageReported.current !== active) {
-        lastActivePageReported.current = active;
-        onActivePageRef.current?.(active);
-      }
-      const section = pageSectionRef.current[active - 1] || "";
-      if (lastActiveSectionReported.current !== section) {
-        lastActiveSectionReported.current = section;
-        onActiveSectionRef.current?.(section);
-      }
+      // Report from a timer, never straight from the observer: a parent that re-renders on every report can
+      // otherwise bounce between two sections on a page boundary and hit React's update-depth limit.
+      window.clearTimeout(reportTimer);
+      reportTimer = window.setTimeout(() => {
+        if (lastActivePageReported.current !== active) {
+          lastActivePageReported.current = active;
+          onActivePageRef.current?.(active);
+        }
+        const section = pageSectionRef.current[active - 1] || "";
+        if (lastActiveSectionReported.current !== section) {
+          lastActiveSectionReported.current = section;
+          onActiveSectionRef.current?.(section);
+        }
+      }, 80);
     };
     // root: null = the real screen, already clipped by every scrolling ancestor, and zoom-aware
     const io = new IntersectionObserver((entries) => {
@@ -948,7 +954,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       report();
     }, { root: null, threshold: Array.from({ length: 51 }, (_, i) => i / 50) });
     root.querySelectorAll("[data-page]").forEach((el) => io.observe(el));
-    return () => io.disconnect();
+    return () => { io.disconnect(); window.clearTimeout(reportTimer); };
   }, [pages.length, pageSection, zoom, view]);
 
   const pageIndexOf = (value) => {
