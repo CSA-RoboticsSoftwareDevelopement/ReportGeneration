@@ -1993,6 +1993,19 @@ const cardDates = (r, isActive, actions) => {
   return { created: formatReportDate(d.date, fallback), revision: formatReportDate(d[actions.revKey], fallback) };
 };
 
+function DashboardReportTitle({ report, liveData }) {
+  const rae = String(liveData ? liveData.rae_no ?? "" : report.rae ?? "").trim();
+  const title = liveData
+    ? String(liveData.report_title || "").trim() || String(liveData.project_name || "").trim() || "Untitled report"
+    : report.title || "";
+  return (
+    <span className="flex min-w-0 flex-1 items-baseline" title={rae ? `${rae} | ${title}` : title}>
+      {rae && <span className="shrink-0 whitespace-pre">{rae}{" | "}</span>}
+      <span className="min-w-0 truncate">{title}</span>
+    </span>
+  );
+}
+
 function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
   const st = STATUS[r.status] || STATUS.draft;
   const dates = cardDates(r, isActive, actions);
@@ -2036,7 +2049,7 @@ function ReportCard({ r, isActive, menuOpen, setMenuId, folders, actions }) {
           </span>
           <CardMenu r={r} folders={folders} open={menuOpen} setMenuId={setMenuId} actions={actions} />
         </div>
-        <h3 className="mt-3 truncate text-base font-semibold text-white" title={r.title}>{r.title}</h3>
+        <h3 className="mt-3 flex min-w-0 text-base font-semibold text-white"><DashboardReportTitle report={r} liveData={isActive ? actions.liveData : null} /></h3>
         <p className="mt-1 text-xs text-[#c8dfe1]">Edited {timeAgo(r.updatedAt)} by <span className="text-[#c8dfe1]">{r.editor || "—"}</span></p>
         <div className="mt-auto pt-5 flex flex-wrap items-end justify-between gap-3 text-xs text-[#9bbcc0]">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -2066,7 +2079,7 @@ function ReportRow({ r, isActive, menuOpen, setMenuId, folders, actions }) {
         {r.thumb ? <img src={r.thumb} alt="" className="h-full w-full object-contain" /> : <div className="h-full w-full p-1"><BlueprintArt /></div>}
       </div>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-white">{r.title}{isActive && <span className="ml-2 text-[10px] font-medium text-[#f84f63]">Current</span>}</p>
+        <p className="flex min-w-0 items-baseline text-sm font-semibold text-white"><DashboardReportTitle report={r} liveData={isActive ? actions.liveData : null} />{isActive && <span className="ml-2 shrink-0 text-[10px] font-medium text-[#f84f63]">Current</span>}</p>
         <p className="mt-0.5 text-xs text-[#9bbcc0]">Edited {timeAgo(r.updatedAt)} by {r.editor || "â€”"}</p>
       </div>
       <span className="hidden items-center gap-2 text-[11px] font-semibold uppercase tracking-[.12em] sm:flex" style={{ color: st.dot }}>
