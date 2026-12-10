@@ -1737,10 +1737,7 @@ export default function SectionPdfEditor({
               </div>
 
               {/* section navigation */}
-              <div data-tour="section-navigation" className={`${bar} gap-1.5 px-2`}>
-                <button type="button" onClick={onBack} className={arrowBtn} aria-label="Previous section" title="Previous section"><ArrowLeftIcon className="h-5 w-5" /></button>
-                <button type="button" onClick={onNext} className={arrowBtn} aria-label="Next section" title="Next section"><ArrowRightIcon className="h-5 w-5" /></button>
-              </div>
+             
             </div>
 
             {/* actions, pushed to the right */}
