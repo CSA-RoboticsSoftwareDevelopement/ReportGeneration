@@ -199,9 +199,13 @@ function Para({ b }) {
   const s = b.st;
   // React 19 diffs dangerouslySetInnerHTML by object identity: reuse one object per block so a
   // re-render doesn't rewrite every paragraph (and wipe the value being typed).
-  const html = b.__h || (b.__h = { __html: highlightLegend(b.html) });
+  const bulletGap = b.bullet && s ? Math.max(0, Number(s.li || 0) - Number(b.bi || 0)) : 0;
+  const bulletHtml = bulletGap
+    ? String(b.html).replace(/<br\s*\/?>(•(?:&nbsp;|\u00a0|\s)?)/g, `<br/><span style="display:inline-block;width:${bulletGap}pt;margin-left:-${bulletGap}pt">$1</span>`)
+    : b.html;
+  const html = b.__h || (b.__h = { __html: highlightLegend(bulletHtml) });
   const rev = useContext(ParaRevCtx)[b.pid] || 0;
-  if (!s) return <div key={rev} data-pid={b.pid || undefined} style={{ position: "relative" }}>
+  if (!s) return <div key={rev} data-pid={b.pid || undefined} data-bullet={b.bullet ? "1" : undefined} style={{ position: "relative" }}>
     {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
       onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
       <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
@@ -217,6 +221,9 @@ function Para({ b }) {
       )}
       <div
         data-pid={b.pid || undefined}
+        data-bullet={b.bullet ? "1" : undefined}
+        data-left-indent={s.li || 0}
+        data-bullet-indent={b.bi || 0}
         style={{ ...font, position: "relative", color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined }}>
         {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
           onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
@@ -1704,7 +1711,22 @@ const stylePara = (patch) => {
       clearTimeout(flushTimer.current);
       flushTimer.current = setTimeout(flush, 250);
     },
-    onKeyDown: (e) => { if (e.key === "Enter" && !e.shiftKey && e.target.closest?.("[data-f], [data-pid][contenteditable]")) { e.preventDefault(); e.target.blur(); } },
+    onKeyDown: (e) => {
+      if (e.key !== "Enter" || e.shiftKey) return;
+      const paragraph = e.target.closest?.("[data-pid][contenteditable]");
+      if (paragraph) {
+        if (paragraph.dataset.bullet === "1") {
+          e.preventDefault();
+          const gap = Math.max(0, Number(paragraph.dataset.leftIndent || 0) - Number(paragraph.dataset.bulletIndent || 0));
+          const bullet = gap
+            ? `<span style="display:inline-block;width:${gap}pt;margin-left:-${gap}pt">•&nbsp;</span>`
+            : "•&nbsp;";
+          document.execCommand("insertHTML", false, `<br>${bullet}`);
+        }
+        return;
+      }
+      if (e.target.closest?.("[data-f]")) { e.preventDefault(); e.target.blur(); }
+    },
     onBlur: (e) => {
       const p = e.target.closest?.("[data-pid][contenteditable]");
       if (p && toolbarRef.current?.contains(e.relatedTarget)) return; // still formatting this paragraph
