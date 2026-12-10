@@ -326,7 +326,7 @@ class NumCanvas(rl_canvas.Canvas):
         for o in self._ops["blank"]:
             if hit(o):
                 self._st.append(dict(self.__dict__)); self._drop.append(False); self._startPage()
-                title = str(o.get("title") or "Add a title here")
+                title = str(o.get("title") or "")
                 st = o.get("style") if isinstance(o.get("style"), dict) else {}
                 size = max(4, min(72, float(st.get("size") or 10.5)))
                 fam = st.get("font") if st.get("font") in _FAMILIES else "carlito"
@@ -1289,7 +1289,7 @@ def _page_ops(raw, data=None):
                     item = {"sec": str(x.get("sec") or ""), "rel": int(x.get("rel") or 0)}
                     item["id"] = str(x.get("id") or f"legacy-{index}")
                     pid = f"blank__{item['id']}"
-                    item["title"] = (data or {}).get(f"para__{pid}") or x.get("title") or "Add a title here"
+                    item["title"] = (data or {}).get(f"para__{pid}", x.get("title", ""))
                     item["style"] = (data or {}).get(f"pstyle__{pid}") or {}
                     item["align"] = (data or {}).get(f"para_align__{pid}") or "left"
                     out.append(item)
@@ -1390,7 +1390,7 @@ def _inline_para_markup(c, pid, text, font_name="Carlito"):
             if 6 <= size <= 36: clean["size"] = size
         except (TypeError, ValueError):
             pass
-        for key in ("bold", "italic", "underline"):
+        for key in ("bold", "italic", "underline", "strike"):
             if isinstance(st.get(key), bool): clean[key] = st[key]
         for key in ("color", "bg"):
             if isinstance(st.get(key), str) and _HEX.fullmatch(st[key]): clean[key] = st[key]
@@ -1431,6 +1431,7 @@ def _inline_para_markup(c, pid, text, font_name="Carlito"):
         if bold: body = f"<b>{body}</b>"
         if italic: body = f"<i>{body}</i>"
         if st.get("underline", base_underline): body = f"<u>{body}</u>"
+        if st.get("strike"): body = f"<strike>{body}</strike>"
         out.append(body)
     return "".join(out)
 
@@ -1452,7 +1453,7 @@ def _anchored_blanks(c):
 
 def _blank_page(c, sid, op):
     """A blank page: a report-style heading (editable, same style as the section titles) that figures can be added under."""
-    p = Paragraph(escape(str(op.get("title") or "Add a title here")), c.s["h16"])
+    p = Paragraph(escape(str(op.get("title", "Add a title here") or "")), c.s["h16"])
     p.rg_main = True; p.rg_sec = str(sid)
     p.rg_imgs = any(x["id"] == sid and x["images"] for x in SECTIONS) or bool(re.fullmatch(r"(?:a|analysis-)\d+", str(sid), re.I))
     p.rg_fixed_pid = f"{sid}__blank_{op['id']}"
@@ -1506,7 +1507,11 @@ def _para_overrides(c, sid, flowables):
             if c.d.get("para_hidden__" + pid):
                 continue
             text = c.d.get("para__" + pid)
-            if isinstance(text, str) and text.strip():
+            if fixed and "__blank_" in fixed and isinstance(text, str) and not text.strip():
+                # Keep a zero-height anchor for figures and page identity when the title is cleared.
+                style = f.style.clone(f"{f.style.name}_empty_{pid}", leading=0, spaceBefore=0, spaceAfter=0)
+                f = _keep_marks(f, Paragraph("", style))
+            elif isinstance(text, str) and text.strip():
                 # {field} tokens stay live: they are filled from the report data like the default wording
                 inline = _inline_para_markup(c, pid, text.strip(), f.style.fontName)
                 body = inline if inline is not None else re.sub(r"\{([A-Za-z0-9_-]+)\}", lambda m: c.v(m[1]) if m[1] in c.labels or m[1] in c.d else m[0],
