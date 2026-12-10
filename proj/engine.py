@@ -970,7 +970,7 @@ def _math_row(c, cells, align="CENTER", size=11):
     t.rg_math = (list(cells), align, size)
     return t
 
-def _math_html(cells, align, size):
+def _math_html(cells, align, size, pid=None):
     parts = []
     for cell in cells:
         if isinstance(cell, tuple):
@@ -980,26 +980,35 @@ def _math_html(cells, align, size):
         else:
             parts.append(cell)
     st = ParagraphStyle("mrh", fontName=FONT, fontSize=size, leading=size + 3, alignment=TA_CENTER if str(align).upper() == "CENTER" else TA_LEFT, spaceBefore=3, spaceAfter=3)
-    return dict(t="p", html='<span style="white-space:nowrap">' + "&nbsp;".join(_html_markup(x) for x in parts) + "</span>", st=_html_style(st), pid=None)
+    return dict(t="p", html='<span style="white-space:nowrap">' + "&nbsp;".join(_html_markup(x) for x in parts) + "</span>", st=_html_style(st), pid=pid)
 
 def sec_a4(c):
     d = active_analysis_number(c, 4)
     atm = kg(c); T = c.n("tow_mass"); C = atm / 1000 if atm else None
     dc = G * T * C / (T + C) if (T and C) else None
     force = dc * 600 if dc is not None else None
+    accel = 2.4
+    dynamic_c = C
+    v_value = accel * dynamic_c if dynamic_c is not None else None  # x²/L² is assumed to be 1; V is in kN
+    vertical_force = v_value * 600 if v_value is not None else None
     # Values as shown on the page: D_C in N (11772), horizontal force 0.6 x D_C in N (7063.2)
     Dn = c.num(dc * 1000 if dc is not None else None, "{:.0f}", "D-value")
     Fc = c.num(force, "{:.1f}", "force")
+    Vn = c.num(v_value * 1000 if v_value is not None else None, "{:,.0f}", "V-value")
+    Fv = c.num(vertical_force, "{:,.0f}", "vertical force")
     Cs, Tv = c.num(C, "{:g}", "C"), c.v("tow_mass")
     modes, f1, f2 = c.v("a4_nmodes"), c.v("a4_f1"), c.v("a4_f2")
     left = ParagraphStyle("a4left", parent=c.s["p1"], spaceAfter=0)
     DC = _it("D") + "<sub>" + _it("C") + "</sub>"
     out = [PageMarker(f"ana{d}", toc=True), c.main(c.dyn_heading or "5.4 ANALYSIS 4 - Drawbar Dynamic Test", "h16"),
-           c.P(f"Trailer boundary conditions and applied force are illustrated in the image below. In the trailers with up to 3.5 tons, the horizontal force of <b>{Fc} N</b> is applied, calculated as <b>0.6 × ‘D<sub>c</sub>’</b> in accordance with <b>clause 14.2.2.1. of ADR 62/02</b>.", "p1"),
+           c.P(f"Trailer boundary conditions and applied forces are illustrated in the image below. For trailers above 3.5 tons, a horizontal force of <b>{Fc} N</b> is applied, calculated as <b>0.6 × D<sub>c</sub></b> in accordance with <b>clause 14.2.2.1 of ADR 62/02</b>. The vertical force of <b>{Fv} N</b> is applied, calculated as <b>0.6 × V</b> in accordance with <b>clause 14.2.2.2 of ADR 62/02</b>. The trailer dead load is also included by applying Standard Earth Gravity (9.81 m/s²).", "p1"),
            c.P("D-value for this trailer is calculated as shown:", "p1"),
            _math_row(c, [f"{DC} = {_it('g')}.", (f"{_it('T')}·{_it('C')}", f"{_it('T')}+{_it('C')}"), "(from AS2213.4:2008- 5.1)"], "CENTER"),
            Paragraph(f"Here, T = maximum design total mass in tons of the towing vehicle.<br/>Assuming towing vehicle mass (T) = {Tv}Ton<br/>C = mass in tons transmitted to the ground by the axle of the centre-axle trailer loaded to its maximum design total mass = {Cs} T", left),
            _math_row(c, [f"Therefore, {DC} = 9.81 *", (f"{Tv}*{Cs}", f"{Tv}+{Cs}"), f"= {Dn} N"], "LEFT"),
+           c.P("V-value for this trailer is calculated as shown:", "p1"),
+           _math_row(c, [_it("V") + " = " + _it("a") + " ×", (_it("x") + "²", _it("L") + "²"), "× " + _it("C")], "CENTER"),
+           Paragraph(f"a = equivalent vertical acceleration at the coupling point = 2.4 m/s² (for vehicles without air suspension)<br/>C = mass in tonnes transmitted to the ground by the trailer axle at maximum design total mass = {Cs} t<br/>x = trailer loading area length<br/>L = theoretical drawbar length<br/>Assuming, x²/L² = 1. Therefore, V = 2.4 × 1 × {Cs} = {Vn} N.", left),
            Spacer(1, 12),
            c.P(f"The modal analysis was performed by applying fixed support at the hanger holes to extract the natural frequencies of the structure, with a total of {modes} modes with effective-to-total mass participation reaching {c.v('a4_mass')}% being extracted as shown below. This allowed us to identify the critical frequencies and ensure they are sufficiently separated from the operating frequencies and to attain accuracy in the Harmonic Response Analysis.")]
     out += c.slot("a4_modes", "Modes extracted from Modal Analysis", 81) + c.slot("a4_mass_img", "Ratio of effective mass to total mass extracted from Modal Analysis", 63)
@@ -1466,6 +1475,16 @@ def _para_overrides(c, sid, flowables):
         return [x for op in ops for x in _blank_page(c, sid, op)]
     while queue:
         f = queue.popleft()
+        if isinstance(f, Table) and getattr(f, "rg_math", None):
+            cells, align, size = f.rg_math
+            sig = "math:" + repr((cells, align, size))
+            h = hashlib.md5(sig.encode()).hexdigest()[:8]
+            pid = f"{sid}__math_{h}"
+            if c.d.get("para_hidden__" + pid):
+                continue
+            f.rg_pid = pid
+            out.append(f)
+            continue
         if pend and not getattr(f, "_rg_blank_done", False) and not hasattr(f, "rg_fixed_pid"):
             pre = [x for i in _slot_ids(f) for x in blanks("before", "i", i)]
             if pre:
@@ -1695,7 +1714,7 @@ def _html_block(f):
             out.update(bullet=f.bulletText, bi=f.style.bulletIndent, bmono=f.style.bulletFontName == "Courier")
         return out
     if isinstance(f, Table) and getattr(f, "rg_math", None):
-        return _math_html(*f.rg_math)
+        return _math_html(*f.rg_math, pid=getattr(f, "rg_pid", None))
     if isinstance(f, Table):
         nr, nc = len(f._cellvalues), len(f._argW)
         fills = []

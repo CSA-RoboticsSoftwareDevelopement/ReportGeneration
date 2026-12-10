@@ -202,8 +202,8 @@ function Para({ b }) {
   const html = b.__h || (b.__h = { __html: highlightLegend(b.html) });
   const rev = useContext(ParaRevCtx)[b.pid] || 0;
   if (!s) return <div key={rev} data-pid={b.pid || undefined} style={{ position: "relative" }}>
-    {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
-      onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
+    {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
+      onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
       <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
     </button>}
     <div dangerouslySetInnerHTML={html} />
@@ -218,8 +218,8 @@ function Para({ b }) {
       <div
         data-pid={b.pid || undefined}
         style={{ ...font, position: "relative", color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined }}>
-        {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
-          onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
+        {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
+          onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`para_hidden__${b.pid}`, "1"); }}>
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
         </button>}
         <div dangerouslySetInnerHTML={html} />
