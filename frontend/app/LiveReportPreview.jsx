@@ -548,7 +548,7 @@ function Chrome({ n, total, cover, data, qr, defaultQr }) {
     <>
       <div style={abs({ left: 0, top: 0, bottom: 0, width: pt(BAR), background: NAVY })}>
         <div style={abs({ left: pt(BAR / 2 - 4), top: "50%", transform: "translate(-50%,-50%) rotate(-90deg)", whiteSpace: "nowrap", color: "#fff", ...helv(10.4) })}>CSA Engineering</div>
-        <div style={abs({ left: pt(8), bottom: pt(120), width: pt(40), height: pt(45), boxSizing: "border-box", border: "1.5pt solid #fff", borderTop: "none", borderBottom: "none", borderRadius: pt(10), background: "#4F81BD", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", ...helv(12) })}>{n}/{total}</div>
+        <div style={abs({ left: pt(6), bottom: pt(120), width: pt(40), height: pt(45), boxSizing: "border-box", border: "2pt solid #fff", borderTop: "none", borderBottom: "none", borderRadius: pt(10), background: "#4F81BD", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", ...helv(11) })}>{n}/{total}</div>
       </div>
       {cover ? (
         <>
@@ -770,7 +770,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const layoutBlocks = useMemo(() => expandComplianceFlow(blocks), [blocks]);
   // "Add image" placement: remember which page the add was started from, so the new image can be fitted onto it.
   const addTargetRef = useRef(null), newImageRef = useRef(null), prevImageIdsRef = useRef(null), heightsRef = useRef([]);
-  const armAdd = (pageIdx) => { if (Number.isFinite(pageIdx) && pageIdx >= 0) addTargetRef.current = { page: pageIdx, at: Date.now() }; };
+  const armAdd = (pageIdx, point = null) => { if (Number.isFinite(pageIdx) && pageIdx >= 0) addTargetRef.current = { page: pageIdx, point, at: Date.now() }; };
 
   // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
   const { pages, pageMeta } = useMemo(() => {
@@ -865,7 +865,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       renderThumbnail: (number) => thumbnailRenderRef.current?.(number),
       fitToWidth: () => setView("width"),
       fitToPage: () => setView("page"),
-      openImagePicker: (x, y, section) => { armAdd(activePageRef.current - 1); setMenu({ x, y, ctx: { only: "images", section: section || pageSectionRef.current[activePageRef.current - 1] || "" } }); },
+      openImagePicker: (x, y, section) => { const page = activePageRef.current - 1; armAdd(page); setMenu({ x, y, ctx: { only: "images", manualPage: Boolean(blankIdOf(page) || pageMeta[page]?.blank), section: section || pageSectionRef.current[page] || "" } }); },
     });
   }, [pages.length, onPageCount, onRegisterApi]);
 
@@ -1028,7 +1028,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const added = imageIds.find((id) => !prev.has(id));
     const target = addTargetRef.current;
     if (added && target && Date.now() - target.at < 300000) {
-      newImageRef.current = { id: added, page: target.page, blank: Boolean(blankIdOf(target.page) || pageMeta[target.page]?.blank) };
+      newImageRef.current = { id: added, page: target.page, point: target.point, blank: Boolean(blankIdOf(target.page) || pageMeta[target.page]?.blank) };
       addTargetRef.current = null;
       // Place the figure immediately before the last editable paragraph on the page. This keeps it above
       // content such as the deformation result, and ties it to that content if pagination changes.
@@ -1049,7 +1049,22 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useEffect(() => {
     const job = newImageRef.current;
     if (!job || !layoutBlocks || !pages.length || !onFieldChange) return;
-    if (job.blank) { newImageRef.current = null; return; }
+    if (job.blank) {
+      if (!job.point) { newImageRef.current = null; return; }
+      const pageEl = viewRef.current?.querySelector(`[data-page="${job.page}"]`);
+      const img = pageEl?.querySelector(`[data-img="${CSS.escape(job.id)}"]`);
+      if (!img || !img.complete || !img.naturalWidth) return;
+      const rect = img.getBoundingClientRect(), pageRect = pageEl.getBoundingClientRect();
+      const scale = pageRect.width / PAGE_W;
+      const currentX = (rect.left - pageRect.left) / scale, currentY = (rect.top - pageRect.top) / scale;
+      const width = rect.width / scale, height = rect.height / scale;
+      const x = clamp(job.point.x, FX, Math.max(FX, FX + FW - width));
+      const y = clamp(job.point.y, FRAME_TOP, Math.max(FRAME_TOP, FRAME_TOP + FRAME_H - height));
+      newImageRef.current = null;
+      onFieldChange(`img_offset_x__${job.id}`, ((x - currentX) / MM).toFixed(1));
+      onFieldChange(`img_gap__${job.id}`, ((y - currentY) / MM).toFixed(1));
+      return;
+    }
     const { id, page: target } = job;
     const idx = layoutBlocks.findIndex((b) => (b.t === "img" && b.id === id) || (b.t === "keep" && b.items?.some((x) => x.t === "img" && x.id === id)));
     if (idx < 0) return;
@@ -1322,6 +1337,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       if (typeof st.italic === "boolean") css.push(`font-style:${st.italic ? "italic" : "normal"}`);
       if (typeof st.underline === "boolean") css.push(`text-decoration:${st.underline ? "underline" : "none"}`);
       if (st.strike) css.push(`text-decoration-line:${st.underline ? "underline line-through" : "line-through"}`);
+      if (st.script === "super" || st.script === "sub") css.push(`vertical-align:${st.script};font-size:75%`);
       if (/^#[0-9a-f]{6}$/i.test(st.color || "")) css.push(`color:${st.color}`);
       if (/^#[0-9a-f]{6}$/i.test(st.bg || "")) css.push(`background-color:${st.bg}`);
       const raw = escapeHtml(source.slice(start, end));
@@ -1591,7 +1607,7 @@ const stylePara = (patch) => {
     }
     if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "✓" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
     if (ctx.only) {
-      const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section }) || []);
+      const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section, manualPage: ctx.manualPage }) || []);
       if (!ctx.subSec || !onAddSubsection) return list; // a + icon opens just its picker
       const an = /^(?:a|analysis-)(\d+)$/i.exec(ctx.subSec)?.[1] || "";
       let count = 0;
@@ -1603,7 +1619,7 @@ const stylePara = (patch) => {
       items.push({ label: "Edit text", onClick: () => startParaEdit(ctx.paraEl) });
       { const k = /^cap__/.test(ctx.pid) ? ctx.pid : `para__${ctx.pid}`; if (data[k]) items.push({ label: "Reset text to default", onClick: () => onFieldChange(k, "") }); }
     }
-    const tidy = tidyMenu(contextMenu?.({ field: ctx.field, image: ctx.image, section: ctx.section }) || []);
+    const tidy = tidyMenu(contextMenu?.({ field: ctx.field, image: ctx.image, section: ctx.section, manualPage: ctx.manualPage }) || []);
     if (editable && ctx.place && onToolPlace) {
       const { x: px, y: py, ...where } = ctx.place;
       const x = clamp(px, FX, FX + FW - 140);
@@ -1636,8 +1652,10 @@ const stylePara = (patch) => {
       x: clamp((e.clientX - pr.left) / pr.width, 0, 1) * PAGE_W,
       y: clamp((e.clientY - pr.top) / pr.height, 0, 1) * PAGE_H,
     } : null;
+    if (place && (blankIdOf(pageIdx) || pageMeta[pageIdx]?.blank)) armAdd(pageIdx, { x: place.x, y: place.y });
     setMenu({ x: e.clientX, y: e.clientY, ctx: {
       place,
+      manualPage: Boolean(blankIdOf(pageIdx) || pageMeta[pageIdx]?.blank),
       paraEl, pid: paraEl?.dataset.pid || "",
       field: e.target.closest?.("[data-f]")?.dataset.f || "",
       image: e.target.closest?.("[data-img]")?.dataset.img || "",
@@ -1732,9 +1750,25 @@ const stylePara = (patch) => {
           if (tag === "b" || tag === "strong" || css.fontWeight === "bold" || Number(css.fontWeight) >= 600) style.bold = true;
           if (tag === "i" || tag === "em" || css.fontStyle === "italic") style.italic = true;
           if (tag === "u" || css.textDecoration.includes("underline")) style.underline = true;
+          if (tag === "sup" || css.verticalAlign === "super") style.script = "super";
+          if (tag === "sub" || css.verticalAlign === "sub") style.script = "sub";
+          if (css.fontFamily || node.getAttribute("face")) {
+            const family = (css.fontFamily || node.getAttribute("face")).toLowerCase();
+            if (/carlito|calibri/.test(family)) style.font = "carlito";
+            else if (/courier|monospace/.test(family)) style.font = "courier";
+            else if (/times|serif/.test(family) && !/sans-serif/.test(family)) style.font = "times";
+            else if (/arial|helvetica|sans-serif/.test(family)) style.font = "helvetica";
+          }
           const size = parseFloat(css.fontSize);
           if (size && /^(pt|px)$/.test(css.fontSize.slice(String(size).length))) style.size = Math.max(6, Math.min(36, size * (css.fontSize.endsWith("px") ? 0.75 : 1)));
-          if (/^#[0-9a-f]{6}$/i.test(css.color)) style.color = css.color;
+          const colour = (value) => {
+            const match = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(value || "");
+            if (match && (match[4] === undefined || Number(match[4]) > 0)) return `#${match.slice(1, 4).map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0")).join("")}`;
+            return /^#[0-9a-f]{6}$/i.test(value || "") ? value : "";
+          };
+          const foreground = colour(css.color), background = colour(css.backgroundColor);
+          if (foreground) style.color = foreground;
+          if (background) style.bg = background;
           const block = ["p", "div", "li", "tr"].includes(tag);
           if (block && fragment.lastChild && !fragment.lastChild.textContent.endsWith("\n")) fragment.appendChild(document.createTextNode("\n"));
           for (const child of node.childNodes) visit(child, style);
@@ -1911,16 +1945,21 @@ const stylePara = (patch) => {
           <div style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), overflow: "hidden" }}>
             <ImgCtx.Provider value={null}>{page.map((i) => layoutBlocks[i] ? <div key={i}><Block b={layoutBlocks[i]} urls={urls} onImg={() => {}} /></div> : null)}</ImgCtx.Provider>
           </div>
+          <div style={{ pointerEvents: "none" }} aria-hidden="true">
+            {(editorOverlays[number - 1] || []).map(({ id, kind, value }) => kind === "text"
+              ? <TextOverlay key={`txt-${id}`} id={id} value={value} editable={false} renderHtml={(t, r) => inlineHtml(t, r, true)} />
+              : <Fragment key={`tbl-${id}`}>{renderAddedTable(id, value, true)}</Fragment>)}
+          </div>
         </div>
       </div>
     );
   };
 
   /* An added table: selectable, movable, resizable, with draggable column and row borders and an editable heading below. */
-  const renderAddedTable = (id, value) => {
+  const renderAddedTable = (id, value, thumbnail = false) => {
     const v = withFormulaValues(tableDrag?.id === id ? tableDrag.value : value);
     const s = tblSizes(v);
-    const selected = selectedTableId === id && editable;
+    const selected = !thumbnail && selectedTableId === id && editable;
     const updateTable = (patch) => onFieldChange?.(`tbl__${id}`, JSON.stringify(withFormulaValues({ ...v, ...patch })));
     const addRow = () => {
       if (s.rows >= 50) return;
@@ -1994,7 +2033,7 @@ const stylePara = (patch) => {
       <div key={`tbl-${id}`} data-tool-overlay data-table-overlay data-table-id={id}
         onMouseDown={() => setSelectedTableId(id)}
         style={{ position: "absolute", left: pt(v.x ?? FX), top: pt(v.top ?? 160), width: pt(s.w), zIndex: selected ? 6 : 5, background: v.style?.bodyFill || "#fff", pointerEvents: "auto" }}>
-        {editable && <button type="button" className="rg-para-del" title="Delete this table" aria-label="Delete this table"
+        {editable && !thumbnail && <button type="button" className="rg-para-del" title="Delete this table" aria-label="Delete this table"
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => { e.stopPropagation(); onOverlayTableRemove?.(id); setSelectedTableId(""); }}>
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
