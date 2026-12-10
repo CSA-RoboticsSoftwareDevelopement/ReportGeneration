@@ -542,12 +542,49 @@ def create_router(require_user, require_csrf) -> APIRouter:
         _run("INSERT IGNORE INTO report_folders(owner_id,name) VALUES(%s,%s)", (uid, name))
         return JSONResponse({"ok": True})
 
+    @router.patch("/folders")
+    async def rename_folder(request: Request):
+        uid = _uid(require_user(request)); require_csrf(request)
+        try:
+            payload = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid request.")
+        old_name = str(payload.get("oldName") or "").strip()
+        name = str(payload.get("name") or "").strip()
+        if not name or len(name) > 60:
+            raise HTTPException(status_code=400, detail="Enter a folder name of 1 to 60 characters.")
+        try:
+            with _tx() as cur:
+                cur.execute(
+                    "SELECT name FROM report_folders WHERE owner_id=%s AND name=%s FOR UPDATE",
+                    (uid, old_name),
+                )
+                row = cur.fetchone()
+                if not row:
+                    raise HTTPException(status_code=404, detail="Folder not found.")
+                cur.execute(
+                    "UPDATE report_folders SET name=%s WHERE owner_id=%s AND name=%s",
+                    (name, uid, old_name),
+                )
+                cur.execute(
+                    "UPDATE reports SET folder=%s WHERE owner_id=%s AND folder=%s",
+                    (name, uid, old_name),
+                )
+                _audit(cur, uid, "folder.rename", None, {"oldName": old_name, "name": name}, request)
+        except pymysql.err.IntegrityError:
+            raise HTTPException(status_code=409, detail="A folder with this name already exists.")
+        return JSONResponse({"ok": True, "name": name})
+
     @router.delete("/folders")
     def delete_folder(request: Request, name: str):
         uid = _uid(require_user(request)); require_csrf(request)
         with _tx() as cur:
+            cur.execute("SELECT name FROM report_folders WHERE owner_id=%s AND name=%s FOR UPDATE", (uid, name))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Folder not found.")
             cur.execute("DELETE FROM report_folders WHERE owner_id=%s AND name=%s", (uid, name))
             cur.execute("UPDATE reports SET folder='' WHERE owner_id=%s AND folder=%s", (uid, name))
+            _audit(cur, uid, "folder.delete", None, {"name": name}, request)
         return JSONResponse({"ok": True})
 
     return router
