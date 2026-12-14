@@ -299,7 +299,7 @@ function Tbl({ b }) {
                     ctx.measureComplianceRow(b, event.currentTarget);
                   } : undefined}
                   title={editableRequirement ? "Click to edit this compliance requirement" : undefined}
-                  style={{ border: b.grid ? `${b.borderW ?? 0.6}pt solid ${b.border || NAVY}` : "none", padding: `${pt(b.pad)} ${pt(horizontalPadding)}`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
+                  style={{ border: b.grid ? `${b.kind === "compliance" ? Math.min(b.borderW ?? 0.6, 0.35) : b.borderW ?? 0.6}pt solid ${b.border || NAVY}` : "none", padding: `${pt(b.pad)} ${pt(horizontalPadding)}`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
                   {requirementDraft !== undefined
                     ? <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...(cell.st ? { fontFamily: FAMILY[cell.st.fam], fontSize: pt(cell.st.size), lineHeight: pt(cell.st.lead), fontWeight: cell.st.b ? 700 : 400, fontStyle: cell.st.i ? "italic" : "normal" } : {}) }}>{requirementDraft}</div>
                     : <Para b={cell} />}
@@ -825,6 +825,16 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   // "Add image" placement: remember which page the add was started from, so the new image can be fitted onto it.
   const addTargetRef = useRef(null), newImageRef = useRef(null), prevImageIdsRef = useRef(null), heightsRef = useRef([]);
   const armAdd = (pageIdx, point = null) => { if (Number.isFinite(pageIdx) && pageIdx >= 0) addTargetRef.current = { page: pageIdx, point, at: Date.now() }; };
+  const remeasureComplianceRow = (block, cell) => {
+    const index = layoutBlocks.indexOf(block);
+    const table = cell.closest?.(".rg-tbl");
+    if (index < 0 || !table?.isConnected) return;
+    const next = heightsRef.current.slice();
+    next[index] = table.getBoundingClientRect().height / Math.max(zoomRef.current, 0.01) / PX;
+    heightsRef.current = next;
+    const nextPages = paginate(layoutBlocks, next, FRAME_H);
+    setRawPages((current) => samePages(current, nextPages) ? current : nextPages);
+  };
 
   // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
   const { pages, pageMeta } = useMemo(() => {
