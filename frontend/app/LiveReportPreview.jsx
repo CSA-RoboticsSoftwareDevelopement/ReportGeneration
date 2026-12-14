@@ -589,6 +589,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const dataRef = useRef({});
   const pendingRef = useRef(null), scrolledRef = useRef("");
   const toolbarRef = useRef(null);
+  const textSelectionRef = useRef(null);
+  const toolbarInteractionRef = useRef(false);
+  const [showFormatToolbar, setShowFormatToolbar] = useState(false);
   const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]")
     || toolbarRef.current?.contains(document.activeElement);
   const [menu, setMenu] = useState(null);
@@ -1422,8 +1425,10 @@ const captureDefaultRuns = (el) => {
 };
 
   // Default wording: edit as plain text; values become {field} tokens so they stay live after the edit.
-  const startParaEdit = (el, x, y) => {
+  const startParaEdit = (el, x, y, offsets = null) => {
     if (!el || el.isContentEditable) return;
+    setShowFormatToolbar(false);
+    textSelectionRef.current = null;
     el.rgHtml = el.innerHTML; // per paragraph: clicking another one starts its edit before this one's blur ends
     el.querySelectorAll("[data-f]").forEach((f) => f.replaceWith(`{${f.dataset.f}}`));
     el.dataset.orig = el.innerText;
@@ -1444,11 +1449,14 @@ const captureDefaultRuns = (el) => {
       top: er.top - br.top + box.scrollTop - 40, left: Math.max(8, Math.min(er.left - br.left, br.width - 600)),
     });
     const r = x != null && document.caretRangeFromPoint?.(x, y), sel = window.getSelection();
-    if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
+    if (offsets) restoreTextSelection(el, offsets.start, offsets.end);
+    else if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
     else { sel.selectAllChildren(el); sel.collapseToEnd(); }
   };
-  const startAddedTextEdit = (el, x, y) => {
+  const startAddedTextEdit = (el, x, y, offsets = null) => {
     if (!el || el.isContentEditable) return;
+    setShowFormatToolbar(false);
+    textSelectionRef.current = null;
     const id = el.closest("[data-added-text]")?.dataset.addedText;
     let value = {};
     try { value = JSON.parse(data[`txt__${id}`] || "{}"); } catch { /* malformed saved overlay */ }
@@ -1465,7 +1473,8 @@ const captureDefaultRuns = (el) => {
         color: value.color || "#000000", bg: value.bg || "" },
       top: er.top - br.top + box.scrollTop - 40, left: Math.max(8, Math.min(er.left - br.left, br.width - 600)) });
     const r = x != null && document.caretRangeFromPoint?.(x, y), sel = window.getSelection();
-    if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
+    if (offsets) restoreTextSelection(el, offsets.start, offsets.end);
+    else if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
     else { sel.selectAllChildren(el); sel.collapseToEnd(); }
   };
   const saveAddedText = (tool, st = tool.st, align = tool.align, text = tool.el.textContent) => {
@@ -1478,6 +1487,9 @@ const captureDefaultRuns = (el) => {
   onFieldChange(`txt__${tool.id}`, JSON.stringify(next));
 };
   const endParaEdit = (el) => {
+    if (!el?.isContentEditable) return;
+    setShowFormatToolbar(false);
+    textSelectionRef.current = null;
     const currentText = el.innerText;
     const trimmedText = currentText.trim();
     const trimStart = currentText.indexOf(trimmedText);
@@ -1506,15 +1518,20 @@ const stylePara = (patch) => {
   if (!paraTool) return;
   const el = paraTool.el, overlay = paraTool.kind === "overlay";
   const selection = window.getSelection();
-  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  let range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  if ((!range || range.collapsed || !el.contains(range.startContainer) || !el.contains(range.endContainer)) && textSelectionRef.current?.el === el) {
+    restoreTextSelection(el, textSelectionRef.current.start, textSelectionRef.current.end);
+    range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  }
   const hasSel = range && !range.collapsed && el.contains(range.startContainer) && el.contains(range.endContainer);
-  if (patch.strike !== undefined && !hasSel) return;
+  if (!hasSel) return;
 
   if (hasSel) {
     const key = Object.keys(patch)[0];
     let value = patch[key];
     if (typeof value === "boolean" && key !== "strike") value = !selectionHas(range, el, key);
     const { start, end } = textOffsets(el, range);
+    textSelectionRef.current = { el, start, end };
     const text = overlay ? el.textContent : el.innerText;
     const prior = overlay ? readInlineRuns(el)
       : el.querySelector("[data-rg-inline]") ? (paraTool.inlineRuns || []) : [...(paraTool.inlineRuns || []), ...captureDefaultRuns(el)];
@@ -1528,45 +1545,26 @@ const stylePara = (patch) => {
     return;
   }
 
-  const st = { ...paraTool.st, ...patch };
-  Object.assign(el.style, {
-    fontFamily: FAMILY[FONT_CHOICES.find(([k]) => k === st.font)?.[2] || "c"], fontSize: pt(st.size),
-    lineHeight: pt(Math.round(st.size * 1.24 * 100) / 100),
-    fontWeight: st.bold ? "700" : "400", fontStyle: st.italic ? "italic" : "normal",
-    textDecoration: st.underline ? "underline" : "none", color: st.color, background: st.bg || "",
-  });
-  setParaTool({ ...paraTool, st });
-  if (overlay) saveAddedText(paraTool, st);
-  else onFieldChange(`pstyle__${paraTool.pid}`, st);
 };
   const resetParaStyle = () => {
   if (!paraTool) return;
-  if (paraTool.kind === "overlay") {
-    const st = { font: "carlito", size: 10, bold: false, italic: false, underline: false, color: "#000000", bg: "" };
-    // set explicit defaults (don't blank the inline styles: React won't restore unchanged values)
-    Object.assign(paraTool.el.style, {
-      fontFamily: FAMILY.c, fontSize: pt(10), lineHeight: pt(Number(paraTool.value.lead) || 13),
-      fontWeight: "400", fontStyle: "normal", textDecoration: "none",
-      color: "#000", background: "", textAlign: "left",
-    });
-    // blur() below runs endParaEdit with this same object, so update it in place
-    paraTool.st = st; paraTool.align = "left";
-    paraTool.el.textContent = paraTool.el.textContent; // flatten first: removes the per-selection spans
-    saveAddedText(paraTool, st, "left");
-    setParaTool({ ...paraTool, st, align: "left" });
-    paraTool.el.blur();
-    return;
-  }
-  ["fontFamily", "fontSize", "lineHeight", "fontWeight", "fontStyle", "textDecoration", "color", "background", "textAlign"].forEach((k) => { paraTool.el.style[k] = ""; });
-  onFieldChange(`pstyle__${paraTool.pid}`, "");
-  onFieldChange(`para_align__${paraTool.pid}`, "");
-  onFieldChange(`pinline__${paraTool.pid}`, "");
-  setParaTool({ ...paraTool, inlineRuns: [] });
-  paraTool.el.blur();
+  const el = paraTool.el, saved = textSelectionRef.current;
+  if (!saved || saved.el !== el) return;
+  const { start, end } = saved;
+  const text = paraTool.kind === "overlay" ? el.textContent : el.innerText;
+  const prior = el.querySelector("[data-rg-inline]") ? readInlineRuns(el) : captureDefaultRuns(el);
+  const runs = prior.flatMap((run) => {
+    if (run.end <= start || run.start >= end) return [run];
+    return [run.start < start && { ...run, end: start }, run.end > end && { ...run, start: end }].filter(Boolean);
+  });
+  el.innerHTML = inlineHtml(text, runs, paraTool.kind === "overlay");
+  el.rgFormatted = true;
+  restoreTextSelection(el, start, end);
+  setParaTool({ ...paraTool, inlineRuns: runs, selSt: undefined });
 };
   const leaveToolbar = (e) => {
     if (!paraTool || toolbarRef.current?.contains(e.relatedTarget) || e.relatedTarget === paraTool.el) return;
-    saveAddedText(paraTool, paraTool.st, paraTool.align, el.textContent);
+    endParaEdit(paraTool.el);
     requestAnimationFrame(() => { if (!editing() && pendingRef.current) { setBlocks(pendingRef.current); pendingRef.current = null; } });
   };
   const alignPara = (align) => {
@@ -1674,10 +1672,12 @@ const stylePara = (patch) => {
   const keys = ["bold", "italic", "underline"];
   const sync = () => {
     const sel = window.getSelection();
-    if (!sel?.rangeCount) return;
-    const r = sel.getRangeAt(0);
-    if (!el.contains(r.startContainer)) return;
-    const next = r.collapsed ? undefined : Object.fromEntries(keys.map((k) => [k, selectionHas(r, el, k)]));
+    const r = sel?.rangeCount ? sel.getRangeAt(0) : null;
+    const selected = Boolean(r && !r.collapsed && el.contains(r.startContainer) && el.contains(r.endContainer));
+    if (!selected && toolbarInteractionRef.current) return;
+    setShowFormatToolbar(selected);
+    textSelectionRef.current = selected ? { el, ...textOffsets(el, r) } : null;
+    const next = selected ? Object.fromEntries(keys.map((k) => [k, selectionHas(r, el, k)])) : undefined;
     setParaTool((t) => {
       if (!t || t.el !== el) return t;
       const a = t.selSt;
@@ -1686,8 +1686,22 @@ const stylePara = (patch) => {
     });
   };
   document.addEventListener("selectionchange", sync);
+  sync();
   return () => document.removeEventListener("selectionchange", sync);
 }, [paraTool?.el]);
+  useEffect(() => {
+    if (!paraTool) return;
+    const closeOnOutside = (event) => {
+      if (toolbarRef.current?.contains(event.target)) { toolbarInteractionRef.current = true; return; }
+      toolbarInteractionRef.current = false;
+      if (paraTool.el.contains(event.target)) return;
+      textSelectionRef.current = null;
+      if (document.activeElement === paraTool.el) paraTool.el.blur();
+      else endParaEdit(paraTool.el);
+    };
+    document.addEventListener("pointerdown", closeOnOutside, true);
+    return () => document.removeEventListener("pointerdown", closeOnOutside, true);
+  }, [paraTool]);
   // Typing updates the other copies of the field locally and tells the (heavy) app only after a pause,
   // so each keystroke doesn't re-render the whole report app.
   const typedRef = useRef({}), flushTimer = useRef(0);
@@ -1782,7 +1796,7 @@ const stylePara = (patch) => {
       selection.removeAllRanges(); selection.addRange(range);
       if (paraTool?.kind === "overlay" && paraTool.el === el) saveAddedText(paraTool, paraTool.st, paraTool.align, el.innerText);
     },
-    // One click edits: focus the field ourselves and put the caret where clicked (or clear the placeholder).
+    // A click places the caret and starts editing; selection controls toolbar visibility.
     onMouseDown: (e) => {
       if (!e.target.closest?.("[data-img]")) setSelImg(null);
       if (e.button !== 0) return;
@@ -1795,7 +1809,6 @@ const stylePara = (patch) => {
       if (!el) {
         const addedText = e.target.closest?.("[data-added-text]");
         if (addedText && !addedText.isContentEditable) { e.preventDefault(); startAddedTextEdit(addedText, e.clientX, e.clientY); return; }
-        // Click on default wording edits it (values inside become {field} tokens).
         const p = e.target.closest?.("[data-pid]");
         if (p && !p.isContentEditable) { e.preventDefault(); startParaEdit(p, e.clientX, e.clientY); }
         return;
@@ -1837,6 +1850,11 @@ const stylePara = (patch) => {
       if (el.dataset.empty === "1") el.textContent = "";
     },
     onInput: (e) => {
+      if (e.target.closest?.("[data-pid][contenteditable]")) {
+        toolbarInteractionRef.current = false;
+        setShowFormatToolbar(false);
+        textSelectionRef.current = null;
+      }
       const el = e.target.closest?.("[data-f]");
       if (!el) return;
       const key = el.dataset.f, value = el.innerText.replace(/\u00a0/g, " ").replace(/\n$/, "");
@@ -1848,6 +1866,7 @@ const stylePara = (patch) => {
       flushTimer.current = setTimeout(flush, 250);
     },
     onKeyDown: (e) => {
+      if (e.target.closest?.("[data-pid][contenteditable]")) toolbarInteractionRef.current = false;
       if (e.key !== "Enter" || e.shiftKey) return;
       const paragraph = e.target.closest?.("[data-pid][contenteditable]");
       if (paragraph) {
@@ -2253,7 +2272,7 @@ const stylePara = (patch) => {
         </ImgCtx.Provider>
         </ParaRevCtx.Provider>
       </div>
-      {paraTool && (
+      {paraTool && showFormatToolbar && (
         <div ref={toolbarRef} role="toolbar" aria-label="Format selected text" onBlur={leaveToolbar}
 style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.left, zIndex: 20, visibility: textDrag ? "hidden" : undefined }}          className="flex items-center gap-1 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-xs text-[#c8dfe1] shadow-lg"
           onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}>
