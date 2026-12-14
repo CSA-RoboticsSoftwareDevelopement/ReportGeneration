@@ -6,7 +6,6 @@ const nextConfig = {
   async rewrites() {
     return [
       { source: "/api/:path*", destination: `${backendOrigin}/api/:path*` },
-      { source: "/avatars/:path*", destination: `${backendOrigin}/avatars/:path*` },
     ];
   },
 };

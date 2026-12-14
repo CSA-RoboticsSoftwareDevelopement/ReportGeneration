@@ -1,7 +1,6 @@
 import collections, hashlib, io, json, logging, os, secrets, time, urllib.parse
 from fastapi import FastAPI, Request, UploadFile, File, Form
 from fastapi.responses import RedirectResponse, Response, JSONResponse
-from fastapi.staticfiles import StaticFiles
 from fastapi import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.concurrency import run_in_threadpool
@@ -14,6 +13,7 @@ import materials_library
 import pdf_studio
 import report_overlays
 import reports_store
+import feedback
 import html_master_template
 from ai.routes import create_router as create_ai_router
 import re, traceback
@@ -22,8 +22,6 @@ import os
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE_PDF = os.path.join(BASE_DIR, "assets", "Trailer_Report_TEMPLATE_v2.pdf")
 HERE = os.path.dirname(os.path.abspath(__file__))
-AVATAR_DIR = os.path.join(HERE, "uploads", "avatars")
-os.makedirs(AVATAR_DIR, exist_ok=True)
 
 
 def _enabled(value):
@@ -72,7 +70,6 @@ app.add_middleware(
     same_site="strict",
     https_only=_secure_cookie,
 )
-app.mount("/avatars", StaticFiles(directory=AVATAR_DIR), name="avatars")
 
 
 def _csrf_token(request: Request):
@@ -92,6 +89,14 @@ def require_csrf(request: Request):
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    if request.url.path == "/api/feedback" and request.method == "POST":
+        length = request.headers.get("content-length")
+        if length:
+            try:
+                if int(length) > 11 * 1024 * 1024:
+                    return JSONResponse({"detail": "Feedback attachments are too large."}, status_code=413)
+            except ValueError:
+                return JSONResponse({"detail": "Invalid content length."}, status_code=400)
     report_store = request.url.path.startswith("/api/report-store/")
     started = time.perf_counter() if report_store else 0
     try:
@@ -181,6 +186,7 @@ def require_user(request: Request):
     return user
 
 app.include_router(reports_store.create_router(require_user, require_csrf))
+app.include_router(feedback.create_router(require_user, require_csrf))
 
 app.include_router(pdf_studio.create_router(require_user, require_csrf))
 app.include_router(create_ai_router(require_user, require_csrf))
@@ -242,35 +248,6 @@ async def reset_password(request: Request):
         raise HTTPException(status_code=503, detail=str(exc))
     if not updated:
         raise HTTPException(status_code=400, detail="Password reset failed.")
-    request.session.clear()
-    request.session["user_id"] = updated["id"]
-    return {"user": updated, "csrf_token": _csrf_token(request)}
-
-
-@app.post("/api/auth/avatar")
-async def upload_avatar(request: Request):
-    require_csrf(request)
-    user = require_user(request)
-    try:
-        form = await request.form()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid avatar upload request.")
-    file = form.get("file")
-    if not file or not hasattr(file, "read") or not file.filename:
-        raise HTTPException(status_code=400, detail="No avatar file provided.")
-    try:
-        contents = await file.read()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Failed to read avatar file.")
-    content_type = file.content_type or "application/octet-stream"
-    try:
-        updated = auth.upload_avatar(user["id"], contents, file.filename, content_type)
-    except auth.AuthError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except auth.AuthConfigurationError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
-    if not updated:
-        raise HTTPException(status_code=400, detail="Avatar upload failed.")
     request.session.clear()
     request.session["user_id"] = updated["id"]
     return {"user": updated, "csrf_token": _csrf_token(request)}
@@ -510,6 +487,33 @@ async def generate(request: Request):
         "X-Warnings": urllib.parse.quote(json.dumps(warns)),
         "X-Section-Pages": urllib.parse.quote(json.dumps(section_pages)),
         "Access-Control-Expose-Headers": "X-Warnings, X-Section-Pages, Content-Disposition"})
+
+
+@app.post("/api/generate/preview")
+async def generate_preview(request: Request):
+    """Build a report directly into a temporary PDF Studio workspace."""
+    user = require_user(request)
+    require_csrf(request)
+    form = await request.form()
+    try:
+        payload = json.loads(form["payload"])
+    except (KeyError, TypeError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail="Invalid report payload.")
+    images = {}
+    for key, value in form.items():
+        if key.startswith("img__") and hasattr(value, "read"):
+            content = await value.read()
+            if content:
+                images[key[5:]] = content
+    data = _normalise_report_data(payload)
+    selected, layout = payload.get("selected"), payload.get("layout", {})
+    content, warnings, section_pages = _build_pdf_cached(
+        data, images, selected, layout, payload.get("extra_images", {}), payload.get("removed_images", [])
+    )
+    content, section_pages = report_overlays.apply_editor_overlays(content, section_pages, data, images, layout)
+    with pdf_studio.LOCK:
+        meta = pdf_studio._new_session(user.get("id"), "Report.pdf", content, kind="section-preview", revision=1)
+    return JSONResponse({"info": pdf_studio._info(meta["id"], meta), "warnings": warnings, "section_pages": section_pages})
 
 
 @app.post("/api/preview/html")
