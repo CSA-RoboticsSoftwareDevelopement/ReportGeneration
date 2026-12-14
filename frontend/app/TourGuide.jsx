@@ -1,125 +1,24 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
 const TOUR_STEPS = [
+  { target: "[data-tour='dashboard-actions']", title: "Find or create", description: "Search by project or RAE number, or select New Report.", placement: "right" },
+  { target: "[data-tour='saved-reports']", title: "Open a report", description: "Select a saved report. Filters above narrow the list.", placement: "top" },
+  { target: "[data-tour='fields-toggle']", title: "Fields panel", description: "Open project details, materials, standards, and linked edits.", placement: "left" },
+  { target: "[data-tour='project-details']", title: "Project details", description: "Enter the RAE number, confirm the lookup, and complete project fields.", placement: "right" },
+  { target: "[data-tour='project-libraries']", title: "Materials and standards", description: "Choose materials and manage compliance standards.", placement: "top" },
+  { target: "[data-tour='editor-tools']", title: "Editing tools", description: "Select, add text, images or tables, and change the page view.", placement: "right" },
   {
-    target: "[data-tour='sidebar-steps']",
-    title: "Reports and folders",
-    description: "Use the dashboard sidebar to filter recent reports, drafts, all reports, starred reports, and project folders.",
-    placement: "right",
+    target: "[data-tour='report-canvas']", title: "Edit the report", description: "Click grey values to edit. Select text to format it; drag its blue handle to move it.",
+    items: [["Right-click", "add or edit content here"], ["Changes", "autosave to the report"]], placement: "left",
   },
-  {
-    target: "[data-tour='dashboard-actions']",
-    title: "Find or create a report",
-    description: "Search your reports or start a new report from the dashboard.",
-    placement: "right",
-  },
-  {
-    target: "[data-tour='saved-reports']",
-    title: "Saved reports",
-    description: "Open an existing report from this list. Use the dashboard filters to narrow the results.",
-    placement: "top",
-  },
-  {
-    target: "[data-tour='dashboard-filters']",
-    title: "Filter and organize",
-    description: "Choose a report tab, filter by status, sort the list, or switch between grid and list views.",
-    placement: "bottom",
-  },
-  {
-    target: "[data-tour='project-details']",
-    title: "Project details",
-    description: "Enter the project and trailer information used throughout the report.",
-    placement: "right",
-  },
-  {
-    target: "[data-tour='project-libraries']",
-    title: "Materials and compliance",
-    description: "Choose material properties and add the standards and clauses that define the report analyses.",
-    placement: "top",
-  },
-  {
-    target: "[data-tour='progress']",
-    title: "Section completeness",
-    description: "See how many project and section fields are filled for the current PDF section.",
-    placement: "bottom",
-  },
-  {
-    target: "[data-tour='page-thumbnails']",
-    title: "Page thumbnails",
-    description: "Use the larger previews to jump directly to a page in the current report section.",
-    placement: "bottom",
-  },
-  {
-    target: "[data-tour='report-canvas']",
-    title: "Report page",
-    description: "Review the current PDF page here. Select grey linked values to edit report inputs, or use the toolbar or right-click menu for other edits.",
-    placement: "left",
-  },
-  {
-    target: "[data-tour='report-canvas']",
-    title: "Right-click menu",
-    description: "Right-click anywhere on the report page to open a quick menu at that spot:",
-    items: [
-      ["Edit text", "change the wording of the paragraph you clicked"],
-      ["Add image / Add table", "place a new figure or table at the clicked position"],
-      ["Undo / Redo", "step back or forward through your changes"],
-      ["Go to section", "jump to any report section"],
-      ["Download PDF / Word", "export the report without leaving the page"],
-      ["View", "switch between fit width, fit page, 100% and two pages"],
-    ],
-    placement: "left",
-  },
-  {
-    target: "[data-tour='editor-tools']",
-    title: "PDF editing tools",
-    description: "Select linked values, edit text, add images or tables, and adjust the page view from this toolbar. The same tools are available by right-clicking the page.",
-    placement: "right",
-  },
-  {
-    target: "[data-tour='linked-edits']",
-    title: "Edit linked report values",
-    description: "Click a grey value in the PDF to add or edit it. Saved values update calculations and refresh the preview automatically.",
-    placement: "left",
-  },
-  {
-    target: "[data-tour='section-navigation']",
-    title: "Move between sections",
-    description: "Use the arrows to go to the previous or next report section.",
-    placement: "bottom",
-  },
-  {
-    target: "[data-tour='preview-export']",
-    title: "Preview and export",
-    description: "Review the report, check its warnings, and download the final PDF or Word document.",
-    placement: "left",
-  },
-  {
-    target: "[data-tour='page-header']",
-    title: "Current page",
-    description: "This heading identifies the current workflow page.",
-    placement: "bottom",
-  },
-  {
-    target: "[data-tour='stage-nav']",
-    title: "Workflow navigation",
-    description: "Use Back and Next to move through the project, libraries, and report workflow.",
-    placement: "top",
-  },
-  {
-    target: "[data-tour='help-tabs']",
-    title: "Top navigation",
-    description: "Return to the dashboard or reopen this guided tour from the top bar.",
-    placement: "bottom",
-  },
-  {
-    target: "[data-tour='profile']",
-    title: "Your profile",
-    description: "Open your profile to review or update your account details and initials.",
-    placement: "bottom",
-  },
+  { target: "[data-tour='page-insert']", title: "Insert a blank page", description: "Click + between pages. Page numbers and the report index update automatically.", placement: "top" },
+  { target: "[data-tour='page-delete']", title: "Delete a page", description: "Click − to remove this page. Confirm the deletion in the prompt.", placement: "left" },
+  { target: "[data-tour='linked-edits']", title: "Review linked edits", description: "Review changed values here; use Revert to undo one.", placement: "left" },
+  { target: "[data-tour='report-actions']", title: "Preview changes", description: "Preview & Download rebuilds the report with your latest edits.", placement: "left" },
+  { target: "[data-tour='preview-export']", title: "Preview and export", description: "Check warnings, preview the report, then download PDF or Word.", placement: "left" },
 ];
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
@@ -146,11 +45,7 @@ export default function TourGuide({ open, onClose }) {
     if (!open) return undefined;
     setStepIndex(0);
     setRect(null);
-    const frame = window.requestAnimationFrame(() => {
-      const available = TOUR_STEPS.filter((item) => findVisibleTarget(item.target));
-      setSteps(available.length ? available : [TOUR_STEPS[TOUR_STEPS.length - 1]]);
-    });
-    return () => window.cancelAnimationFrame(frame);
+    setSteps(TOUR_STEPS);
   }, [open]);
 
   const measure = useCallback(() => {
@@ -315,7 +210,7 @@ export default function TourGuide({ open, onClose }) {
             transition={{ duration: reduceMotion ? 0 : 0.22 }}
           >
             <div className="mb-3 flex items-center justify-between gap-3">
-              <span className="text-[11px] font-semibold uppercase tracking-[.16em] text-[#f84f63] sm:text-xs">ReportGenix tour</span>
+              <span className="text-[11px] font-semibold uppercase tracking-[.16em] text-[#f84f63] sm:text-xs">Quick tour</span>
               <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-xl leading-none text-[#a9c1ca] hover:bg-white/10 hover:text-white" aria-label="Close tour">&times;</button>
             </div>
 
@@ -340,7 +235,7 @@ export default function TourGuide({ open, onClose }) {
             ) : null}
 
             {!rect && (
-              <p className="mt-3 text-xs leading-5 text-[#8fbcc0]">This item is not visible on the current page, but you can continue the tour.</p>
+              <p className="mt-3 text-xs leading-5 text-[#8fbcc0]">Not on this screen. Continue to see the next option.</p>
             )}
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 sm:mt-6">

@@ -948,7 +948,7 @@ def sec_methodology(c):
     out += [PageMarker("mat", toc=True), Spacer(1, 10), c.P("4.3 Material", "h16"),
             c.P("The material properties used in the analysis are assumed to be linear, elastic, isotropic, and homogeneous as per the requirements of the Australian Standard AS 4100-2020 for structural steel design."),
             _tagged(c.tbl(mat, [84, 77, 77, 77, 77, 76], pad=6), "materials", bool(material_rows) and not c.tpl)]
-    return out + [PageBreak()]
+    return out
 
 def sec_meshing(c):
     return [PageMarker("mesh", toc=True), c.main("4.4 Meshing", "h16"),
@@ -1539,7 +1539,11 @@ def _para_overrides(c, sid, flowables):
             # others are added/removed (e.g. compliance rows) or when values change
             sig = re.sub("\ue006[^\ue007]*\ue007", "{#}", re.sub("\ue000([^\ue003]*)\ue003[^\ue001]*\ue001[^\ue002]*\ue002", r"{\1}", f.text))
             h = hashlib.md5(sig.encode()).hexdigest()[:8]
-            fixed = getattr(f, "rg_fixed_pid", None)
+            # Image captions carry an explicit cap__<image-id> identity so the
+            # editor's pinline__cap__<image-id> formatting is stable. Keep that
+            # identity instead of replacing it with a generated paragraph hash.
+            explicit_pid = getattr(f, "rg_pid", None)
+            fixed = getattr(f, "rg_fixed_pid", None) or (explicit_pid if str(explicit_pid or "").startswith("cap__") else None)
             if not fixed: seen[h] = seen.get(h, 0) + 1
             pid = fixed or f"{sid}__{h}" + (f"_{seen[h]}" if seen[h] > 1 else "")
             if pend and not getattr(f, "_rg_blank_done", False):   # also applies to another blank page's heading (page added next to it)

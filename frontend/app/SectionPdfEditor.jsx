@@ -788,8 +788,16 @@ export default function SectionPdfEditor({
 
   useEffect(() => {
     const h = (e) => {
-      if (/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target?.tagName || "") || e.target?.isContentEditable || dlg || contextMenu) return;
+      if (dlg || contextMenu) return;
       const k = e.key.toLowerCase();
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "") || e.target?.isContentEditable;
+      if ((e.ctrlKey || e.metaKey) && (k === "z" || k === "y")) {
+        if (typing) return; // keep the browser's native undo stack while editing text
+        e.preventDefault();
+        if (k === "y" || e.shiftKey) redo(); else undo();
+        return;
+      }
+      if (/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target?.tagName || "") || typing) return;
       if (k === "escape") { setSel(null); return; }
       if (sel && tool === "select" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (k.startsWith("arrow")) {
@@ -804,7 +812,6 @@ export default function SectionPdfEditor({
         if (sel.kind === "txt" && (k === "delete" || k === "backspace")) { e.preventDefault(); removeText(sel.id); return; }
         if (sel.kind === "tbl" && (k === "delete" || k === "backspace")) { e.preventDefault(); removeTable(sel.id); return; }
       }
-      if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === "v") setTool("select");
       else if (k === "t") setTool("edit-text");
@@ -1845,7 +1852,14 @@ export default function SectionPdfEditor({
             </div>
 
             {/* actions, pushed to the right */}
-            <div className={`${focusMode ? "hidden " : ""}flex shrink-0 items-center gap-3 ${dockOpen ? "ml-auto" : "justify-self-end"}`}>
+            <div data-tour="report-actions" className={`${focusMode ? "hidden " : ""}flex shrink-0 items-center gap-3 ${dockOpen ? "ml-auto" : "justify-self-end"}`}>
+              {!dockOpen ? (
+                <button data-tour="fields-toggle" type="button" onClick={() => setFieldsOpen(true)}
+                  className={`${card} grid h-14 w-14 shrink-0 place-items-center text-[#c8dfe1] shadow-lg transition hover:bg-[#10294a]`}
+                  aria-label="Open side panel" title="Open side panel">
+                  <FieldsIcon className="h-5 w-5" />
+                </button>
+              ) : null}
               <button type="button" onClick={openReportPreview}
                 className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63] px-6 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]">
                 Preview &amp; Download <EyeIcon className="h-5 w-5" />
@@ -1921,24 +1935,6 @@ export default function SectionPdfEditor({
               {/* canvas */}
               <div data-tour="report-canvas" ref={scrollRef} onPointerDown={(e) => { if (!e.target.closest?.("[data-img-ui]")) setSel(null); }} onScroll={(e) => { canvasAnchor.current = { top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft, zoom }; }}
                 className={`studio-scroll thumbnail-scrollbar-hidden relative min-h-0 min-w-0 flex-1 rounded-2xl border border-[#16324c] bg-[#050f1c] ${isLivePreview ? "overflow-hidden p-0" : "overflow-auto p-6"}`}>
-                <AnimatePresence initial={false}>
-                  {!dockOpen && !focusMode ? (
-                    <motion.button
-                      key="open-fields"
-                      type="button"
-                      onClick={() => setFieldsOpen(true)}
-                      initial={{ opacity: 0, scale: 0.6 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.6 }}
-                      transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
-                      className={`${card} absolute right-3 top-3 z-20 hidden h-14 w-14 place-items-center text-[#c8dfe1] shadow-lg hover:bg-[#10294a] lg:grid`}
-                      aria-label="Open side panel"
-                      title="Open side panel"
-                    >
-                      <FieldsIcon className="h-5 w-5" />
-                    </motion.button>
-                  ) : null}
-                </AnimatePresence>
                 {isLivePreview ? liveContent : !pdf ? (
                   <p className="mt-24 text-center text-sm text-[#7f9dab]">{busy || "Preparing the editor…"}</p>
                 ) : (

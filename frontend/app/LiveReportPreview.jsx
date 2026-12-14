@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 /*
  * Live HTML preview of the certification report.
@@ -37,10 +37,13 @@ const FONT_CSS =
   ".rg-live [data-fit]{display:inline-block;white-space:nowrap;line-height:1;text-transform:uppercase;font-family:Verdana,sans-serif;font-size:calc(22pt*var(--ct,1))}" +
   ".rg-live [data-fit]:not([data-empty='1'])::first-letter{font-size:calc(36pt*var(--ct,1))}" +
   ".rg-edit [data-f]{cursor:text;border-radius:2px;background:#e8f0fa;box-shadow:inset 0 -1.5px 0 #4F81BD;-webkit-box-decoration-break:clone;box-decoration-break:clone}" +
+  ".rg-edit [data-f]:not([data-empty='1']){font-weight:700 !important}" +
   ".rg-edit [data-f]:hover{background:#d4e3f5}" +
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
-  // empty while focused: show the field name as a hint so the box keeps its size
+  // Empty hints are generated content, so focusing them never selects the pink-highlighted hint text.
+  ".rg-edit [data-f][data-empty='1']:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic;font-weight:400}" +
   ".rg-edit [data-pid]:hover{outline:1px dashed #b8c4d4;outline-offset:2px}" +
+  ".rg-para-move{opacity:0;transition:opacity .15s}.rg-edit .rg-parawrap:hover .rg-para-move,.rg-para-move:focus-visible{opacity:1}" +
   ".rg-para-del{position:absolute;right:0;top:-20pt;z-index:30;display:grid;place-items:center;width:17pt;height:17pt;border:1px solid #ff9cab;border-radius:50%;background:#fff;color:#d51e3c;box-shadow:0 1pt 4pt rgba(0,0,0,.22);cursor:pointer;opacity:0;transition:opacity .25s cubic-bezier(.32,.72,0,1),transform .3s cubic-bezier(.32,.72,0,1),background .2s cubic-bezier(.32,.72,0,1)}" +
   ".rg-text-del{top:0;height:min(17pt,100%)}.rg-text-del svg{max-width:80%;max-height:80%}" +
   ".rg-edit [data-pid]:hover .rg-para-del,.rg-edit [data-pid]:focus-within .rg-text-del,.rg-edit [data-table-overlay]:hover .rg-para-del,.rg-para-del:focus-visible{opacity:1}" +
@@ -181,13 +184,13 @@ function HeadTools({ b }) {
   return (
     <span className="rg-tools" style={{ right: 0, top: 0 }} onMouseDown={(e) => e.stopPropagation()}>
       {b.imgs && <button type="button" className="rg-ico rg-ico-add" title="Add an image to this section" aria-label="Add image to this section"
-        onClick={(e) => ctx.table("add", "images", -1, ...at(e), b.sec)}>🖼</button>}
+        onClick={(e) => ctx.table("add", "images", -1, ...at(e), b.sec)}>ðŸ–¼</button>}
       {m && <button type="button" className="rg-ico rg-ico-add" title="Add an analysis or subsection" aria-label="Add analysis or subsection"
         onClick={(e) => ctx.subMenu(...at(e), b.sec)}>+</button>}
       {m && ctx.addSub && <button type="button" className="rg-ico rg-ico-add" title="Add a subsection (e.g. 5.1.1) to this analysis" aria-label="Add subsection"
-        onClick={() => ctx.addSub(b.sec)}>§</button>}
+        onClick={() => ctx.addSub(b.sec)}>Â§</button>}
       {m && <button type="button" className="rg-ico rg-ico-del" title="Remove this analysis (and its compliance row)" aria-label={`Remove analysis ${m[1]}`}
-        onClick={() => ctx.table("remove", "compliance", Number(m[1]) - 1)}>✕</button>}
+        onClick={() => ctx.table("remove", "compliance", Number(m[1]) - 1)}>âœ•</button>}
     </span>
   );
 }
@@ -200,15 +203,24 @@ const highlightLegend = (html) => String(html).replace(/\((Green|Yellow|Blue)\)/
 function Para({ b }) {
   const ctx = useContext(ImgCtx);
   const s = b.st;
+  const move = b.pid && ctx?.editable && !/^cap__/.test(b.pid) ? ctx.paraOffset?.(b.pid) : null;
+  const moveStyle = move ? { transform: `translate(${pt(move.x || 0)}, ${pt(move.y || 0)})`, position: "relative", zIndex: move.active ? 8 : undefined,
+    ...(move.active ? { opacity: 0.96, outline: "1px dashed #2f80ff", outlineOffset: "2pt", background: "rgba(232,240,250,.12)" } : null) } : null;
+  const dragHandle = move ? <button type="button" data-tool-overlay className="rg-para-move" title="Drag to move this text or heading" aria-label="Drag to move this text or heading"
+    onPointerDown={(event) => ctx.startParaMove(event, b.pid)}
+    style={{ position: "absolute", left: "-7pt", top: 0, zIndex: 30, width: "16pt", height: "16pt", padding: 0, display: "grid", placeItems: "center", border: "1px solid #2f80ff", borderRadius: "3pt", background: "#fff", color: "#2f80ff", cursor: "move", touchAction: "none", opacity: move.active ? 1 : undefined }}>
+    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 1v14M1 8h14M5 4 8 1l3 3M5 12l3 3 3-3M4 5 1 8l3 3m8-6 3 3-3 3" /></svg>
+  </button> : null;
   // React 19 diffs dangerouslySetInnerHTML by object identity: reuse one object per block so a
   // re-render doesn't rewrite every paragraph (and wipe the value being typed).
   const bulletGap = b.bullet && s ? Math.max(0, Number(s.li || 0) - Number(b.bi || 0)) : 0;
   const bulletHtml = bulletGap
-    ? String(b.html).replace(/<br\s*\/?>(•(?:&nbsp;|\u00a0|\s)?)/g, `<br/><span style="display:inline-block;width:${bulletGap}pt;margin-left:-${bulletGap}pt">$1</span>`)
+    ? String(b.html).replace(/<br\s*\/?>(â€¢(?:&nbsp;|\u00a0|\s)?)/g, `<br/><span style="display:inline-block;width:${bulletGap}pt;margin-left:-${bulletGap}pt">$1</span>`)
     : b.html;
   const html = b.__h || (b.__h = { __html: highlightLegend(bulletHtml) });
   const rev = useContext(ParaRevCtx)[b.pid] || 0;
-  if (!s) return <div key={rev} data-pid={b.pid || undefined} data-bullet={b.bullet ? "1" : undefined} style={{ position: "relative" }}>
+  if (!s) return <div key={rev} className="rg-parawrap" data-pid={b.pid || undefined} data-bullet={b.bullet ? "1" : undefined} style={{ position: "relative", ...moveStyle }}>
+    {dragHandle}
     {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
       onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); if (b.pid.includes("__blank_") && ctx.deleteBlankPage) ctx.deleteBlankPage(b.pid); else ctx.commit(`${b.pid.includes("__blank_") ? "para__" : "para_hidden__"}${b.pid}`, b.pid.includes("__blank_") ? "" : "1"); }}>
       <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
@@ -217,7 +229,8 @@ function Para({ b }) {
   </div>;
   const font = { fontFamily: FAMILY[s.fam], fontSize: pt(s.size), lineHeight: pt(s.lead) };
   return (
-    <div key={rev} className={b.main ? "rg-head" : undefined} style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}` }}>
+    <div key={rev} className={`rg-parawrap${b.main ? " rg-head" : ""}`} style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}`, ...moveStyle }}>
+      {dragHandle}
       {b.main && <HeadTools b={b} />}
       {b.bullet && (
         <span style={{ ...font, position: "absolute", top: pt(s.sb), left: pt(b.bi), fontFamily: b.bmono ? "Courier, monospace" : font.fontFamily }}>{b.bullet}</span>
@@ -306,7 +319,7 @@ function Tbl({ b }) {
                   {live && b.removable && (b.flowRow || r > 0) && last && (
                     <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${(b.rowOffset || r)}`}
                       style={b.kind === "compliance" ? { right: "auto", left: "-15pt" } : undefined}
-                      onClick={() => ctx.table("remove", b.kind, (b.rowOffset || r) - 1)}>✕</button>
+                      onClick={() => ctx.table("remove", b.kind, (b.rowOffset || r) - 1)}>âœ•</button>
                   )}
                   {live && b.kind === "compliance" && last && (b.flowRow || r > 0) && (
                     <button type="button" title="Change conformity" aria-label={`Change conformity in row ${(b.rowOffset || r)}`} onMouseDown={(e) => e.stopPropagation()}
@@ -399,7 +412,7 @@ function ImgBlock({ b, src, onImg }) {
     <div className={interactive ? "rg-imgwrap" : undefined} style={{ position: "relative", top: pt(dy), height: pt(dh), zIndex: selected ? 3 : undefined }}>
       {interactive && (
         <span className="rg-tools" style={{ left: pt(left + dw - 18), top: "-6pt" }} onMouseDown={(e) => e.stopPropagation()}>
-          <button type="button" className="rg-ico rg-ico-del" title="Remove image" aria-label="Remove image" onClick={() => ctx.action("remove", b.id)}>✕</button>
+          <button type="button" className="rg-ico rg-ico-del" title="Remove image" aria-label="Remove image" onClick={() => ctx.action("remove", b.id)}>âœ•</button>
         </span>
       )}
       {interactive && (
@@ -419,9 +432,9 @@ function ImgBlock({ b, src, onImg }) {
             style={{ position: "absolute", left: pt(left + dw - 4), top: pt(dh - 4), width: "8pt", height: "8pt", background: "#4F81BD", border: "1pt solid #fff", cursor: "nwse-resize" }} />
           <div style={{ position: "absolute", left: pt(left + 3), top: "3pt", display: "flex", gap: "2pt", padding: "2pt", background: "rgba(255,255,255,.92)", borderRadius: "3pt", boxShadow: "0 1pt 4pt rgba(0,0,0,.25)" }}>
             {tool("Edit", "Edit image (crop, rotate, annotate)", () => ctx.action("edit", b.id))}
-            {tool("⇤", "Align left", () => ctx.align(b.id, "left"), b.align === "left")}
-            {tool("↔", "Align center", () => ctx.align(b.id, "center"), b.align !== "left" && b.align !== "right")}
-            {tool("⇥", "Align right", () => ctx.align(b.id, "right"), b.align === "right")}
+            {tool("â‡¤", "Align left", () => ctx.align(b.id, "left"), b.align === "left")}
+            {tool("â†”", "Align center", () => ctx.align(b.id, "center"), b.align !== "left" && b.align !== "right")}
+            {tool("â‡¥", "Align right", () => ctx.align(b.id, "right"), b.align === "right")}
             {tool("Replace", "Replace image", () => ctx.action("replace", b.id))}
             {tool("AI", "AI image suggestions", () => ctx.action("ai", b.id))}
             {tool("Remove", "Remove image", () => ctx.action("remove", b.id))}
@@ -440,6 +453,17 @@ function expandComplianceFlow(source) {
   if (!Array.isArray(source)) return source;
   const out = [];
   source.forEach((b) => {
+    if (b?.t === "table" && b.kind === "materials" && Array.isArray(b.rows) && b.rows.length > 1) {
+      const headerIndex = out.length;
+      out.push({ ...b, rows: [b.rows[0]], rowHeights: b.rowHeights ? [b.rowHeights[0]] : undefined,
+        fills: (b.fills || []).filter((f) => f[1] <= 0 && f[3] >= 0), kind: null, removable: false,
+        showAdd: false, flowHeader: true, flowHeaderIndex: headerIndex, flowTableId: "materials" });
+      for (let r = 1; r < b.rows.length; r++) {
+        out.push({ ...b, rows: [b.rows[r]], rowHeights: b.rowHeights ? [b.rowHeights[r]] : undefined,
+          rowOffset: r, flowRow: true, flowHeaderIndex: headerIndex, showAdd: r === b.rows.length - 1 });
+      }
+      return;
+    }
     if (b?.t !== "table" || b.kind !== "compliance" || !Array.isArray(b.rows) || b.rows.length < 2) {
       out.push(b); return;
     }
@@ -519,6 +543,7 @@ function patch(root, data, toc, editable, only = null) {
     el.replaceChildren();
     el.dataset.empty = v ? "" : "1";
     if (!v) {
+      if (editable) return; // show the hint with ::before, keeping the editable field itself empty
       const s = document.createElement("span"), i = document.createElement("i");
       s.style.color = GREY; s.style.fontWeight = 400; i.textContent = `[ ${el.dataset.l} ]`; s.append(i); el.append(s);
       return;
@@ -562,7 +587,7 @@ function MenuList({ items, close, flip, depth = 0 }) {
       <button type="button" role="menuitem" disabled={it.disabled}
         onClick={() => { if (it.children) return; if (!it.keepOpen) close(); it.onClick?.(); }}
         className="flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-[#16415f] focus:bg-[#16415f] focus:outline-none disabled:opacity-40">
-        <span>{it.label}</span>{it.children && <span aria-hidden="true">›</span>}
+        <span>{it.label}</span>{it.children && <span aria-hidden="true">â€º</span>}
       </button>
       {it.children && (long ? (sub && sub.key === (it.key ?? i) ? (
         <div style={{ position: "fixed", top: sub.top, ...(flip ? { right: sub.edge } : { left: sub.edge }), zIndex: 110 }}>
@@ -579,7 +604,7 @@ function MenuList({ items, close, flip, depth = 0 }) {
     <div role="menu" className="min-w-[220px] rounded-lg border border-[#2f5b75] bg-[#0b2b47] py-1 text-sm text-[#d8e8ea] shadow-2xl">
       {long && (
         <div className="px-2 pb-1 pt-1">
-          <input autoFocus={depth === 0} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" aria-label="Search list"
+          <input autoFocus={depth === 0} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Searchâ€¦" aria-label="Search list"
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") close(); }}
             className="h-8 w-full rounded-md border border-[#2d5871] bg-[#103a55] px-2 text-xs text-white outline-none focus:border-[#f84f63]" />
         </div>
@@ -694,6 +719,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [selectedTextId, setSelectedTextId] = useState("");
   const [textDrag, setTextDrag] = useState(null);
   const textDragRef = useRef(null);
+  const [paraOffsets, setParaOffsets] = useState({});
+  const [paraMove, setParaMove] = useState(null);
+  const paraMoveRef = useRef(null);
   const paraToolRef = useRef(null); paraToolRef.current = paraTool;
   const [selectedTableId, setSelectedTableId] = useState("");
   const [selectedCell, setSelectedCell] = useState(null);
@@ -801,6 +829,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
   const pageSectionRef = useRef([]);
   const data = payload?.data || {};
+  dataRef.current = data;
 
   // A table added between paragraphs flows with the text: a spacer block as tall as the table is inserted after the
   // anchor block (`after`, e.g. "p:<pid>"), so the paragraphs that follow move down. flowKey keeps the memo stable.
@@ -836,7 +865,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     setRawPages((current) => samePages(current, nextPages) ? current : nextPages);
   };
 
-  // Final pages = raw pagination + user's blank pages − deleted pages. The index follows these pages.
+  // Final pages = raw pagination + user's blank pages âˆ’ deleted pages. The index follows these pages.
   const { pages, pageMeta } = useMemo(() => {
     let cur = "";
     const secOf = rawPages.map((p) => { p.forEach((i) => { const b = layoutBlocks?.[i]; if (b?.t === "mark" && !b.toc) cur = b.key; }); return cur; });
@@ -879,8 +908,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     o.blank.push({ sec: m.sec, rel: m.rel, id: globalThis.crypto?.randomUUID?.() || `page-${Date.now()}-${Math.random().toString(36).slice(2)}`, title: "Add a title here", ...(at ? { at } : {}), ...(after ? { after } : {}) });
     onFieldChange?.("pgops", JSON.stringify(o));
   };
-  // The + between pages does what "Add subsection" does (analysis sections); other sections still get a blank page.
-  const addPageAfter = (m, k) => { if (onAddSubsection?.(pageSectionRef.current[k] || m?.sec)) return; addBlankAfter(m, k); };
+  // Page insertion always creates a blank report page; subsection creation stays on its own heading control.
+  const addPageAfter = (m, k) => addBlankAfter(m, k);
   const deletePage = (m, k) => {
     const bid = Number.isFinite(k) ? blankIdOf(k) : "";
     setPageDelete({ meta: m, blankId: bid || (m?.blank ? m.id : ""), pageIndex: k });
@@ -962,8 +991,9 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   useEffect(() => () => Object.values(urls).forEach((u) => URL.revokeObjectURL(u)), [urls]);
   // Positioned text, table and PDF image overlays are rendered locally; they do not affect
   // the engine's HTML story. Avoid rebuilding that story for each overlay edit or drag.
-  const storyData = Object.fromEntries(Object.entries(data).filter(([key]) => !/^(?:txt__|tbl__|img_dx__|img_dy__|img_scale__)/.test(key)));
-  const body = JSON.stringify({ ...payload, data: storyData, images: imageIds });
+  const storyData = useMemo(() => Object.fromEntries(Object.entries(data).filter(([key]) =>
+    !/^(?:txt__|tbl__|img_dx__|img_dy__|img_scale__|para_offset__|footer_)/.test(key) && key !== "footer_title")), [data]);
+  const body = useMemo(() => JSON.stringify({ ...payload, data: storyData, images: imageIds }), [payload, storyData, imageIds]);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -1359,6 +1389,58 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   setSelectedTextId(id);
   setTextDrag(drag);
 };
+  const startParaMove = useCallback((event, pid) => {
+    if (event.button !== 0) return;
+    event.preventDefault(); event.stopPropagation();
+    document.activeElement?.blur?.();
+    const pageEl = event.currentTarget.closest?.("[data-page]");
+    const element = pageEl?.querySelector(`[data-pid="${CSS.escape(pid)}"]`);
+    if (!element || !pageEl) return;
+    let saved = paraOffsets[pid];
+    if (!saved) {
+      try { saved = JSON.parse(dataRef.current[`para_offset__${pid}`] || "{}"); } catch { saved = {}; }
+    }
+    const base = { x: Number(saved.x) || 0, y: Number(saved.y) || 0 };
+    const pageRect = pageEl.getBoundingClientRect(), elRect = element.getBoundingClientRect();
+    const scale = pageRect.width / PAGE_W || zoomRef.current * PX;
+    const state = { pid, pageIndex: Number(pageEl.dataset.page), base, x: base.x, y: base.y, startX: event.clientX, startY: event.clientY,
+      origin: { x: (elRect.left - pageRect.left) / scale, y: (elRect.top - pageRect.top) / scale,
+        w: elRect.width / scale, h: elRect.height / scale },
+      scale, minX: base.x + (pageRect.left - elRect.left) / scale,
+      maxX: base.x + (pageRect.right - elRect.right) / scale,
+      minY: base.y + (pageRect.top - elRect.top) / scale,
+      maxY: base.y + (pageRect.bottom - elRect.bottom) / scale };
+    paraMoveRef.current = state;
+    setParaMove(state);
+    setGridOn(true);
+    const move = (ev) => {
+      const current = paraMoveRef.current;
+      if (!current || current.pid !== pid) return;
+      const next = { ...current,
+        x: clamp(base.x + (ev.clientX - state.startX) / scale, state.minX, state.maxX),
+        y: clamp(base.y + (ev.clientY - state.startY) / scale, state.minY, state.maxY) };
+      paraMoveRef.current = next;
+      setParaMove(next);
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      const current = paraMoveRef.current;
+      if (!current || current.pid !== pid) return;
+      paraMoveRef.current = null;
+      setParaMove(null);
+      setGridOn(false);
+      if (current.x !== base.x || current.y !== base.y) {
+        const next = { x: Math.round(current.x * 10) / 10, y: Math.round(current.y * 10) / 10 };
+        setParaOffsets((offsets) => ({ ...offsets, [pid]: next }));
+        onFieldChange?.(`para_offset__${pid}`, JSON.stringify(next));
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  }, [paraOffsets, onFieldChange]);
   useEffect(() => {
     const move = (event) => {
       const drag = textDragRef.current;
@@ -1597,9 +1679,10 @@ const captureDefaultRuns = (el) => {
     const text = el.innerText.trim(); // keep non-breaking spaces: they are part of the default wording (bullets)
     // Character formats are read from the paragraph being edited itself (its own markers), whichever paragraph the
     // toolbar has moved on to by now; an unformatted paragraph keeps whatever was saved.
-    if (el.rgFormatted || el.querySelector("[data-rg-inline]")) onFieldChange(`pinline__${el.dataset.pid}`, JSON.stringify(inlineRuns));
+    const hasInlineFormatting = Boolean(el.rgFormatted || el.querySelector("[data-rg-inline]"));
+    if (hasInlineFormatting) onFieldChange(`pinline__${el.dataset.pid}`, JSON.stringify(inlineRuns));
     if (text !== (el.dataset.orig || "").trim()) onFieldChange(/^cap__/.test(el.dataset.pid) ? el.dataset.pid : `para__${el.dataset.pid}`, text); // "" restores the default (a figure title is saved as cap__<id>)
-    else el.innerHTML = el.rgHtml; // unchanged: put this paragraph's own live value spans back
+    else if (!hasInlineFormatting) el.innerHTML = el.rgHtml; // unchanged and unformatted: put this paragraph's live value spans back
     delete el.dataset.orig;
     delete el.rgHtml;
     delete el.rgFormatted;
@@ -1635,6 +1718,16 @@ const stylePara = (patch) => {
     setParaTool({ ...paraTool, inlineRuns,
       selSt: typeof value === "boolean" ? { ...(paraTool.selSt || {}), [key]: value } : paraTool.selSt });
     el.rgFormatted = true;
+    if (!overlay && el.dataset.pid) {
+      onFieldChange(`pinline__${el.dataset.pid}`, JSON.stringify(inlineRuns));
+      // BIU on an image caption is a title-level setting, so it remains tied
+      // to the image even when the preview rebuilds and character offsets shift.
+      if (/^cap__/.test(el.dataset.pid) && ["bold", "italic", "underline"].includes(key)) {
+        const current = data[`pstyle__${el.dataset.pid}`];
+        const base = current && typeof current === "object" ? current : paraTool.st;
+        onFieldChange(`pstyle__${el.dataset.pid}`, { ...base, [key]: Boolean(value) });
+      }
+    }
     return;
   }
 
@@ -1652,6 +1745,7 @@ const stylePara = (patch) => {
   });
   el.innerHTML = inlineHtml(text, runs, paraTool.kind === "overlay");
   el.rgFormatted = true;
+  if (paraTool.kind !== "overlay" && el.dataset.pid) onFieldChange(`pinline__${el.dataset.pid}`, JSON.stringify(runs));
   restoreTextSelection(el, start, end);
   setParaTool({ ...paraTool, inlineRuns: runs, selSt: undefined });
 };
@@ -1696,7 +1790,7 @@ const stylePara = (patch) => {
       const opts = rows[ctx.compl]?.children;
       if (opts?.length) return opts;
     }
-    if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "✓" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
+    if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "âœ“" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
     if (ctx.only) {
       const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section, manualPage: ctx.manualPage, picker: true }) || []);
       if (!ctx.subSec || !onAddSubsection) return list; // a + icon opens just its picker
@@ -1723,7 +1817,7 @@ const stylePara = (patch) => {
     }
     items.push(...tidy);
     if (items.length) items.push({ divider: true });
-    items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: `${view === key ? "✓ " : ""}${v.label}`, onClick: () => { noteScroll(); setView(key); } })) });
+    items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: `${view === key ? "âœ“ " : ""}${v.label}`, onClick: () => { noteScroll(); setView(key); } })) });
     return items;
   };
   const onContextMenu = (e) => {
@@ -1934,8 +2028,8 @@ const stylePara = (patch) => {
       // already have received browser focus before their empty state was patched.
       if (isPlaceholder) {
         e.preventDefault();
-        // Type directly into the grey value on the report. It is already a
-        // contenteditable field and the normal input/blur flow persists it.
+        // The hint is generated by CSS; keep the actual field empty so typing
+        // starts cleanly and an accidental Enter cannot consume the hint.
         el.focus({ preventScroll: true });
         const selection = window.getSelection();
         const range = document.createRange();
@@ -1951,7 +2045,7 @@ const stylePara = (patch) => {
       e.preventDefault();
       const empty = el.dataset.empty === "1";
       el.focus({ preventScroll: true });
-      if (empty) return; // onFocus cleared it; caret sits in the empty field
+      if (empty) return; // onFocus selected the hint so typing replaces it
       const range = document.caretRangeFromPoint?.(e.clientX, e.clientY);
       const sel = window.getSelection();
       if (range && el.contains(range.startContainer)) { sel.removeAllRanges(); sel.addRange(range); }
@@ -1961,7 +2055,14 @@ const stylePara = (patch) => {
       const el = e.target.closest?.("[data-f]");
       if (!el) return;
       delete el.dataset.v; // its text diverges while typing; re-sync after blur
-      if (el.dataset.empty === "1") el.textContent = "";
+      if (el.dataset.empty === "1") {
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
     },
     onInput: (e) => {
       if (e.target.closest?.("[data-pid][contenteditable]")) {
@@ -1973,6 +2074,7 @@ const stylePara = (patch) => {
       if (!el) return;
       const key = el.dataset.f, value = el.innerText.replace(/\u00a0/g, " ").replace(/\n$/, "");
       if (!value.trim()) el.replaceChildren(); // drop the stray <br> so :empty shows the hint again
+      el.dataset.empty = value.trim() ? "" : "1";
       typedRef.current[key] = value;
       patch(viewRef.current, { [key]: value }, toc, editable, key);
       if (key === "cert_title") fitCoverTitle(viewRef.current); // keep it on one line while typing
@@ -2002,8 +2104,37 @@ const stylePara = (patch) => {
       if (e.target.closest?.("[data-pid][contenteditable]")) toolbarInteractionRef.current = false;
       if (e.key !== "Enter" || e.shiftKey) return;
       const paragraph = e.target.closest?.("[data-pid][contenteditable]");
+      if (paragraph?.rgHtml) {
+        const selection = window.getSelection();
+        if (selection?.rangeCount && paragraph.contains(selection.anchorNode)) {
+          const beforeCaret = selection.getRangeAt(0).cloneRange();
+          beforeCaret.selectNodeContents(paragraph);
+          beforeCaret.setEnd(selection.anchorNode, selection.anchorOffset);
+          const caretOffset = beforeCaret.toString().length;
+          const text = paragraph.innerText;
+          const token = [...text.matchAll(/\{([A-Za-z0-9_-]+)\}/g)].find((match) => caretOffset >= match.index && caretOffset <= match.index + match[0].length);
+          if (token && !String(data[token[1]] ?? "").trim()) {
+            e.preventDefault();
+            return;
+          }
+        }
+      }
+      const field = e.target.closest?.("[data-f]");
+      if (field) {
+        e.preventDefault();
+        // Inline empty values (such as [Mesh nodes]) must remain available
+        // after an accidental Enter; do not let Enter split their paragraph.
+        if (!field.textContent.trim()) return;
+        field.blur();
+        return;
+      }
+      const editableArea = e.target.closest?.("[contenteditable='true'], [contenteditable='plaintext-only']");
+      if (editableArea && !editableArea.innerText.trim()) {
+        e.preventDefault();
+        return;
+      }
       if (paragraph) {
-        // A paragraph is a bullet list when it carries a bullet flag, or when the line being edited starts with a typed "•".
+        // A paragraph is a bullet list when it carries a bullet flag, or when the line being edited starts with a typed "â€¢".
         const lineAtCaret = () => {
           const sel = window.getSelection();
           if (!sel || !sel.rangeCount || !paragraph.contains(sel.anchorNode)) return "";
@@ -2013,7 +2144,7 @@ const stylePara = (patch) => {
           box.querySelectorAll("br").forEach((b) => b.replaceWith("\n"));
           return box.textContent.split("\n").pop().replace(/\u00a0/g, " ");
         };
-        if (paragraph.dataset.bullet === "1" || /^\s*•/.test(lineAtCaret())) {
+        if (paragraph.dataset.bullet === "1" || /^\s*â€¢/.test(lineAtCaret())) {
             e.preventDefault();
           // Insert the bullet as plain text, never as the fixed-width spacer span: text typed after a span can land
           // inside it and wrap one word per line. The preview adds the spacing itself when it redraws the paragraph.
@@ -2022,7 +2153,6 @@ const stylePara = (patch) => {
         }
         return;
       }
-      if (e.target.closest?.("[data-f]")) { e.preventDefault(); e.target.blur(); }
     },
     onBlur: (e) => {
       const p = e.target.closest?.("[data-pid][contenteditable]");
@@ -2040,6 +2170,15 @@ const stylePara = (patch) => {
   const layoutRef = useRef(null); layoutRef.current = { pages, blocks: layoutBlocks };
   const imgCtx = useMemo(() => editable ? {
     editable: true, selected: selImg, drag, setDrag, setGrid: setGridOn, select: setSelImg, zoom: () => zoomRef.current,
+    paraOffset: (pid) => {
+      let saved = paraOffsets[pid];
+      if (!saved) {
+        try { saved = JSON.parse(dataRef.current[`para_offset__${pid}`] || "{}"); } catch { saved = {}; }
+      }
+      const active = paraMove?.pid === pid ? paraMove : null;
+      return { x: active?.x ?? (Number(saved.x) || 0), y: active?.y ?? (Number(saved.y) || 0), active: Boolean(active) };
+    },
+    startParaMove,
     commit: (k, v) => onFieldChange(k, v),
     gap: (id) => Number(dataRef.current[`img_gap__${id}`]) || 0,
     reanchor: (id, imgEl, y) => {
@@ -2104,7 +2243,7 @@ const stylePara = (patch) => {
       if (act !== "edit") setSelImg(null);
       onImageAction?.(act, id, el ? pageSection[Number(el.dataset.page)] || "" : "");
     },
-  } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, onComplianceRequirementChange, onAddSubsection, pageSection, layoutBlocks]);
+  } : null, [editable, selImg, drag, paraOffsets, paraMove, startParaMove, onFieldChange, onImageAction, onTableRemove, onComplianceRequirementChange, onAddSubsection, pageSection, layoutBlocks]);
 
   const removed = payload?.removed_images || [];
   const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png?v=2`;
@@ -2362,9 +2501,9 @@ const stylePara = (patch) => {
         <div className="mt-3 flex items-center gap-2">
           {error && <span className="rounded-md bg-[#0b2b47] px-2 py-1 text-[11px] text-[#ff8e9c]" role="alert">{error}</span>}
           <div className="flex items-center overflow-hidden rounded-md border border-[#2f5b75] bg-[#0b2b47]/95 text-xs font-semibold text-[#c8dfe1] shadow-lg" role="group" aria-label="Zoom">
-            <button type="button" onClick={() => { noteScroll(); zoomBy(1 / 1.1); }} className="px-2.5 py-1 hover:bg-[#16415f]" aria-label="Zoom out" title="Zoom out (Ctrl/⌘ + scroll)">−</button>
+            <button type="button" onClick={() => { noteScroll(); zoomBy(1 / 1.1); }} className="px-2.5 py-1 hover:bg-[#16415f]" aria-label="Zoom out" title="Zoom out (Ctrl/âŒ˜ + scroll)">âˆ’</button>
             <button type="button" onClick={() => { noteScroll(); setView("width"); }} className="min-w-[52px] border-x border-[#2f5b75] px-2 py-1 tabular-nums hover:bg-[#16415f]" title="Reset to fit width" aria-label={`Zoom ${Math.round(zoom * 100)}%, reset to fit width`}>{Math.round(zoom * 100)}%</button>
-            <button type="button" onClick={() => { noteScroll(); zoomBy(1.1); }} className="px-2.5 py-1 hover:bg-[#16415f]" aria-label="Zoom in" title="Zoom in (Ctrl/⌘ + scroll)">+</button>
+            <button type="button" onClick={() => { noteScroll(); zoomBy(1.1); }} className="px-2.5 py-1 hover:bg-[#16415f]" aria-label="Zoom in" title="Zoom in (Ctrl/âŒ˜ + scroll)">+</button>
           </div>
           {actions}
         </div>
@@ -2385,8 +2524,8 @@ const stylePara = (patch) => {
             <Chrome n={k + 1} total={pages.length} cover={cover && k === 0} data={data} qr={qr} defaultQr={!urls.qr} />
             {editable && (k > 0 || pageMeta[k]?.blank || blankIdOf(k) || view === "spread") ? (
               <span className="rg-pgtools" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
-                {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addPageAfter(pageMeta[k], k)}>+</button> : null}
-                {k > 0 || pageMeta[k]?.blank || blankIdOf(k) ? <button type="button" className="rg-pgbtn rg-pgbtn-del" title={pageMeta[k]?.blank || blankIdOf(k) ? "Delete this added page" : `Delete page ${k + 1}`} aria-label={pageMeta[k]?.blank || blankIdOf(k) ? "Delete this added page" : `Delete page ${k + 1}`} onClick={() => deletePage(pageMeta[k], k)}>−</button> : null}
+                {view === "spread" && !pageMeta[k]?.blank ? <button type="button" className="rg-pgbtn" data-tour="page-insert" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addPageAfter(pageMeta[k], k)}>+</button> : null}
+                {k > 0 || pageMeta[k]?.blank || blankIdOf(k) ? <button type="button" data-tour="page-delete" className="rg-pgbtn rg-pgbtn-del" title={pageMeta[k]?.blank || blankIdOf(k) ? "Delete this added page" : `Delete page ${k + 1}`} aria-label={pageMeta[k]?.blank || blankIdOf(k) ? "Delete this added page" : `Delete page ${k + 1}`} onClick={() => deletePage(pageMeta[k], k)}>{"\u2212"}</button> : null}
               </span>
             ) : null}
             {pageMeta[k]?.blank ? (() => {
@@ -2405,8 +2544,8 @@ const stylePara = (patch) => {
             </div>
             {gridOn ? <div aria-hidden="true" style={{ position: "absolute", left: pt(FX), top: pt(FRAME_TOP), width: pt(FW), height: pt(FRAME_H), zIndex: 4, pointerEvents: "none", boxSizing: "border-box",
               // one light line grid that fits the report text frame exactly (12 columns x 15 rows)
-              backgroundImage: "linear-gradient(to right, rgba(47,128,255,.28) 0.6pt, transparent 0.6pt), linear-gradient(to bottom, rgba(47,128,255,.28) 0.6pt, transparent 0.6pt)",
-              backgroundSize: `${FW / 12}pt ${FRAME_H / 15}pt`, borderRight: "0.6pt solid rgba(47,128,255,.28)", borderBottom: "0.6pt solid rgba(47,128,255,.28)" }} /> : null}
+              backgroundImage: "linear-gradient(to right, rgba(47,128,255,.12) 0.45pt, transparent 0.45pt), linear-gradient(to bottom, rgba(47,128,255,.12) 0.45pt, transparent 0.45pt)",
+              backgroundSize: `${FW / 12}pt ${FRAME_H / 15}pt`, borderRight: "0.45pt solid rgba(47,128,255,.12)", borderBottom: "0.45pt solid rgba(47,128,255,.12)" }} /> : null}
             {(editorOverlays[k] || []).map(({ id, kind, value }) => kind === "text" ? (
              <TextOverlay key={`txt-${id}`} id={id} renderHtml={(t, r) => inlineHtml(t, r, true)} value={textDrag?.id === id ? { ...value, x: textDrag.x, top: textDrag.top } : value}
                 editable={editable} editing={paraTool?.kind === "overlay" && paraTool.id === id} autoFocus={id === focusTextId} selected={selectedTextId === id}
@@ -2415,13 +2554,14 @@ const stylePara = (patch) => {
                 onMoveStart={(event, original) => startTextMove(event, id, original)}
                 onDelete={() => { onTextRemove?.(id); setSelectedTextId(""); }} />
             ) : renderAddedTable(id, value))}
+            {paraMove?.pageIndex === k && paraMove.origin ? <div aria-hidden="true" data-tool-overlay style={{ position: "absolute", left: pt(paraMove.origin.x), top: pt(paraMove.origin.y), width: pt(paraMove.origin.w), minHeight: pt(paraMove.origin.h), overflow: "hidden", border: "1px dashed rgba(47,128,255,.24)", borderRadius: "2pt", background: "rgba(232,240,250,.08)", pointerEvents: "none", zIndex: 3 }} /> : null}
             {placementDrag?.pageEl === viewRef.current?.querySelector(`[data-page="${k}"]`) ? (() => {
               const { start, end } = placementDrag;
               return <div className="pointer-events-none absolute z-10 border-2 border-dashed border-[#f84f63] bg-[#f84f63]/10" style={{ left: pt(Math.min(start.x, end.x)), top: pt(Math.min(start.y, end.y)), width: pt(Math.abs(end.x - start.x)), height: pt(Math.abs(end.y - start.y)) }} />;
             })() : null}
           </div>
           {editable && pageMeta[k] && !pageMeta[k].blank && view !== "spread" ? <div className="rg-page-insert" data-tool-overlay onMouseDown={(e) => e.stopPropagation()}>
-            <button type="button" className="rg-pgbtn" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addPageAfter(pageMeta[k], k)}>+</button>
+            <button type="button" className="rg-pgbtn" data-tour="page-insert" title={`Add a blank page after page ${k + 1}`} aria-label={`Add blank page after page ${k + 1}`} onClick={() => addPageAfter(pageMeta[k], k)}>+</button>
           </div> : null}
           </Fragment>
         ))}
@@ -2432,7 +2572,7 @@ const stylePara = (patch) => {
         <div ref={toolbarRef} role="toolbar" aria-label="Format selected text" onBlur={leaveToolbar}
 style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.left, zIndex: 20, visibility: textDrag ? "hidden" : undefined }}          className="flex items-center gap-1 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-xs text-[#c8dfe1] shadow-lg"
           onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}>
-          {[["left", "⯇≡", "Align left"], ["center", "≡", "Align center"], ["right", "≡⯈", "Align right"], ["justify", "☰", "Justify"]].map(([a, label, title]) => (
+          {[["left", "â¯‡â‰¡", "Align left"], ["center", "â‰¡", "Align center"], ["right", "â‰¡â¯ˆ", "Align right"], ["justify", "â˜°", "Justify"]].map(([a, label, title]) => (
             <button key={a} type="button" onClick={() => alignPara(a)} aria-pressed={paraTool.align === a} title={title} aria-label={title}
               className={`rounded px-2 py-1 ${paraTool.align === a ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>{label}</button>
           ))}
@@ -2461,7 +2601,7 @@ style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.le
             <input type="color" aria-label="Background colour" value={paraTool.st.bg || "#ffffff"} onChange={(e) => stylePara({ bg: e.target.value })} className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" />
           </label>
           {paraTool.kind !== "overlay" && <button type="button" onClick={toggleParaBullet} aria-pressed={paraTool.bullet} title="Toggle bullet" aria-label="Toggle bullet"
-            className={`w-7 rounded py-1 text-base leading-5 ${paraTool.bullet ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>•</button>}
+            className={`w-7 rounded py-1 text-base leading-5 ${paraTool.bullet ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>â€¢</button>}
           <button type="button" onClick={resetParaStyle} title="Clear formatting" aria-label="Clear formatting" className="rounded px-2 py-1 hover:bg-[#16415f]">Clear</button>
           {paraTool.kind === "overlay" && (
   <>

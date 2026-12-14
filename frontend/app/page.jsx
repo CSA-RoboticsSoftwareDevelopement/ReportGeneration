@@ -2392,6 +2392,10 @@ export default function ReportGenix() {
   const [removedSchemaImages, setRemovedSchemaImages] = useState(() => navigationMedia.removedSchemaImages || {});
   const [changeHistory, setChangeHistory] = useState([]);
   const [changeRedo, setChangeRedo] = useState([]);
+  const changeHistoryRef = useRef([]);
+  const changeRedoRef = useRef([]);
+  changeHistoryRef.current = changeHistory;
+  changeRedoRef.current = changeRedo;
   const [step, setStep] = useState(1);
   const [previewUrl, setPreviewUrl] = useState("");
   const [previewExpanded, setPreviewExpanded] = useState(false);
@@ -2429,35 +2433,62 @@ export default function ReportGenix() {
 
   const restoreChangeSnapshot = useCallback((snapshot) => {
     if (!snapshot) return;
+    const restored = {
+      data: snapshot.data || {}, standards: snapshot.standards || [], selected: snapshot.selected || [],
+      layout: snapshot.layout || {}, extraImages: snapshot.extraImages || {}, removedSchemaImages: snapshot.removedSchemaImages || {},
+      materialMode: snapshot.materialMode || "library", selectedMaterialId: snapshot.selectedMaterialId || "",
+      materialMeta: snapshot.materialMeta || { material_type: "", category: "steel", source_standard_id: "", notes: "" },
+    };
     skipHistory.current = true;
-    setData(snapshot.data || {});
-    setStandards(snapshot.standards || []);
-    setSelected(snapshot.selected || []);
-    setLayout(snapshot.layout || {});
-    setExtraImages(snapshot.extraImages || {});
-    setRemovedSchemaImages(snapshot.removedSchemaImages || {});
+    historyCurrent.current = { ...restored, _signature: JSON.stringify(restored) };
+    setData(restored.data);
+    setStandards(restored.standards);
+    setSelected(restored.selected);
+    setLayout(restored.layout);
+    setExtraImages(restored.extraImages);
+    setRemovedSchemaImages(restored.removedSchemaImages);
+    setMaterialMode(restored.materialMode);
+    setSelectedMaterialId(restored.selectedMaterialId);
+    setMaterialMeta(restored.materialMeta);
   }, []);
 
+  useEffect(() => {
+    if (!schema) return;
+    changeHistoryRef.current = [];
+    changeRedoRef.current = [];
+    setChangeHistory([]);
+    setChangeRedo([]);
+    const snapshot = { data, standards, selected, layout, extraImages, removedSchemaImages, materialMode, selectedMaterialId, materialMeta };
+    historyCurrent.current = { ...snapshot, _signature: JSON.stringify(snapshot) };
+    skipHistory.current = false;
+  }, [activeReportId, schema]); // eslint-disable-line react-hooks/exhaustive-deps -- reset only when a report is loaded or switched.
+
   const undoChange = useCallback(() => {
-    setChangeHistory((history) => {
-      const previous = history.at(-1);
-      if (!previous) return history;
-      const current = historyCurrent.current;
-      if (current) setChangeRedo((redo) => [current, ...redo].slice(0, 50));
-      restoreChangeSnapshot(previous);
-      return history.slice(0, -1);
-    });
+    const history = changeHistoryRef.current;
+    const previous = history[history.length - 1];
+    if (!previous) return;
+    changeHistoryRef.current = history.slice(0, -1);
+    setChangeHistory(changeHistoryRef.current);
+    const current = historyCurrent.current;
+    if (current) {
+      changeRedoRef.current = [current, ...changeRedoRef.current].slice(0, 50);
+      setChangeRedo(changeRedoRef.current);
+    }
+    restoreChangeSnapshot(previous);
   }, [restoreChangeSnapshot]);
 
   const redoChange = useCallback(() => {
-    setChangeRedo((redo) => {
-      const next = redo[0];
-      if (!next) return redo;
-      const current = historyCurrent.current;
-      if (current) setChangeHistory((history) => [...history, current].slice(-50));
-      restoreChangeSnapshot(next);
-      return redo.slice(1);
-    });
+    const redo = changeRedoRef.current;
+    const next = redo[0];
+    if (!next) return;
+    changeRedoRef.current = redo.slice(1);
+    setChangeRedo(changeRedoRef.current);
+    const current = historyCurrent.current;
+    if (current) {
+      changeHistoryRef.current = [...changeHistoryRef.current, current].slice(-50);
+      setChangeHistory(changeHistoryRef.current);
+    }
+    restoreChangeSnapshot(next);
   }, [restoreChangeSnapshot]);
 
   useEffect(() => {
@@ -2726,7 +2757,7 @@ export default function ReportGenix() {
   // their captions, placement, section data and visibility are all restored.
   useEffect(() => {
     if (!schema) return;
-    const snapshot = { data, standards, selected, layout, extraImages, removedSchemaImages };
+    const snapshot = { data, standards, selected, layout, extraImages, removedSchemaImages, materialMode, selectedMaterialId, materialMeta };
     const signature = JSON.stringify(snapshot);
     const current = { ...snapshot, _signature: signature };
     const previous = historyCurrent.current;
@@ -2734,15 +2765,20 @@ export default function ReportGenix() {
       historyCurrent.current = current;
       return;
     }
-    if (previous._signature === signature) return;
+    if (previous._signature === signature) {
+      if (skipHistory.current) skipHistory.current = false;
+      return;
+    }
     historyCurrent.current = current;
     if (skipHistory.current) {
       skipHistory.current = false;
       return;
     }
-    setChangeHistory((history) => [...history, previous].slice(-50));
+    changeHistoryRef.current = [...changeHistoryRef.current, previous].slice(-50);
+    setChangeHistory(changeHistoryRef.current);
+    changeRedoRef.current = [];
     setChangeRedo([]);
-  }, [schema, data, standards, selected, layout, extraImages, removedSchemaImages]);
+  }, [schema, data, standards, selected, layout, extraImages, removedSchemaImages, materialMode, selectedMaterialId, materialMeta]);
 
   useEffect(() => { MEDIA.files = files; }, [files]);
   useEffect(() => { MEDIA.originals = originals; }, [originals]);
@@ -4181,7 +4217,7 @@ export default function ReportGenix() {
   const confirmFlowStep = (id) => setFlow((cur) => (cur && !cur.done.includes(id) ? { ...cur, done: [...cur.done, id] } : cur));
 
   const projectFieldsBlock = (
-    <details open className="rounded-xl border border-[#2a5068] bg-[#0a2744]/60">
+    <details open data-tour="project-details" className="rounded-xl border border-[#2a5068] bg-[#0a2744]/60">
       <summary className="cursor-pointer select-none px-3 py-2.5 text-[11px] font-bold uppercase tracking-wide text-[#c8dfe1]">Project</summary>
       <div className={`grid gap-3 border-t border-[#2a5068] p-2 ${PANEL_COMPACT}`} style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))" }}>
         {raeField && (
@@ -4227,7 +4263,7 @@ export default function ReportGenix() {
   );
 
   const librariesBlock = (
-    <details className="rounded-xl border border-[#2a5068] bg-[#0a2744]/60">
+    <details data-tour="project-libraries" className="rounded-xl border border-[#2a5068] bg-[#0a2744]/60">
       <summary className="cursor-pointer select-none px-3 py-2.5 text-[11px] font-bold uppercase tracking-wide text-[#c8dfe1]">Libraries</summary>
       <div className={`space-y-4 border-t border-[#2a5068] p-2 ${PANEL_COMPACT}`}>
         <MaterialEditor catalog={materialsCatalog} data={data} setData={setData} status={materialStatus} />
