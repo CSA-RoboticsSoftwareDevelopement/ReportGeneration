@@ -1127,7 +1127,10 @@ export default function PdfEditor({ pdfBase64, pageNumbers, allPageKeys, title =
 
   const onKeyDown = (e) => {
     const tag = (e.target.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    // Keep editor shortcuts from consuming normal text editing keystrokes.
+    // Backspace/Delete should only remove the selected canvas object when focus
+    // is on the canvas, not inside an editable text surface.
+    if (tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable || e.target.closest?.("[contenteditable='true']")) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }

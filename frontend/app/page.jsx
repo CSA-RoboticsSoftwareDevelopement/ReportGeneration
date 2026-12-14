@@ -1271,6 +1271,40 @@ const newComplianceRow = () => ({
   manual: { code: "", edition_year: "", standard_title: "", clause_no: "", clause_title: "", requirement_text: "" },
 });
 
+const insertComplianceRowAfter = (rows, insertedRow, afterIndex) => {
+  if (!Number.isInteger(afterIndex) || afterIndex < 0) return [...rows, insertedRow];
+  const target = afterIndex + 1;
+  const next = [];
+  let offset = 0;
+  let inserted = false;
+  for (const row of rows) {
+    const picked = row.picked || [];
+    const count = picked.length || (row.standard || row.requirement ? 1 : 0);
+    if (!count) { next.push(row); continue; }
+    if (!inserted && target === offset) {
+      next.push(insertedRow);
+      inserted = true;
+    }
+    if (picked.length && target > offset && target < offset + count) {
+      const splitAt = target - offset;
+      const left = picked.slice(0, splitAt), right = picked.slice(splitAt);
+      next.push({ ...row, picked: left, clauseIds: left.map((item) => item.id) }, insertedRow,
+        { ...row, id: newId(), picked: right, clauseIds: right.map((item) => item.id) });
+      inserted = true;
+      offset += count;
+      continue;
+    }
+    next.push(row);
+    offset += count;
+    if (!inserted && target === offset) {
+      next.push(insertedRow);
+      inserted = true;
+    }
+  }
+  if (!inserted) next.push(insertedRow);
+  return next;
+};
+
 function ComplianceEditor({ rows, setRows, catalog, request }) {
   const manualTimers = useRef({});
   const [editingRows, setEditingRows] = useState(() => new Set());
@@ -3925,7 +3959,7 @@ export default function ReportGenix() {
     }
   };
 
-  // Right-click > Materials: tick library grades (menu stays open for several), add a new one, or remove one.
+  // Right-click > Materials: select a library grade, add a new one, or remove one.
   const materialsMenu = () => {
     const rows = materialRows(data);
     const setRows = (next) => setData((current) => withMaterialRows(current, next));
@@ -3935,7 +3969,6 @@ export default function ReportGenix() {
         return {
           key: `mat-${entry.id}`,
           label: `${on ? "✓" : "  "}  ${entry.grade}${entry.material_type ? ` — ${entry.material_type}` : ""}`,
-          keepOpen: true,
           onClick: () => setRows(on
             ? rows.filter((row) => String(row.selectedId) !== String(entry.id))
             : [...rows.filter((row) => row.material || row.selectedId), { id: newMaterialId(), ...libraryMaterialFields(entry) }]),
@@ -3959,8 +3992,9 @@ export default function ReportGenix() {
   };
 
   const toggleClause = (std, clauses, clause, on) => setStandards((current) => {
-    const row = current.find((item) => item.source === "library" && String(item.standardId) === String(std.id));
-    const ids = new Set((row?.clauseIds || []).map(String));
+    const matchingRows = current.filter((item) => item.source === "library" && String(item.standardId) === String(std.id));
+    const row = matchingRows[0];
+    const ids = new Set(matchingRows.flatMap((item) => item.clauseIds || []).map(String));
     if (on) ids.delete(String(clause.id)); else ids.add(String(clause.id));
     const picked = clauses.filter((c) => ids.has(String(c.id))).map((c) => ({
       id: c.id,
@@ -3968,12 +4002,18 @@ export default function ReportGenix() {
       requirement: c.summary_requirement || [c.title, c.requirement_text].filter(Boolean).join("\n"),
     }));
     if (!row) return [...current, { ...newComplianceRow(), standardId: std.id, clauses, clauseIds: [...ids], picked }];
-    if (!ids.size) return current.filter((item) => item.id !== row.id);
-    return current.map((item) => (item.id === row.id ? { ...item, clauses, clauseIds: [...ids], picked, standard: "", requirement: "" } : item));
+    if (!ids.size) return current.filter((item) => !matchingRows.includes(item));
+    let used = false;
+    return current.flatMap((item) => {
+      if (!matchingRows.includes(item)) return [item];
+      if (used) return [];
+      used = true;
+      return [{ ...row, clauses, clauseIds: [...ids], picked, standard: "", requirement: "" }];
+    });
   });
 
   // Right-click > Compliance: set conformity / remove report rows, tick library clauses, or add a new standard.
-  const complianceMenu = () => {
+  const complianceMenu = (insertAfter = null) => {
     const conformities = ["Full Compliant", "Partial Compliant", "Client Scope"];
     const short = (text) => String(text || "").split("\n")[0].slice(0, 52) || "Untitled standard";
     const items = [];
@@ -3981,15 +4021,23 @@ export default function ReportGenix() {
       items.push({ label: "Standards library", disabled: true });
       standardsCatalog.forEach((std) => {
         const clauses = clauseCache[std.id];
-        const row = standards.find((item) => item.source === "library" && String(item.standardId) === String(std.id));
-        const ids = new Set((row?.clauseIds || []).map(String));
+        const matchingRows = standards.filter((item) => item.source === "library" && String(item.standardId) === String(std.id));
+        const row = matchingRows[0];
+        const ids = new Set(matchingRows.flatMap((item) => item.clauseIds || []).map(String));
         items.push({
           key: `std-${std.id}`,
           label: `${row ? "✓ " : ""}${std.code}${std.edition_year ? ` (${std.edition_year})` : ""} — ${std.title}`,
           children: !clauses ? [{ label: "Loading clauses…", disabled: true }]
             : clauses.length ? clauses.map((clause) => {
               const on = ids.has(String(clause.id));
-              return { key: `cl-${clause.id}`, label: `${on ? "✓" : "  "}  ${clause.clause_no}${clause.title ? ` ${clause.title}` : ""}`, keepOpen: true, onClick: () => toggleClause(std, clauses, clause, on) };
+              return { key: `cl-${clause.id}`, label: `${on ? "✓" : "  "}  ${clause.clause_no}${clause.title ? ` ${clause.title}` : ""}`, keepOpen: true, onClick: () => {
+                if (Number.isInteger(insertAfter) && insertAfter >= 0 && !on) {
+                  const picked = { id: clause.id, standard: clause.summary_standard || `${std.code} - ${clause.clause_no}`,
+                    requirement: clause.summary_requirement || [clause.title, clause.requirement_text].filter(Boolean).join("\n") };
+                  const entry = { ...newComplianceRow(), standardId: std.id, clauseId: clause.id, clauses, clauseIds: [clause.id], picked: [picked] };
+                  setStandards((current) => insertComplianceRowAfter(current, entry, insertAfter));
+                } else toggleClause(std, clauses, clause, on);
+              } };
             }) : [{ label: "No clauses", disabled: true }],
         });
       });
@@ -4011,16 +4059,17 @@ export default function ReportGenix() {
         ],
       }));
     }
-    items.push({ divider: true }, { label: "New standard…", onClick: () => setNewStandard({ code: "", edition_year: "", standard_title: "", clause_no: "", clause_title: "", requirement_text: "", conformity: "Full Compliant" }) });
+    items.push({ divider: true }, { label: "New standard…", onClick: () => setNewStandard({ code: "", edition_year: "", standard_title: "", clause_no: "", clause_title: "", requirement_text: "", conformity: "Full Compliant", _insertAfter: insertAfter }) });
     return items;
   };
 
   // Adds the new standard to the report and saves it to the standards library (as the compliance editor did).
-  const addNewStandard = async ({ conformity, ...manual }) => {
+  const addNewStandard = async ({ conformity, _insertAfter, ...manual }) => {
     const id = newId();
     const ref = [manual.code && manual.clause_no ? `${manual.code} - ${manual.clause_no}` : manual.code || manual.clause_no, manual.standard_title].filter(Boolean).join("\n");
-    setStandards((current) => [...current, { ...newComplianceRow(), id, source: "manual", conformity, manual, standard: ref,
-      requirement: [manual.clause_title, manual.requirement_text].filter(Boolean).join("\n") }]);
+    const entry = { ...newComplianceRow(), id, source: "manual", conformity, manual, standard: ref,
+      requirement: [manual.clause_title, manual.requirement_text].filter(Boolean).join("\n") };
+    setStandards((current) => insertComplianceRowAfter(current, entry, _insertAfter));
     setNewStandard(null);
     try {
       const payload = await (await request("/api/standards/manual", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(manual) })).json();
@@ -4091,8 +4140,8 @@ export default function ReportGenix() {
       : [{ label: "This section has no image slots", disabled: true }];
   };
 
-  const templateMenu = ({ field, image, section, only, manualPage }) => {
-    if (only === "compliance") return complianceMenu();
+  const templateMenu = ({ field, image, section, only, manualPage, insertAfter }) => {
+    if (only === "compliance") return complianceMenu(insertAfter);
     if (only === "materials") return materialsMenu();
     if (only === "images") return imageAddItems(section, manualPage);
     const sec = reportSections.find((item) => item.id === section);
@@ -4387,6 +4436,25 @@ export default function ReportGenix() {
                       contextMenu={templateMenu}
                       onImageAction={templateImageAction}
                       onTableRemove={removeTableRow}
+                      onComplianceRequirementChange={(rowIndex, requirement) => setStandards((current) => {
+                        let offset = 0;
+                        return current.map((row) => {
+                          const picked = row.picked || [];
+                          const count = picked.length || (row.standard || row.requirement ? 1 : 0);
+                          const localIndex = rowIndex - offset;
+                          offset += count;
+                          if (localIndex < 0 || localIndex >= count) return row;
+                          if (picked.length) {
+                            const nextPicked = picked.map((item, index) => index === localIndex ? { ...item, requirement } : item);
+                            return { ...row, picked: nextPicked };
+                          }
+                          return {
+                            ...row,
+                            requirement,
+                            ...(row.source === "manual" ? { manual: { ...row.manual, requirement_text: requirement } } : {}),
+                          };
+                        });
+                      })}
                       fieldTypes={fieldTypes}
                       onFieldChange={(key, value) => setData((current) => ({ ...current, [key]: value }))}
                     />

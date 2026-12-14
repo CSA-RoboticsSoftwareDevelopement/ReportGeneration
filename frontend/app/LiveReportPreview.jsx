@@ -64,10 +64,13 @@ const FONT_CSS =
   ".rg-pgbtn:hover{filter:brightness(1.15)}" +
   ".rg-pgbtn-del{background:#B00020}" +
   ".rg-edit [data-pid][contenteditable]:focus{outline:1.5px solid #4F81BD;outline-offset:2px;background:#fffbe0}" +
+  ".rg-edit [data-compliance-requirement][contenteditable]{cursor:text}" +
+  ".rg-edit [data-compliance-requirement][contenteditable]:focus{outline:1.5px solid #4F81BD;outline-offset:1px;background:#fffbe0}" +
   ".rg-edit [data-f]:focus:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic}";
-const FOOTER = [["rae_no", "RAE No."], ["applicant", "Applicant"], ["project_name", "Project name"]];
+const FOOTER = [["footer_rae_no", "rae_no", "RAE No."], ["footer_applicant", "applicant", "Applicant"], ["footer_project_name", "project_name", "Project name"]];
 const pt = (v) => `${v}pt`;
 const TABLE_ROW_PT = 16;
+const samePages = (a, b) => a.length === b.length && a.every((page, i) => page.length === b[i].length && page.every((value, j) => value === b[i][j]));
 const TABLE_PRESETS = {
   blue: { headerFill: "#dceaf7", bandFill: "#f1f6fb", bodyFill: "#ffffff", border: "#4f81bd", text: "#000000" },
   green: { headerFill: "#d9ead3", bandFill: "#f1f7ee", bodyFill: "#ffffff", border: "#6aa84f", text: "#142016" },
@@ -271,7 +274,7 @@ function Tbl({ b }) {
     return color;
   };
   return (
-    <div className={live ? "rg-tbl" : undefined} style={{ position: "relative" }}>
+    <div className={live ? `rg-tbl${b.kind === "compliance" ? " rg-tbl-compliance" : ""}` : undefined} style={{ position: "relative" }}>
     {/* Collapsed borders paint half outside the table; inset by the border so the frame's clip doesn't cut the outer line. */}
     <table style={{ borderCollapse: "collapse", tableLayout: "fixed", width: `calc(${pt(b.widths.reduce((a, w) => a + w, 0))} - 0.6pt)`, marginLeft: "0.3pt" }}>
       <colgroup>{b.widths.map((w, i) => <col key={i} style={{ width: `${(100 * w) / b.widths.reduce((a, x) => a + x, 0)}%` }} />)}</colgroup>
@@ -282,9 +285,24 @@ function Tbl({ b }) {
             {row.map((cell, c) => {
               const last = c === row.length - 1;
               const horizontalPadding = c === 1 && b.sectionCellPadding != null ? b.sectionCellPadding : 6;
+              const requirementIndex = b.kind === "compliance" ? (b.flowRow ? b.rowOffset - 1 : r - 1) : -1;
+              const editableRequirement = live && c === 2 && requirementIndex >= 0 && Boolean(ctx?.editComplianceRequirement);
+              const requirementDraft = editableRequirement ? ctx.complianceRequirementDraft(requirementIndex) : undefined;
               return (
-                <td key={c} data-compl-row={live && b.kind === "compliance" && last && (b.flowRow || r > 0) ? (b.rowOffset || r) - 1 : undefined} style={{ border: b.grid ? `${b.borderW ?? 0.6}pt solid ${b.border || NAVY}` : "none", padding: `${pt(b.pad)} ${pt(horizontalPadding)}`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
-                  <Para b={cell} />
+                <td key={c} data-compl-row={live && b.kind === "compliance" && last && (b.flowRow || r > 0) ? (b.rowOffset || r) - 1 : undefined}
+                  data-compliance-requirement={editableRequirement ? requirementIndex : undefined}
+                  contentEditable={editableRequirement} suppressContentEditableWarning={editableRequirement}
+                  spellCheck={false}
+                  onInput={editableRequirement ? (event) => ctx.queueComplianceRequirementMeasure(b, requirementIndex, event.currentTarget) : undefined}
+                  onBlur={editableRequirement ? (event) => {
+                    ctx.editComplianceRequirement(requirementIndex, event.currentTarget.innerText.replace(/\u00a0/g, " ").trim());
+                    ctx.measureComplianceRow(b, event.currentTarget);
+                  } : undefined}
+                  title={editableRequirement ? "Click to edit this compliance requirement" : undefined}
+                  style={{ border: b.grid ? `${b.borderW ?? 0.6}pt solid ${b.border || NAVY}` : "none", padding: `${pt(b.pad)} ${pt(horizontalPadding)}`, verticalAlign: "middle", background: fillAt(c, r), position: live && last ? "relative" : undefined }}>
+                  {requirementDraft !== undefined
+                    ? <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...(cell.st ? { fontFamily: FAMILY[cell.st.fam], fontSize: pt(cell.st.size), lineHeight: pt(cell.st.lead), fontWeight: cell.st.b ? 700 : 400, fontStyle: cell.st.i ? "italic" : "normal" } : {}) }}>{requirementDraft}</div>
+                    : <Para b={cell} />}
                   {live && b.removable && (b.flowRow || r > 0) && last && (
                     <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${(b.rowOffset || r)}`}
                       onClick={() => ctx.table("remove", b.kind, (b.rowOffset || r) - 1)}>✕</button>
@@ -298,7 +316,10 @@ function Tbl({ b }) {
     </table>
     {live && b.showAdd !== false && (
       <button type="button" className="rg-tbl-add" title={`Add ${noun}`} aria-label={`Add ${noun}`}
-        onClick={(e) => ctx.table("add", b.kind, -1, e.clientX, e.clientY)}>+</button>
+        onClick={(e) => {
+          const afterIndex = b.kind === "compliance" ? (b.flowRow ? b.rowOffset - 1 : -1) : -1;
+          ctx.table("add", b.kind, afterIndex, e.clientX, e.clientY);
+        }}>+</button>
     )}
     </div>
   );
@@ -423,7 +444,7 @@ function expandComplianceFlow(source) {
     for (let r = 1; r < b.rows.length; r++) {
       // One measured flow block per standard; the paginator can move it intact.
       out.push({ ...b, rows: [b.rows[r]], rowHeights: b.rowHeights ? [b.rowHeights[r]] : undefined,
-        rowOffset: r, flowRow: true, flowHeaderIndex: headerIndex, showAdd: r === b.rows.length - 1 });
+        rowOffset: r, flowRow: true, flowHeaderIndex: headerIndex, showAdd: true });
     }
   });
   return out;
@@ -573,23 +594,35 @@ function Chrome({ n, total, cover, data, qr, defaultQr }) {
           </div>
         </>
       )}
-      <div style={abs({ left: pt(FX), bottom: pt(27), ...carl(10.6, 10.6) })}>
-        {FOOTER.map(([k, label]) => {
-          const v = String(data[k] ?? "").trim();
-          return <span key={k}><span style={{ color: v ? "#000" : GREY }}>{v || `[ ${label} ]`}</span> | </span>;
+      <div data-report-footer-fields="1" style={abs({ left: pt(FX), bottom: pt(27), ...carl(10.6, 10.6) })}>
+        {FOOTER.filter(([footerKey, sourceKey]) => String(data[footerKey] ?? data[sourceKey] ?? "").trim()).map(([footerKey, sourceKey, label]) => {
+          const v = String(data[footerKey] ?? data[sourceKey] ?? "").trim();
+          return <span key={footerKey}><span data-f={footerKey} data-l={label} style={{ color: "#000" }}>{v}</span> | </span>;
         })}
-        Certification Report
+        <span data-f="footer_title" data-l="Footer title" data-d="Certification Report">{String(data.footer_title || "Certification Report")}</span>
       </div>
     </>
   );
 }
 
-export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, onOverlayTableRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onActiveSection = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "", onAddSubsection = null }) {
+export default function LiveReportPreview({ payload, files, request, actions = null, onFieldChange = null, onTextRemove = null, onOverlayTableRemove = null, focusSection = "", contextMenu = null, onImageAction = null, onTableRemove = null, onComplianceRequirementChange = null, fieldTypes = {}, embedded = false, externalZoom = null, onPageCount = null, onActivePage = null, onActiveSection = null, onRegisterApi = null, onZoomChange = null, onZoomValue = null, toolMode = null, onToolPlace = null, focusTextId = "", onAddSubsection = null }) {
   const editable = Boolean(onFieldChange);
   const dataRef = useRef({});
+  const complianceDraftRef = useRef({});
+  const complianceMeasureTimerRef = useRef(0);
   const pendingRef = useRef(null), scrolledRef = useRef("");
   const toolbarRef = useRef(null);
-  const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]")
+  const remeasureComplianceRow = (block, cell) => {
+    const index = layoutBlocks.indexOf(block);
+    const table = cell.closest?.(".rg-tbl");
+    if (index < 0 || !table?.isConnected) return;
+    const next = heightsRef.current.slice();
+    next[index] = table.getBoundingClientRect().height / Math.max(zoomRef.current, 0.01) / PX;
+    heightsRef.current = next;
+    const nextPages = paginate(layoutBlocks, next, FRAME_H);
+    setRawPages((current) => samePages(current, nextPages) ? current : nextPages);
+  };
+  const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable], .rg-live [data-compliance-requirement][contenteditable]")
     || toolbarRef.current?.contains(document.activeElement);
   const [menu, setMenu] = useState(null);
   const [pageDelete, setPageDelete] = useState(null);
@@ -903,6 +936,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   }, [body, request]);
 
   useEffect(() => {
+    complianceDraftRef.current = {};
+  }, [serverBlocks]);
+
+  useEffect(() => {
     Promise.all(["10pt Carlito", "bold 10pt Carlito", "italic 10pt Carlito", "bold italic 10pt Carlito"].map((f) => document.fonts.load(f)))
       .catch(() => {})
       .then(() => setFontsReady(true));
@@ -1030,19 +1067,31 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (added && target && Date.now() - target.at < 300000) {
       newImageRef.current = { id: added, page: target.page, point: target.point, blank: Boolean(blankIdOf(target.page) || pageMeta[target.page]?.blank) };
       addTargetRef.current = null;
-      // Place the figure immediately before the last editable paragraph on the page. This keeps it above
-      // content such as the deformation result, and ties it to that content if pagination changes.
+      // Anchor the image near the paragraph at the click position so it stays with
+      // the part of the report where the user asked to add it.
       const onPage = pages[target.page] || [];
-      for (let k = onPage.length - 1; k >= 0; k--) {
-        const b = layoutBlocks?.[onPage[k]];
-        if (b?.t === "p" && b.pid && /__blank_/.test(b.pid)) { onFieldChange?.(`img_after__${added}`, b.pid); break; } // blank page: figure goes under its title
-        if (b?.t === "p" && b.pid) {
-          onFieldChange?.(`img_before__${added}`, b.pid);
-          // That paragraph starts its page (e.g. the deformation text alone on a page): the figure must start the
-          // page too, otherwise it fills the free space left on the previous page and the paragraph stays behind.
-          if (onPage.find((i) => layoutBlocks?.[i]?.t !== "mark") === onPage[k]) onFieldChange?.(`img_pagetop__${added}`, "1");
-          break;
+      const paragraphs = onPage.map((i) => layoutBlocks?.[i]).filter((b) => b?.t === "p" && b.pid);
+      let anchor = paragraphs[paragraphs.length - 1];
+      let mode = "before";
+      if (target.point && paragraphs.length) {
+        const pageEl = viewRef.current?.querySelector(`[data-page="${target.page}"]`);
+        const pageRect = pageEl?.getBoundingClientRect();
+        const scale = pageRect ? pageRect.width / PAGE_W : 0;
+        if (scale) {
+          const pEls = [...pageEl.querySelectorAll("[data-pid]")];
+          const positions = paragraphs.map((b) => {
+            const el = pEls.find((node) => node.dataset.pid === b.pid);
+            return { b, y: el ? (el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - pageRect.top) / scale : Infinity };
+          });
+          const before = positions.find((item) => item.y >= target.point.y);
+          if (before) { anchor = before.b; mode = "before"; }
+          else { anchor = [...positions].reverse().find((item) => Number.isFinite(item.y))?.b || anchor; mode = "after"; }
         }
+      }
+      if (anchor) {
+        onFieldChange?.(`img_${mode}__${added}`, anchor.pid);
+        const anchorIndex = onPage.find((i) => layoutBlocks?.[i] === anchor);
+        if (mode === "before" && onPage.find((i) => layoutBlocks?.[i]?.t !== "mark") === anchorIndex) onFieldChange?.(`img_pagetop__${added}`, "1");
       }
     }
   }, [imageIds]);
@@ -1607,7 +1656,7 @@ const stylePara = (patch) => {
     }
     if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "✓" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
     if (ctx.only) {
-      const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section, manualPage: ctx.manualPage }) || []);
+      const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section, manualPage: ctx.manualPage, insertAfter: ctx.insertAfter }) || []);
       if (!ctx.subSec || !onAddSubsection) return list; // a + icon opens just its picker
       const an = /^(?:a|analysis-)(\d+)$/i.exec(ctx.subSec)?.[1] || "";
       let count = 0;
@@ -1636,14 +1685,13 @@ const stylePara = (patch) => {
     const paraEl = e.target.closest?.("[data-pid]");
     const pageEl = e.target.closest?.("[data-page]");
     e.preventDefault();
-    armAdd(pageEl ? Number(pageEl.dataset.page) : -1);
+    const pageIdx = pageEl ? Number(pageEl.dataset.page) : -1;
     const comp = e.target.closest?.("[data-compl-row]");
     if (editable && comp) {
       setMenu({ x: e.clientX, y: e.clientY, ctx: { compl: Number(comp.dataset.complRow), section: pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "" } });
       return;
     }
     // where on the page the click landed, so "Add table" can place the table there
-    const pageIdx = pageEl ? Number(pageEl.dataset.page) : -1;
     const pr = pageEl?.getBoundingClientRect();
     const sec = pageIdx >= 0 ? pageSection[pageIdx] || "" : "";
     const firstOfSec = pageSection.indexOf(sec);
@@ -1652,7 +1700,7 @@ const stylePara = (patch) => {
       x: clamp((e.clientX - pr.left) / pr.width, 0, 1) * PAGE_W,
       y: clamp((e.clientY - pr.top) / pr.height, 0, 1) * PAGE_H,
     } : null;
-    if (place && (blankIdOf(pageIdx) || pageMeta[pageIdx]?.blank)) armAdd(pageIdx, { x: place.x, y: place.y });
+    if (place) armAdd(pageIdx, { x: place.x, y: place.y });
     setMenu({ x: e.clientX, y: e.clientY, ctx: {
       place,
       manualPage: Boolean(blankIdOf(pageIdx) || pageMeta[pageIdx]?.blank),
@@ -1690,7 +1738,7 @@ const stylePara = (patch) => {
 }, [paraTool?.el]);
   // Typing updates the other copies of the field locally and tells the (heavy) app only after a pause,
   // so each keystroke doesn't re-render the whole report app.
-  const typedRef = useRef({}), flushTimer = useRef(0);
+  const typedRef = useRef({}), flushTimer = useRef(0), caretRestoreRef = useRef(null);
   const flush = () => {
     clearTimeout(flushTimer.current);
     const typed = typedRef.current;
@@ -1699,7 +1747,26 @@ const stylePara = (patch) => {
     return typed;
   };
   useEffect(() => () => clearTimeout(flushTimer.current), []);
-  useLayoutEffect(() => { if (viewRef.current) { patch(viewRef.current, { ...data, ...typedRef.current }, toc, editable); fitCoverTitle(viewRef.current); } });
+  useLayoutEffect(() => {
+    if (viewRef.current) { patch(viewRef.current, { ...data, ...typedRef.current }, toc, editable); fitCoverTitle(viewRef.current); }
+    const pending = caretRestoreRef.current;
+    if (!pending) return;
+    caretRestoreRef.current = null;
+    const el = pending.el;
+    if (!el.isConnected || document.activeElement !== el || !el.firstChild) return;
+    let remaining = pending.offset, node = null;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while ((node = walker.nextNode())) {
+      if (remaining <= node.nodeValue.length) break;
+      remaining -= node.nodeValue.length;
+    }
+    const range = document.createRange();
+    if (node) range.setStart(node, Math.min(remaining, node.nodeValue.length));
+    else range.setStart(el, el.childNodes.length);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection.removeAllRanges(); selection.addRange(range);
+  });
 
   // Date fields: the browser's own calendar, anchored on the clicked value (stored as yyyy-mm-dd).
   const pickDate = (el) => {
@@ -1845,7 +1912,26 @@ const stylePara = (patch) => {
       patch(viewRef.current, { [key]: value }, toc, editable, key);
       if (key === "cert_title") fitCoverTitle(viewRef.current); // keep it on one line while typing
       clearTimeout(flushTimer.current);
-      flushTimer.current = setTimeout(flush, 250);
+      const isFooterField = Boolean(el.closest?.("[data-report-footer-fields]"));
+      if (!isFooterField) {
+        flushTimer.current = setTimeout(flush, 250);
+        return;
+      }
+      // React owns footer text nodes. Save the caret before autosaving so it can
+      // be restored after React updates the contenteditable text.
+      flushTimer.current = setTimeout(() => {
+        const active = document.activeElement?.closest?.("[data-f]");
+        if (active === el) {
+          if (!value.trim()) return; // allow clearing a field; blur commits its empty value
+          const selection = window.getSelection();
+          if (selection?.rangeCount && el.contains(selection.anchorNode)) {
+            const before = selection.getRangeAt(0).cloneRange();
+            before.selectNodeContents(el); before.setEnd(selection.anchorNode, selection.anchorOffset);
+            caretRestoreRef.current = { el, offset: before.toString().length };
+          }
+        }
+        flush();
+      }, 250);
     },
     onKeyDown: (e) => {
       if (e.key !== "Enter" || e.shiftKey) return;
@@ -1915,10 +2001,27 @@ const stylePara = (patch) => {
     subMenu: (x, y, sec) => setMenu({ x, y, ctx: { only: "compliance", subSec: sec } }),
     table: (act, kind, index, x, y, section) => {
       if (act === "add") {
-        if (kind === "images") armAdd(Number(document.elementFromPoint(x, y)?.closest?.("[data-page]")?.dataset.page));
-        setMenu({ x, y, ctx: { only: kind, section } });
+        if (kind === "images") {
+          const pageEl = document.elementFromPoint(x, y)?.closest?.("[data-page]");
+          const pageIdx = Number(pageEl?.dataset.page);
+          const rect = pageEl?.getBoundingClientRect();
+          armAdd(pageIdx, rect ? { x: ((x - rect.left) / rect.width) * PAGE_W, y: ((y - rect.top) / rect.height) * PAGE_H } : null);
+        }
+        setMenu({ x, y, ctx: { only: kind, section, insertAfter: kind === "compliance" ? index : null } });
       } else onTableRemove?.(kind, index);
     },
+    editComplianceRequirement: (index, value) => {
+      clearTimeout(complianceMeasureTimerRef.current);
+      onComplianceRequirementChange?.(index, value);
+    },
+    complianceRequirementDraft: (index) => Object.prototype.hasOwnProperty.call(complianceDraftRef.current, index)
+      ? complianceDraftRef.current[index] : undefined,
+    queueComplianceRequirementMeasure: (block, index, cell) => {
+      complianceDraftRef.current[index] = cell.innerText.replace(/\u00a0/g, " ");
+      clearTimeout(complianceMeasureTimerRef.current);
+      complianceMeasureTimerRef.current = window.setTimeout(() => remeasureComplianceRow(block, cell), 300);
+    },
+    measureComplianceRow: remeasureComplianceRow,
     sectionOf: (id) => {
       const el = viewRef.current?.querySelector(`[data-img="${CSS.escape(id)}"]`)?.closest("[data-page]");
       return el ? pageSection[Number(el.dataset.page)] || "" : "";
@@ -1929,7 +2032,7 @@ const stylePara = (patch) => {
       if (act !== "edit") setSelImg(null);
       onImageAction?.(act, id, el ? pageSection[Number(el.dataset.page)] || "" : "");
     },
-  } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, onAddSubsection, pageSection]);
+  } : null, [editable, selImg, drag, onFieldChange, onImageAction, onTableRemove, onComplianceRequirementChange, onAddSubsection, pageSection, layoutBlocks]);
 
   const removed = payload?.removed_images || [];
   const qr = removed.includes("qr") ? null : urls.qr || `${ASSET}qr.png?v=2`;

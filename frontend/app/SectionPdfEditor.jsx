@@ -432,6 +432,9 @@ export default function SectionPdfEditor({
   const [renaming, setRenaming] = useState(false);
   const [dockW, setDockW] = useState(() => typeof window === "undefined" ? 420 : clamp(window.innerWidth * 0.3, 360, 700));
 
+  // Keep each report section in its normal selection mode when it opens.
+  useEffect(() => { setTool("select"); }, [section?.id]);
+
   useEffect(() => {
     const fitDockToViewport = () => {
       const maxW = Math.max(360, Math.min(1000, window.innerWidth * 0.42));
@@ -733,7 +736,7 @@ export default function SectionPdfEditor({
 
   useEffect(() => {
     const h = (e) => {
-      if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || "")) return;
+      if (/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target?.tagName || "") || e.target?.isContentEditable || dlg || contextMenu) return;
       const k = e.key.toLowerCase();
       if (k === "escape") { setSel(null); return; }
       if (sel && tool === "select" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -791,15 +794,16 @@ export default function SectionPdfEditor({
     };
   }, [contextMenu]);
   const menuEditText = async ({ p, page: targetPage }) => {
-    setTool("edit-text");
+    setTool("select");
     const d = await run("Reading text…", () => textHit({ page: targetPage, x: p.x, y: p.y }));
     if (!d) return;
     if (!d.hit) { notify("No editable text there. Use Add text for a new box.", "error"); return; }
+    setTool("select");
     setDlg({ mode: "edit", ...d.hit, original: d.hit.text });
   };
   const menuAddText = ({ p, page: targetPage }) => {
     const height = info?.pages?.[targetPage - 1]?.height || PAGE_H;
-    setTool("textbox");
+    setTool("select");
     setDlg({ mode: "tb", id: null, page: targetPage, top: p.y * height, text: "", size: "", bold: false, italic: false });
   };
   const menuAddTable = ({ p, page: targetPage }) => {
@@ -864,6 +868,7 @@ export default function SectionPdfEditor({
       return;
     }
     if (tool === "edit-text") {
+      setTool("select");
       const d = await run("Reading text…", () => textHit({ page, x: p.x, y: p.y }));
       if (!d) return;
       if (!d.hit) { notify("No editable text there. Use Add text for a new box.", "error"); return; }
@@ -886,6 +891,7 @@ export default function SectionPdfEditor({
       setDrag(null);
       return;
     }
+    setTool("select");
     setDlg({ mode: "tb", id: null, page, top: rect.y * hh, text: "", size: "", bold: false, italic: false });
   };
 
@@ -970,6 +976,7 @@ export default function SectionPdfEditor({
         return next;
       });
       setLog((l) => [...changes.map((c) => ({ ...c, at: Date.now() })), ...l]);
+      setTool("select");
       notify(`Saved to ${changes.map((c) => c.label).join(", ")} and applied everywhere it is used.`, "success");
       setDlg(null);
       return;
@@ -979,6 +986,7 @@ export default function SectionPdfEditor({
       color: dlg.color || "#111111", font: dlg.font || "Helvetica", bold: !!dlg.bold, italic: !!dlg.italic,
     }));
     if (ok) {
+      setTool("select");
       setDlg(null);
       notify("Edited in the working PDF only. This text isn't linked to a field, so a rebuild will restore it.", "info");
     }
@@ -2218,7 +2226,10 @@ export default function SectionPdfEditor({
 
       {/* text / field / table dialog */}
       {dlg ? (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[#03121f]/80 p-4">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[#03121f]/80 p-4"
+          onPointerDown={(event) => {
+            if (event.target === event.currentTarget && (dlg.mode === "edit" || dlg.mode === "field")) applyDialog();
+          }}>
           <div className="w-full max-w-lg rounded-2xl border border-[#2d5871] bg-[#0c2b44] p-5 shadow-2xl">
             <h3 className="text-base font-semibold text-white">
               {dlg.mode === "field" ? `Enter ${dlg.field.label}` : dlg.mode === "tb" ? (dlg.id ? "Edit text" : "Add text") : dlg.mode === "tbl" ? "Add table" : dlg.mode === "tbset" ? "Table settings" : `Edit line on page ${dlg.page}`}

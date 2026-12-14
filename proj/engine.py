@@ -617,8 +617,14 @@ class Ctx:
             cap_style = ParagraphStyle("cap_gap", parent=self.s["cap"],
                 spaceBefore=CAPTION_GAP_PT if caption_position != "above" else 0,
                 spaceAfter=CAPTION_GAP_PT if caption_position == "above" else self.s["cap"].spaceAfter)
-        caption = Paragraph(escape(cap), cap_style)
-        caption.rg_pid = "cap__" + sid   # live preview: the figure title is editable in place (saved as cap__<id>)
+        caption_pid = "cap__" + sid
+        caption_markup = _inline_para_markup(self, caption_pid, cap, cap_style.fontName)
+        caption = Paragraph(caption_markup if caption_markup is not None else escape(cap), cap_style)
+        caption = _para_style(self, caption_pid, caption)
+        caption_align = str(self.d.get("para_align__" + caption_pid) or "").lower()
+        if caption_align in ("left", "center", "right", "justify"):
+            caption = Paragraph(caption.text, caption.style.clone(f"{caption.style.name}_{caption_pid}", alignment=_align(caption_align)))
+        caption.rg_pid = caption_pid   # live preview: the figure title is editable in place (saved as cap__<id>)
         try: gap = max(-150.0, min(float(self.raw("img_gap__" + sid) or 0), 200))
         except ValueError: gap = 0
         parts = [caption, image] if caption_position == "above" else [image, caption]
@@ -878,7 +884,7 @@ def sec_geometry(c):
     out = [PageMarker("pre", toc=True), c.main(HN("4.", "Analysis Pre-processing:")),
            c.P("The Trailer is analyzed using the finite element analysis technique. The software used for analysis is ANSYS Workbench which is used in the automotive industry for over a decade. 3D elements have been used in modelling as these are the most appropriate for static structural analysis."),
            PageMarker("geo", toc=True), c.P("4.1 Geometry", "h16"),
-           c.P(f"{c.v('client')} has provided the required 3D geometric data that was required for the structural analysis of the trailer. Shown following are the dimensions of the major structural members of the trailer which was used for the analysis."),
+           c.P(f"{c.v('applicant')} has provided the required 3D geometric data that was required for the structural analysis of the trailer. Shown following are the dimensions of the major structural members of the trailer which was used for the analysis."),
            Spacer(1, 6)]
     return out + c.slot("geo_iso", "3D Isometric Model", 90) + c.slot("geo_top", "Top View showing the length and width of the trailer", 85) \
         + c.slot("geo_side", "Side View showing the distance of suspension from coupling", 85) + [PageBreak()]
@@ -1694,7 +1700,7 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
                                        onPage=first_page_watermark)])
     def part(key, label):
         v = c.raw(key)
-        return (v, True) if v else (f"[ {label} ]", False)
+        return (v, True) if v else None
     default_qr = not images.get("qr")
     if "qr" in c.removed:
         qr = None
@@ -1703,7 +1709,9 @@ def _render(data, images, ids, template, layout, extras, removed, toc):
             qr = qr_file.read()
     else:
         qr = images["qr"]
-    meta = {"footer": [part("rae_no", "RAE No."), part("applicant", "Applicant"), part("project_name", "Project name"), ("Certification Report", True)],
+    footer_title = str(c.raw("footer_title") or "Certification Report").strip() or "Certification Report"
+    footer_parts = [part(key, label) for key, label in (("rae_no", "RAE No."), ("applicant", "Applicant"), ("project_name", "Project name"))]
+    meta = {"footer": [item for item in footer_parts if item] + [(footer_title, True)],
             "cover": cover, "qr": qr, "default_qr": default_qr, "cert_title": c.raw("cert_title")}
     canvas = functools.partial(NumCanvas, meta=meta, section_pages=section_pages, toc_pages=toc_pages,
                                ops=_page_ops(c.d.get("pgops"), c.d))
