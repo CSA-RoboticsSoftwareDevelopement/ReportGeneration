@@ -210,7 +210,7 @@ function Para({ b }) {
   const rev = useContext(ParaRevCtx)[b.pid] || 0;
   if (!s) return <div key={rev} data-pid={b.pid || undefined} data-bullet={b.bullet ? "1" : undefined} style={{ position: "relative" }}>
     {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
-      onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`${b.pid.includes("__blank_") ? "para__" : "para_hidden__"}${b.pid}`, b.pid.includes("__blank_") ? "" : "1"); }}>
+      onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); if (b.pid.includes("__blank_") && ctx.deleteBlankPage) ctx.deleteBlankPage(b.pid); else ctx.commit(`${b.pid.includes("__blank_") ? "para__" : "para_hidden__"}${b.pid}`, b.pid.includes("__blank_") ? "" : "1"); }}>
       <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
     </button>}
     <div dangerouslySetInnerHTML={html} />
@@ -229,7 +229,7 @@ function Para({ b }) {
         data-bullet-indent={b.bi || 0}
         style={{ ...font, position: "relative", color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined }}>
         {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
-          onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.commit(`${b.pid.includes("__blank_") ? "para__" : "para_hidden__"}${b.pid}`, b.pid.includes("__blank_") ? "" : "1"); }}>
+          onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); if (b.pid.includes("__blank_") && ctx.deleteBlankPage) ctx.deleteBlankPage(b.pid); else ctx.commit(`${b.pid.includes("__blank_") ? "para__" : "para_hidden__"}${b.pid}`, b.pid.includes("__blank_") ? "" : "1"); }}>
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
         </button>}
         <div dangerouslySetInnerHTML={html} />
@@ -305,7 +305,15 @@ function Tbl({ b }) {
                     : <Para b={cell} />}
                   {live && b.removable && (b.flowRow || r > 0) && last && (
                     <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${(b.rowOffset || r)}`}
+                      style={b.kind === "compliance" ? { right: "auto", left: "-15pt" } : undefined}
                       onClick={() => ctx.table("remove", b.kind, (b.rowOffset || r) - 1)}>✕</button>
+                  )}
+                  {live && b.kind === "compliance" && last && (b.flowRow || r > 0) && (
+                    <button type="button" title="Change conformity" aria-label={`Change conformity in row ${(b.rowOffset || r)}`} onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); ctx.changeCompliance?.((b.rowOffset || r) - 1, e.currentTarget); }}
+                      style={{ position: "absolute", right: "2pt", top: "2pt", width: "12pt", height: "12pt", padding: 0, border: 0, borderRadius: "2pt", background: "rgba(255,255,255,.78)", color: "#00205B", cursor: "pointer", display: "grid", placeItems: "center" }}>
+                      <svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m10.8 2.2 3 3L6 13l-3.5.5L3 10zM9.5 3.5l3 3" /></svg>
+                    </button>
                   )}
                 </td>
               );
@@ -541,22 +549,42 @@ const MENU_SHOW = ["group-hover/m0:block group-focus-within/m0:block", "group-ho
   "group-hover/m2:block group-focus-within/m2:block", "group-hover/m3:block group-focus-within/m3:block"];
 
 function MenuList({ items, close, flip, depth = 0 }) {
-  return (
-    <div role="menu" className="min-w-[220px] rounded-lg border border-[#2f5b75] bg-[#0b2b47] py-1 text-sm text-[#d8e8ea] shadow-2xl">
-      {items.map((it, i) => it.divider ? <div key={i} className="my-1 border-t border-[#2a5068]" /> : (
-        <div key={it.key ?? i} className={`${MENU_GROUP[depth]} relative`}>
-          <button type="button" role="menuitem" disabled={it.disabled}
-            onClick={() => { if (it.children) return; if (!it.keepOpen) close(); it.onClick?.(); }}
-            className="flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-[#16415f] focus:bg-[#16415f] focus:outline-none disabled:opacity-40">
-            <span>{it.label}</span>{it.children && <span aria-hidden="true">›</span>}
-          </button>
-          {it.children && (
-            <div className={`absolute top-0 hidden ${MENU_SHOW[depth]} ${flip ? "right-full" : "left-full"}`}>
-              <MenuList items={it.children} close={close} flip={flip} depth={depth + 1} />
-            </div>
-          )}
+  const [q, setQ] = useState("");
+  const [sub, setSub] = useState(null);   // { key, top, edge } for the open submenu of a long (scrolling) list
+  const real = items.filter((it) => !it.divider);
+  const long = real.length > 8;           // long lists (materials, standards, clauses) get a search box and scroll
+  const needle = q.trim().toLowerCase();
+  const shown = long && needle ? real.filter((it) => String(it.label ?? "").toLowerCase().includes(needle)) : items;
+  const body = shown.map((it, i) => it.divider ? <div key={i} className="my-1 border-t border-[#2a5068]" /> : (
+    <div key={it.key ?? i} className={`${MENU_GROUP[depth]} relative`}
+      onMouseEnter={long && it.children ? (e) => { const r = e.currentTarget.getBoundingClientRect(); setSub({ key: it.key ?? i, top: Math.max(8, Math.min(r.top, window.innerHeight - 320)), edge: flip ? window.innerWidth - r.left : r.right }); } : undefined}
+      onMouseLeave={long && it.children ? () => setSub((cur) => (cur && cur.key === (it.key ?? i) ? null : cur)) : undefined}>
+      <button type="button" role="menuitem" disabled={it.disabled}
+        onClick={() => { if (it.children) return; if (!it.keepOpen) close(); it.onClick?.(); }}
+        className="flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-[#16415f] focus:bg-[#16415f] focus:outline-none disabled:opacity-40">
+        <span>{it.label}</span>{it.children && <span aria-hidden="true">›</span>}
+      </button>
+      {it.children && (long ? (sub && sub.key === (it.key ?? i) ? (
+        <div style={{ position: "fixed", top: sub.top, ...(flip ? { right: sub.edge } : { left: sub.edge }), zIndex: 110 }}>
+          <MenuList items={it.children} close={close} flip={flip} depth={depth + 1} />
+        </div>
+      ) : null) : (
+        <div className={`absolute top-0 hidden ${MENU_SHOW[depth]} ${flip ? "right-full" : "left-full"}`}>
+          <MenuList items={it.children} close={close} flip={flip} depth={depth + 1} />
         </div>
       ))}
+    </div>
+  ));
+  return (
+    <div role="menu" className="min-w-[220px] rounded-lg border border-[#2f5b75] bg-[#0b2b47] py-1 text-sm text-[#d8e8ea] shadow-2xl">
+      {long && (
+        <div className="px-2 pb-1 pt-1">
+          <input autoFocus={depth === 0} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" aria-label="Search list"
+            onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") close(); }}
+            className="h-8 w-full rounded-md border border-[#2d5871] bg-[#103a55] px-2 text-xs text-white outline-none focus:border-[#f84f63]" />
+        </div>
+      )}
+      {long ? <div className="max-h-[min(320px,60vh)] overflow-y-auto overscroll-contain">{body}{!shown.length && <div className="px-3 py-2 text-xs text-[#8fa9b5]">No matches</div>}</div> : body}
     </div>
   );
 }
@@ -612,17 +640,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const complianceMeasureTimerRef = useRef(0);
   const pendingRef = useRef(null), scrolledRef = useRef("");
   const toolbarRef = useRef(null);
-  const remeasureComplianceRow = (block, cell) => {
-    const index = layoutBlocks.indexOf(block);
-    const table = cell.closest?.(".rg-tbl");
-    if (index < 0 || !table?.isConnected) return;
-    const next = heightsRef.current.slice();
-    next[index] = table.getBoundingClientRect().height / Math.max(zoomRef.current, 0.01) / PX;
-    heightsRef.current = next;
-    const nextPages = paginate(layoutBlocks, next, FRAME_H);
-    setRawPages((current) => samePages(current, nextPages) ? current : nextPages);
-  };
-  const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable], .rg-live [data-compliance-requirement][contenteditable]")
+  const textSelectionRef = useRef(null);
+  const toolbarInteractionRef = useRef(false);
+  const [showFormatToolbar, setShowFormatToolbar] = useState(false);
+  const editing = () => document.activeElement?.closest?.(".rg-live [data-f], .rg-live [data-pid][contenteditable]")
     || toolbarRef.current?.contains(document.activeElement);
   const [menu, setMenu] = useState(null);
   const [pageDelete, setPageDelete] = useState(null);
@@ -841,9 +862,11 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     return pref ? { k: "after", ...pref } : null;
   };
   const blankIdOf = (k) => { for (const i of pages[k] || []) { const m = /__blank_(.+)$/.exec(layoutBlocks?.[i]?.pid || ""); if (m) return m[1]; } return ""; };
+  // Index entry the new page follows: the last index marker on or before page k.
+  const tocKeyAt = (k) => { let key = ""; for (let p = 0; p <= k && p < pages.length; p++) for (const i of pages[p] || []) { const b = layoutBlocks?.[i]; if (b?.t === "mark" && b.toc) key = b.key; } return key; };
   const addBlankAfter = (m, k) => {
-    const o = parseOps(data.pgops), at = Number.isFinite(k) ? anchorFor(k) : null;
-    o.blank.push({ sec: m.sec, rel: m.rel, id: globalThis.crypto?.randomUUID?.() || `page-${Date.now()}-${Math.random().toString(36).slice(2)}`, title: "Add a title here", ...(at ? { at } : {}) });
+    const o = parseOps(data.pgops), at = Number.isFinite(k) ? anchorFor(k) : null, after = Number.isFinite(k) ? tocKeyAt(k) : "";
+    o.blank.push({ sec: m.sec, rel: m.rel, id: globalThis.crypto?.randomUUID?.() || `page-${Date.now()}-${Math.random().toString(36).slice(2)}`, title: "Add a title here", ...(at ? { at } : {}), ...(after ? { after } : {}) });
     onFieldChange?.("pgops", JSON.stringify(o));
   };
   // The + between pages does what "Add subsection" does (analysis sections); other sections still get a blank page.
@@ -869,9 +892,22 @@ export default function LiveReportPreview({ payload, files, request, actions = n
         }
         if (key.endsWith(suffix) && /^(para__|para_hidden__|para_align__|pstyle__|pinline__)/.test(key)) onFieldChange?.(key, undefined);
       }
-      o.blank = o.blank.filter((x) => x.id !== bid);
+      // pages added next to this one were anchored to its heading: hand them this page's own anchor so they don't vanish
+      const gone = o.blank.find((x) => x.id === bid), headPid = `${gone?.sec ?? m?.sec}__blank_${bid}`;
+      o.blank = o.blank.filter((x) => x.id !== bid).map((x) => (x.at?.t === "p" && String(x.at.v).endsWith(suffix) ? (() => { const { at: _a, ...rest } = x; return gone?.at ? { ...rest, at: gone.at } : rest; })() : x));
+      void headPid;
     }
-    else if (m.blank) o.blank.splice(m.op, 1); else o.del.push({ sec: m.sec, rel: m.rel });
+    else if (m.blank) o.blank.splice(m.op, 1);
+    else {
+      // a page added with "+" in an analysis is a subsection: remove it, not just hide the page
+      let subIdx = -1;
+      for (const i of pages[pageIndex] || []) { const b = layoutBlocks?.[i]; const mm = b?.t === "mark" && b.toc ? /^sub\d+\.(\d+)$/.exec(b.key) : null; if (mm) { subIdx = Number(mm[1]) - 1; break; } }
+      const sid = pageSection[pageIndex] || m?.sec;
+      let arr = null;
+      try { arr = JSON.parse(data[`subsections__${sid}`] || "[]"); } catch { arr = null; }
+      if (subIdx >= 0 && Array.isArray(arr) && subIdx < arr.length) onFieldChange?.(`subsections__${sid}`, JSON.stringify(arr.filter((_, q) => q !== subIdx)));
+      else o.del.push({ sec: m.sec, rel: m.rel });
+    }
     onFieldChange?.("pgops", JSON.stringify(o));
     setPageDelete(null);
   };
@@ -898,6 +934,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       renderThumbnail: (number) => thumbnailRenderRef.current?.(number),
       fitToWidth: () => setView("width"),
       fitToPage: () => setView("page"),
+      deleteBlankPage: (pid) => { const k = pages.findIndex((pg) => pg.some((i) => layoutBlocks?.[i]?.pid === pid)); if (k >= 0) deletePage(pageMeta[k], k); },
       openImagePicker: (x, y, section) => { const page = activePageRef.current - 1; armAdd(page); setMenu({ x, y, ctx: { only: "images", manualPage: Boolean(blankIdOf(page) || pageMeta[page]?.blank), section: section || pageSectionRef.current[page] || "" } }); },
     });
   }, [pages.length, onPageCount, onRegisterApi]);
@@ -1471,8 +1508,10 @@ const captureDefaultRuns = (el) => {
 };
 
   // Default wording: edit as plain text; values become {field} tokens so they stay live after the edit.
-  const startParaEdit = (el, x, y) => {
+  const startParaEdit = (el, x, y, offsets = null) => {
     if (!el || el.isContentEditable) return;
+    setShowFormatToolbar(false);
+    textSelectionRef.current = null;
     el.rgHtml = el.innerHTML; // per paragraph: clicking another one starts its edit before this one's blur ends
     el.querySelectorAll("[data-f]").forEach((f) => f.replaceWith(`{${f.dataset.f}}`));
     el.dataset.orig = el.innerText;
@@ -1493,11 +1532,14 @@ const captureDefaultRuns = (el) => {
       top: er.top - br.top + box.scrollTop - 40, left: Math.max(8, Math.min(er.left - br.left, br.width - 600)),
     });
     const r = x != null && document.caretRangeFromPoint?.(x, y), sel = window.getSelection();
-    if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
+    if (offsets) restoreTextSelection(el, offsets.start, offsets.end);
+    else if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
     else { sel.selectAllChildren(el); sel.collapseToEnd(); }
   };
-  const startAddedTextEdit = (el, x, y) => {
+  const startAddedTextEdit = (el, x, y, offsets = null) => {
     if (!el || el.isContentEditable) return;
+    setShowFormatToolbar(false);
+    textSelectionRef.current = null;
     const id = el.closest("[data-added-text]")?.dataset.addedText;
     let value = {};
     try { value = JSON.parse(data[`txt__${id}`] || "{}"); } catch { /* malformed saved overlay */ }
@@ -1514,7 +1556,8 @@ const captureDefaultRuns = (el) => {
         color: value.color || "#000000", bg: value.bg || "" },
       top: er.top - br.top + box.scrollTop - 40, left: Math.max(8, Math.min(er.left - br.left, br.width - 600)) });
     const r = x != null && document.caretRangeFromPoint?.(x, y), sel = window.getSelection();
-    if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
+    if (offsets) restoreTextSelection(el, offsets.start, offsets.end);
+    else if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
     else { sel.selectAllChildren(el); sel.collapseToEnd(); }
   };
   const saveAddedText = (tool, st = tool.st, align = tool.align, text = tool.el.textContent) => {
@@ -1527,6 +1570,9 @@ const captureDefaultRuns = (el) => {
   onFieldChange(`txt__${tool.id}`, JSON.stringify(next));
 };
   const endParaEdit = (el) => {
+    if (!el?.isContentEditable) return;
+    setShowFormatToolbar(false);
+    textSelectionRef.current = null;
     const currentText = el.innerText;
     const trimmedText = currentText.trim();
     const trimStart = currentText.indexOf(trimmedText);
@@ -1555,15 +1601,20 @@ const stylePara = (patch) => {
   if (!paraTool) return;
   const el = paraTool.el, overlay = paraTool.kind === "overlay";
   const selection = window.getSelection();
-  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  let range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  if ((!range || range.collapsed || !el.contains(range.startContainer) || !el.contains(range.endContainer)) && textSelectionRef.current?.el === el) {
+    restoreTextSelection(el, textSelectionRef.current.start, textSelectionRef.current.end);
+    range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  }
   const hasSel = range && !range.collapsed && el.contains(range.startContainer) && el.contains(range.endContainer);
-  if (patch.strike !== undefined && !hasSel) return;
+  if (!hasSel) return;
 
   if (hasSel) {
     const key = Object.keys(patch)[0];
     let value = patch[key];
     if (typeof value === "boolean" && key !== "strike") value = !selectionHas(range, el, key);
     const { start, end } = textOffsets(el, range);
+    textSelectionRef.current = { el, start, end };
     const text = overlay ? el.textContent : el.innerText;
     const prior = overlay ? readInlineRuns(el)
       : el.querySelector("[data-rg-inline]") ? (paraTool.inlineRuns || []) : [...(paraTool.inlineRuns || []), ...captureDefaultRuns(el)];
@@ -1577,45 +1628,26 @@ const stylePara = (patch) => {
     return;
   }
 
-  const st = { ...paraTool.st, ...patch };
-  Object.assign(el.style, {
-    fontFamily: FAMILY[FONT_CHOICES.find(([k]) => k === st.font)?.[2] || "c"], fontSize: pt(st.size),
-    lineHeight: pt(Math.round(st.size * 1.24 * 100) / 100),
-    fontWeight: st.bold ? "700" : "400", fontStyle: st.italic ? "italic" : "normal",
-    textDecoration: st.underline ? "underline" : "none", color: st.color, background: st.bg || "",
-  });
-  setParaTool({ ...paraTool, st });
-  if (overlay) saveAddedText(paraTool, st);
-  else onFieldChange(`pstyle__${paraTool.pid}`, st);
 };
   const resetParaStyle = () => {
   if (!paraTool) return;
-  if (paraTool.kind === "overlay") {
-    const st = { font: "carlito", size: 10, bold: false, italic: false, underline: false, color: "#000000", bg: "" };
-    // set explicit defaults (don't blank the inline styles: React won't restore unchanged values)
-    Object.assign(paraTool.el.style, {
-      fontFamily: FAMILY.c, fontSize: pt(10), lineHeight: pt(Number(paraTool.value.lead) || 13),
-      fontWeight: "400", fontStyle: "normal", textDecoration: "none",
-      color: "#000", background: "", textAlign: "left",
-    });
-    // blur() below runs endParaEdit with this same object, so update it in place
-    paraTool.st = st; paraTool.align = "left";
-    paraTool.el.textContent = paraTool.el.textContent; // flatten first: removes the per-selection spans
-    saveAddedText(paraTool, st, "left");
-    setParaTool({ ...paraTool, st, align: "left" });
-    paraTool.el.blur();
-    return;
-  }
-  ["fontFamily", "fontSize", "lineHeight", "fontWeight", "fontStyle", "textDecoration", "color", "background", "textAlign"].forEach((k) => { paraTool.el.style[k] = ""; });
-  onFieldChange(`pstyle__${paraTool.pid}`, "");
-  onFieldChange(`para_align__${paraTool.pid}`, "");
-  onFieldChange(`pinline__${paraTool.pid}`, "");
-  setParaTool({ ...paraTool, inlineRuns: [] });
-  paraTool.el.blur();
+  const el = paraTool.el, saved = textSelectionRef.current;
+  if (!saved || saved.el !== el) return;
+  const { start, end } = saved;
+  const text = paraTool.kind === "overlay" ? el.textContent : el.innerText;
+  const prior = el.querySelector("[data-rg-inline]") ? readInlineRuns(el) : captureDefaultRuns(el);
+  const runs = prior.flatMap((run) => {
+    if (run.end <= start || run.start >= end) return [run];
+    return [run.start < start && { ...run, end: start }, run.end > end && { ...run, start: end }].filter(Boolean);
+  });
+  el.innerHTML = inlineHtml(text, runs, paraTool.kind === "overlay");
+  el.rgFormatted = true;
+  restoreTextSelection(el, start, end);
+  setParaTool({ ...paraTool, inlineRuns: runs, selSt: undefined });
 };
   const leaveToolbar = (e) => {
     if (!paraTool || toolbarRef.current?.contains(e.relatedTarget) || e.relatedTarget === paraTool.el) return;
-    saveAddedText(paraTool, paraTool.st, paraTool.align, el.textContent);
+    endParaEdit(paraTool.el);
     requestAnimationFrame(() => { if (!editing() && pendingRef.current) { setBlocks(pendingRef.current); pendingRef.current = null; } });
   };
   const alignPara = (align) => {
@@ -1656,7 +1688,7 @@ const stylePara = (patch) => {
     }
     if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "✓" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
     if (ctx.only) {
-      const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section, manualPage: ctx.manualPage, insertAfter: ctx.insertAfter }) || []);
+      const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section, manualPage: ctx.manualPage, picker: true }) || []);
       if (!ctx.subSec || !onAddSubsection) return list; // a + icon opens just its picker
       const an = /^(?:a|analysis-)(\d+)$/i.exec(ctx.subSec)?.[1] || "";
       let count = 0;
@@ -1674,7 +1706,10 @@ const stylePara = (patch) => {
       const x = clamp(px, FX, FX + FW - 140);
       const addTable = { label: "Add table", onClick: () => onToolPlace({ kind: "table", ...where, x, y: py, w: Math.max(140, FX + FW - x), h: 60 }) };
       const at = tidy.findIndex((it) => it.label === "Add image");
-      tidy.splice(at + 1, 0, addTable); // right after "Add image"
+      // Headings use the report's own heading look: bold, the report blue, and the sizes of its 18 / 16 / 12 pt heading styles.
+      const heading = (name, size) => ({ label: name, onClick: () => onToolPlace({ kind: "text", ...where, x, y: py, w: Math.max(140, FX + FW - x), h: Math.ceil(size * 1.4), preset: { size, bold: true, color: "#4F81BD", align: "left" } }) });
+      const addHeading = { label: "Add heading", children: [heading("Heading 1", 18), heading("Heading 2", 16), heading("Heading 3", 12)] };
+      tidy.splice(at + 1, 0, addTable, addHeading); // right after "Add image"
     }
     items.push(...tidy);
     if (items.length) items.push({ divider: true });
@@ -1722,10 +1757,12 @@ const stylePara = (patch) => {
   const keys = ["bold", "italic", "underline"];
   const sync = () => {
     const sel = window.getSelection();
-    if (!sel?.rangeCount) return;
-    const r = sel.getRangeAt(0);
-    if (!el.contains(r.startContainer)) return;
-    const next = r.collapsed ? undefined : Object.fromEntries(keys.map((k) => [k, selectionHas(r, el, k)]));
+    const r = sel?.rangeCount ? sel.getRangeAt(0) : null;
+    const selected = Boolean(r && !r.collapsed && el.contains(r.startContainer) && el.contains(r.endContainer));
+    if (!selected && toolbarInteractionRef.current) return;
+    setShowFormatToolbar(selected);
+    textSelectionRef.current = selected ? { el, ...textOffsets(el, r) } : null;
+    const next = selected ? Object.fromEntries(keys.map((k) => [k, selectionHas(r, el, k)])) : undefined;
     setParaTool((t) => {
       if (!t || t.el !== el) return t;
       const a = t.selSt;
@@ -1734,8 +1771,22 @@ const stylePara = (patch) => {
     });
   };
   document.addEventListener("selectionchange", sync);
+  sync();
   return () => document.removeEventListener("selectionchange", sync);
 }, [paraTool?.el]);
+  useEffect(() => {
+    if (!paraTool) return;
+    const closeOnOutside = (event) => {
+      if (toolbarRef.current?.contains(event.target)) { toolbarInteractionRef.current = true; return; }
+      toolbarInteractionRef.current = false;
+      if (paraTool.el.contains(event.target)) return;
+      textSelectionRef.current = null;
+      if (document.activeElement === paraTool.el) paraTool.el.blur();
+      else endParaEdit(paraTool.el);
+    };
+    document.addEventListener("pointerdown", closeOnOutside, true);
+    return () => document.removeEventListener("pointerdown", closeOnOutside, true);
+  }, [paraTool]);
   // Typing updates the other copies of the field locally and tells the (heavy) app only after a pause,
   // so each keystroke doesn't re-render the whole report app.
   const typedRef = useRef({}), flushTimer = useRef(0), caretRestoreRef = useRef(null);
@@ -1849,7 +1900,7 @@ const stylePara = (patch) => {
       selection.removeAllRanges(); selection.addRange(range);
       if (paraTool?.kind === "overlay" && paraTool.el === el) saveAddedText(paraTool, paraTool.st, paraTool.align, el.innerText);
     },
-    // One click edits: focus the field ourselves and put the caret where clicked (or clear the placeholder).
+    // A click places the caret and starts editing; selection controls toolbar visibility.
     onMouseDown: (e) => {
       if (!e.target.closest?.("[data-img]")) setSelImg(null);
       if (e.button !== 0) return;
@@ -1862,7 +1913,6 @@ const stylePara = (patch) => {
       if (!el) {
         const addedText = e.target.closest?.("[data-added-text]");
         if (addedText && !addedText.isContentEditable) { e.preventDefault(); startAddedTextEdit(addedText, e.clientX, e.clientY); return; }
-        // Click on default wording edits it (values inside become {field} tokens).
         const p = e.target.closest?.("[data-pid]");
         if (p && !p.isContentEditable) { e.preventDefault(); startParaEdit(p, e.clientX, e.clientY); }
         return;
@@ -1904,6 +1954,11 @@ const stylePara = (patch) => {
       if (el.dataset.empty === "1") el.textContent = "";
     },
     onInput: (e) => {
+      if (e.target.closest?.("[data-pid][contenteditable]")) {
+        toolbarInteractionRef.current = false;
+        setShowFormatToolbar(false);
+        textSelectionRef.current = null;
+      }
       const el = e.target.closest?.("[data-f]");
       if (!el) return;
       const key = el.dataset.f, value = el.innerText.replace(/\u00a0/g, " ").replace(/\n$/, "");
@@ -1934,6 +1989,7 @@ const stylePara = (patch) => {
       }, 250);
     },
     onKeyDown: (e) => {
+      if (e.target.closest?.("[data-pid][contenteditable]")) toolbarInteractionRef.current = false;
       if (e.key !== "Enter" || e.shiftKey) return;
       const paragraph = e.target.closest?.("[data-pid][contenteditable]");
       if (paragraph) {
@@ -1999,6 +2055,12 @@ const stylePara = (patch) => {
     },
     addSub: (sec) => onAddSubsection?.(sec),
     subMenu: (x, y, sec) => setMenu({ x, y, ctx: { only: "compliance", subSec: sec } }),
+    changeCompliance: (index, button) => {
+      const pageEl = button.closest("[data-page]");
+      const section = pageEl ? pageSection[Number(pageEl.dataset.page)] || "" : "";
+      const rect = button.getBoundingClientRect();
+      setMenu({ x: rect.left, y: rect.bottom, ctx: { compl: index, section } });
+    },
     table: (act, kind, index, x, y, section) => {
       if (act === "add") {
         if (kind === "images") {
@@ -2356,7 +2418,7 @@ const stylePara = (patch) => {
         </ImgCtx.Provider>
         </ParaRevCtx.Provider>
       </div>
-      {paraTool && (
+      {paraTool && showFormatToolbar && (
         <div ref={toolbarRef} role="toolbar" aria-label="Format selected text" onBlur={leaveToolbar}
 style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.left, zIndex: 20, visibility: textDrag ? "hidden" : undefined }}          className="flex items-center gap-1 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-xs text-[#c8dfe1] shadow-lg"
           onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}>

@@ -20,6 +20,9 @@ const SwapIcon = (p) => <Glyph {...p}><path d="M4 8h13l-3-3M20 16H7l3 3" /></Gly
 const TrashIcon = (p) => <Glyph {...p}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></Glyph>;
 const MoveIcon = (p) => <Glyph {...p}><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></Glyph>;
 const SparkleIcon = (p) => <Glyph {...p}><path d="M10 4l1.8 4.9L16.7 10.7l-4.9 1.8L10 17.4l-1.8-4.9L3.3 10.7l4.9-1.8zM18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z" /></Glyph>;
+const FocusEnterIcon = (p) => <Glyph {...p}><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" /></Glyph>;
+const FocusExitIcon = (p) => <Glyph {...p}><path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7" /></Glyph>;
+const FocusNextIcon = (p) => <Glyph {...p}><path d="M5 12h14" /><path d="M12 5l7 7-7 7" /></Glyph>;
 const SearchIcon = (p) => <Glyph {...p}><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /></Glyph>;
 const EyeIcon = (p) => <Glyph {...p}><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></Glyph>;
 const DownloadIcon = (p) => <Glyph {...p}><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></Glyph>;
@@ -373,7 +376,7 @@ function mapEdit(oldT, newT, secId, schema, data) {
 export default function SectionPdfEditor({
   section, sections, schema, data, setData, csrf, buildForm, reportSig,
   onBack, onNext, onOpenSection, onPreview, imagesPanel, imageApi, onUndoChange, onRedoChange, canUndoChange, canRedoChange,
-  fieldsPanel, reportId, livePreview = null, livePageCount = 0, livePage = 1, onLivePageSelect = null, onLivePageCount = null, onLiveActivePage = null, onLiveRegisterApi = null, onLiveFit = null, renderLiveThumbnail = null, onDownload = null,
+  fieldsPanel, fieldsOwnTrailerName = false, reportId, livePreview = null, livePageCount = 0, livePage = 1, onLivePageSelect = null, onLivePageCount = null, onLiveActivePage = null, onLiveRegisterApi = null, onLiveFit = null, renderLiveThumbnail = null, onDownload = null,
 }) {
   const isLivePreview = Boolean(livePreview);
   const [liveSectionId, setLiveSectionId] = useState(section?.id || "");
@@ -406,6 +409,9 @@ export default function SectionPdfEditor({
   const searchRunRef = useRef(null);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef(null);
+  useEffect(() => { if (!searchOpen || !searchQuery.trim()) { try { CSS.highlights?.delete("rg-find"); } catch { /* unsupported */ } } }, [searchOpen, searchQuery]);
+  useEffect(() => () => { try { CSS.highlights?.delete("rg-find"); } catch { /* unsupported */ } }, []);
   const [previewOpen, setPreviewOpen] = useState(false); /* Preview & Download popup */
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewPage, setPreviewPage] = useState(1);
@@ -427,6 +433,9 @@ export default function SectionPdfEditor({
   const activePdfPage = isLivePreview ? livePage : page;
   const showInitialFields = certificateSection && activePdfPage === 1;
   const [fieldsOpen, setFieldsOpen] = useState(showInitialFields);
+  const rootRef = useRef(null);
+  const [focusMode, setFocusMode] = useState(false); /* focus mode: only the page, the tool rail and the quick-access bar */
+  const focusFirstRun = useRef(true);
   const resizingRef = useRef(false);
   useEffect(() => { setFieldsOpen(showInitialFields); }, [section?.id, activePdfPage, showInitialFields]);
   const [renaming, setRenaming] = useState(false);
@@ -452,6 +461,14 @@ export default function SectionPdfEditor({
   const overlayRef = useRef(null);
   const scrollRef = useRef(null);
   const thumbsRef = useRef(null);
+  const [thumbsOpen, setThumbsOpen] = useState(() => { try { return window.localStorage.getItem("rg-thumbs-open") !== "0"; } catch { return true; } });
+  const toggleThumbs = () => setThumbsOpen((o) => { const n = !o; try { window.localStorage.setItem("rg-thumbs-open", n ? "1" : "0"); } catch { /* ignore */ } return n; });
+  const thumbToggle = (
+    <button type="button" onClick={toggleThumbs} title={thumbsOpen ? "Collapse page thumbnails" : "Show page thumbnails"} aria-label={thumbsOpen ? "Collapse page thumbnails" : "Show page thumbnails"} aria-expanded={thumbsOpen}
+      className="mb-2 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-[#2d5871] bg-[#103a55] text-[#c8dfe1] transition hover:border-[#f84f63] hover:text-white">
+      <svg viewBox="0 0 24 24" className={`h-4 w-4 transition-transform ${thumbsOpen ? "" : "rotate-180"}`} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+    </button>
+  );
   const blobRef = useRef(null); /* the latest built report PDF, kept so click-to-edit can open it as an editable document */
   const fitAuto = useRef(false);
   const fitRef = useRef(null);
@@ -706,6 +723,41 @@ export default function SectionPdfEditor({
       pendingPage.current = n;
       onOpenSection(sid);
     } else setPage(n);
+  };
+
+  /* ---- focus mode: browser full screen, with thumbnails, side panels and the Preview & Download button hidden ---- */
+  const toggleFocus = async () => {
+    if (!focusMode) {
+      setFocusMode(true);
+      try { await rootRef.current?.requestFullscreen?.(); } catch { /* the fixed layout still gives a focus view */ }
+    } else {
+      setFocusMode(false);
+      try { if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* ignore */ }
+    }
+  };
+  useEffect(() => {
+    const onChange = () => { if (!document.fullscreenElement) setFocusMode(false); }; /* Esc leaves full screen too */
+    const onKey = (e) => { if (e.key === "Escape" && !document.fullscreenElement) setFocusMode(false); };
+    document.addEventListener("fullscreenchange", onChange);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      window.removeEventListener("keydown", onKey);
+      if (document.fullscreenElement) document.exitFullscreen?.();
+    };
+  }, []);
+  useEffect(() => { /* the page area changes size, so fit the page again */
+    if (focusFirstRun.current) { focusFirstRun.current = false; return undefined; }
+    const t = setTimeout(() => {
+      if (isLivePreview) { fitAuto.current = false; setLiveZoomControlled(false); onLiveFit?.(); }
+      else { fitAuto.current = true; fitRef.current?.(); }
+    }, 220);
+    return () => clearTimeout(t);
+  }, [focusMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const focusPage = Math.min(isLivePreview ? livePage : page, Math.max(pageCount, 1));
+  const nextFocusPage = () => {
+    if (focusPage >= pageCount) return;
+    if (isLivePreview) onLivePageSelect?.(focusPage + 1); else goToPage(focusPage + 1);
   };
 
   /* session mutate (tools / unlinked edits) */
@@ -1027,9 +1079,16 @@ export default function SectionPdfEditor({
   const selectLiveSearchMatch = (index) => {
     const match = liveSearchMatches.current[index];
     if (!match || !match.range.startContainer.isConnected || !match.range.endContainer.isConnected) return;
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(match.range);
+    // Highlight without moving the text selection/focus, so the search box keeps the keyboard.
+    if (typeof CSS !== "undefined" && CSS.highlights && typeof Highlight !== "undefined") {
+      CSS.highlights.set("rg-find", new Highlight(match.range));
+    } else {
+      const input = searchInputRef.current;
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(match.range);
+      input?.focus({ preventScroll: true });
+    }
     const host = scrollRef.current?.querySelector(".rg-live");
     const rect = match.range.getBoundingClientRect();
     if (host && rect.height) {
@@ -1532,7 +1591,7 @@ export default function SectionPdfEditor({
   }, [page, info, livePage, isLivePreview]);
 
   /* ---- layout helpers ---- */
-  const dockOpen = !!aiFor || fieldsOpen;
+  const dockOpen = !focusMode && (!!aiFor || fieldsOpen);
   const isTableDlg = !!dlg && (dlg.mode === "tbl" || dlg.mode === "tbset");
   const card = "rounded-2xl border border-[#16324c] bg-[#0b2038]";
   const cb = "grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[#c8dfe1] transition hover:bg-white/10 disabled:opacity-30";
@@ -1573,13 +1632,13 @@ export default function SectionPdfEditor({
       return next;
     }),
     toolMode: tool === "textbox" || tool === "table" ? tool : null,
-    onToolPlace: ({ kind, page: targetPage, sec, rel, x, y, w, h }) => {
+    onToolPlace: ({ kind, page: targetPage, sec, rel, x, y, w, h, preset }) => {
       if (kind === "table") {
         setDlg({ mode: "tbl", id: null, page: targetPage, sec, rel, top: y, x, w, h, rows: 3, cols: 4, headerRow: true, title: "" });
         return;
       }
       const id = `txt${Date.now().toString(36)}`;
-      setData((current) => ({ ...current, [`txt__${id}`]: JSON.stringify({ sec, rel, page: targetPage, top: y, x, w, text: "", size: null, bold: false, italic: false }) }));
+      setData((current) => ({ ...current, [`txt__${id}`]: JSON.stringify({ sec, rel, page: targetPage, top: y, x, w, text: "", size: null, bold: false, italic: false, ...(preset || {}) }) }));
       setFocusTextId(id);
       setTool("select");
     },
@@ -1697,12 +1756,23 @@ export default function SectionPdfEditor({
   );
 
   return (
-    <div className="studio-root flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[#12304a] bg-[#071526]">
+    <div ref={rootRef} className={`studio-root relative flex h-full min-h-0 flex-col overflow-hidden bg-[#071526] ${focusMode ? "fixed inset-0 z-[300] rounded-none border-0" : "rounded-2xl border border-[#12304a]"}`}>
+      {/* focus mode: next page, bottom right */}
+      {focusMode ? (
+        <div className="pointer-events-none absolute bottom-6 right-6 z-[90] flex items-center gap-3">
+          <span className="rounded-full border border-[#16324c] bg-[#0b2038]/90 px-3 py-1.5 text-xs font-semibold tabular-nums text-[#c8dfe1]">{focusPage} / {Math.max(pageCount, 1)}</span>
+          <button type="button" onClick={nextFocusPage} disabled={focusPage >= pageCount} aria-label="Next page" title="Next page"
+            className="pointer-events-auto grid h-14 w-14 place-items-center rounded-full border border-[#0b2a41] bg-[#16415f] text-[#bccbd9] shadow-lg shadow-black/40 transition hover:bg-[#1c4f72] hover:text-white disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f84f63]">
+            <FocusNextIcon className="h-8 w-8" />
+          </button>
+        </div>
+      ) : null}
       <div className="flex min-h-0 flex-1 gap-4 p-4">
         {/* ---------- left: page thumbnails ---------- */}
-        {!isLivePreview && pdf && info ? (
-          <aside data-tour="page-thumbnails" style={{ flex: "0 0 230px", width: 230 }} className="hidden min-h-0 flex-col lg:flex">
-            <div ref={thumbsRef} className="studio-scroll thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
+        {focusMode ? null : !isLivePreview && pdf && info ? (
+          <aside data-tour="page-thumbnails" style={thumbsOpen ? { flex: "0 0 230px", width: 230 } : { flex: "0 0 28px", width: 28 }} className="hidden min-h-0 flex-col lg:flex">
+            {thumbToggle}
+            <div ref={thumbsRef} className={`studio-scroll thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-4 overflow-y-auto pr-2 ${thumbsOpen ? "" : "hidden"}`}>
               {info.pages.map((p) => {
                 const sc = 200 / Math.max(1, p.width);
                 return (
@@ -1713,8 +1783,9 @@ export default function SectionPdfEditor({
             </div>
           </aside>
         ) : isLivePreview && livePageCount ? (
-          <aside data-tour="page-thumbnails" style={{ flex: "0 0 230px", width: 230 }} className="hidden min-h-0 flex-col lg:flex">
-            <div ref={thumbsRef} className="thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
+          <aside data-tour="page-thumbnails" style={thumbsOpen ? { flex: "0 0 230px", width: 230 } : { flex: "0 0 28px", width: 28 }} className="hidden min-h-0 flex-col lg:flex">
+            {thumbToggle}
+            <div ref={thumbsRef} className={`thumbnail-scrollbar-hidden min-h-0 flex-1 space-y-4 overflow-y-auto pr-2 ${thumbsOpen ? "" : "hidden"}`}>
               {Array.from({ length: livePageCount }, (_, i) => i + 1).map((number) => (
                 <LiveThumb key={number} number={number} active={number === livePage} onClick={() => onLivePageSelect?.(number)} renderThumbnail={renderLiveThumbnail} />
               ))}
@@ -1746,11 +1817,11 @@ export default function SectionPdfEditor({
                 <span className="mx-1.5 h-6 w-px shrink-0 bg-[#16324c]" />
 
                 {searchOpen ? (
-                  <input autoFocus value={searchQuery}
+                  <><style>{"::highlight(rg-find){background:#f84f63;color:#fff}"}</style><input ref={searchInputRef} autoFocus value={searchQuery}
                     onChange={(e) => { searchRequestSequence.current += 1; liveSearchMatches.current = []; setSearchQuery(e.target.value); setSearchResults([]); setSearchMatchCount(0); setSearchActiveIndex(-1); setSearchBusy(false); }}
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchMatchCount ? moveSearchMatch(e.shiftKey ? -1 : 1) : search(); } if (e.key === "Escape") setSearchOpen(false); }}
                     placeholder={searchBusy ? "Searching…" : "Find in PDF"}
-                    className="h-9 w-36 shrink-0 rounded-lg border border-[#2d5871] bg-[#103a55] px-2.5 text-xs text-white outline-none focus:border-[#f84f63]" />
+                    className="h-9 w-36 shrink-0 rounded-lg border border-[#2d5871] bg-[#103a55] px-2.5 text-xs text-white outline-none focus:border-[#f84f63]" /></>
                 ) : null}
                 {searchOpen ? <>
                   <button type="button" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#c8dfe1] hover:bg-white/10 disabled:opacity-30" onClick={() => moveSearchMatch(-1)} disabled={!searchMatchCount} aria-label="Previous search match" title="Previous match (Shift+Enter)"><ArrowUpIcon className="h-4 w-4" /></button>
@@ -1763,6 +1834,10 @@ export default function SectionPdfEditor({
                   else setSearchOpen(false);
                 }} aria-label={searchOpen ? "Search PDF" : "Find in PDF"} aria-pressed={searchOpen} title={searchOpen ? "Search PDF" : "Find in PDF"}><SearchIcon className="h-5 w-5" /></button>
                 <button type="button" className={cb} onClick={() => { if (isLivePreview) { fitAuto.current = false; setLiveZoomControlled(false); onLiveFit?.(); } else { fitAuto.current = true; fit(); } }} aria-label="Fit page to screen" title="Fit page to screen"><Icon name="fit" className="h-5 w-5" /></button>
+                <button type="button" className={`${cb} ${focusMode ? "bg-white/10" : ""}`} onClick={toggleFocus} aria-pressed={focusMode}
+                  aria-label={focusMode ? "Exit focus mode" : "Focus mode (full screen)"} title={focusMode ? "Exit focus mode (Esc)" : "Focus mode (full screen)"}>
+                  {focusMode ? <FocusExitIcon className="h-5 w-5" /> : <FocusEnterIcon className="h-5 w-5" />}
+                </button>
               </div>
 
               {/* section navigation */}
@@ -1770,7 +1845,7 @@ export default function SectionPdfEditor({
             </div>
 
             {/* actions, pushed to the right */}
-            <div className={`flex shrink-0 items-center gap-3 ${dockOpen ? "ml-auto" : "justify-self-end"}`}>
+            <div className={`${focusMode ? "hidden " : ""}flex shrink-0 items-center gap-3 ${dockOpen ? "ml-auto" : "justify-self-end"}`}>
               <button type="button" onClick={openReportPreview}
                 className="flex h-14 items-center gap-2 rounded-2xl bg-[#f84f63] px-6 text-sm font-bold text-[#081f35] transition hover:bg-[#ff6377]">
                 Preview &amp; Download <EyeIcon className="h-5 w-5" />
@@ -1779,7 +1854,7 @@ export default function SectionPdfEditor({
           </div>
 
           {/* title line */}
-          <div className="flex flex-wrap items-center gap-3 pl-[78px]">
+          <div className={`${focusMode ? "hidden " : ""}flex flex-wrap items-center gap-3 pl-[78px]`}>
             <div className="flex min-w-0 items-center gap-2 text-base font-semibold text-[#c8dfe1]">
               <span className="whitespace-nowrap tabular-nums">Page {Math.min(isLivePreview ? livePage : page, Math.max(pageCount, 1))} of {Math.max(pageCount, 1)}</span>
               <span className="text-[#f84f63]">•</span>
@@ -1847,7 +1922,7 @@ export default function SectionPdfEditor({
               <div data-tour="report-canvas" ref={scrollRef} onPointerDown={(e) => { if (!e.target.closest?.("[data-img-ui]")) setSel(null); }} onScroll={(e) => { canvasAnchor.current = { top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft, zoom }; }}
                 className={`studio-scroll thumbnail-scrollbar-hidden relative min-h-0 min-w-0 flex-1 rounded-2xl border border-[#16324c] bg-[#050f1c] ${isLivePreview ? "overflow-hidden p-0" : "overflow-auto p-6"}`}>
                 <AnimatePresence initial={false}>
-                  {!dockOpen ? (
+                  {!dockOpen && !focusMode ? (
                     <motion.button
                       key="open-fields"
                       type="button"
@@ -2074,7 +2149,7 @@ export default function SectionPdfEditor({
 
             {/* ---------- right: fields (hidden while the AI panel is open) ---------- */}
             <AnimatePresence initial={false}>
-            {fieldsOpen && !aiFor ? (
+            {fieldsOpen && !aiFor && !focusMode ? (
               <motion.div key="fields-dock" className="relative hidden min-h-0 lg:block"
                 style={{ flexShrink: 0 }}
                 initial={{ width: 0 }}
@@ -2111,7 +2186,7 @@ export default function SectionPdfEditor({
                   </div>
                 </div>
                 <div className="studio-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 pb-4">
-                  {![
+                  {!fieldsOwnTrailerName && ![
                     ...(Array.isArray(schema?.general) ? schema.general : []),
                     ...(Array.isArray(schema?.sections) ? schema.sections.flatMap((item) => item?.fields || []) : []),
                   ].some((field) => field?.id === "trailer_name") ? (
@@ -2166,7 +2241,7 @@ export default function SectionPdfEditor({
             </AnimatePresence>
 
             {/* ---------- right: AI suggestions (takes the same slot as Fields) ---------- */}
-            {aiFor ? (
+            {aiFor && !focusMode ? (
               <aside
                 style={{ flex: `0 0 ${dockW}px`, width: dockW, minWidth: 340 }}
                 className="relative hidden min-h-0 flex-col rounded-2xl border border-[#16324c] bg-[#0a1f36] lg:flex"
