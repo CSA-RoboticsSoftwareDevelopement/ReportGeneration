@@ -605,6 +605,49 @@ const libraryMaterialFields = (entry) => ({
   meta: { material_type: entry.material_type || "", category: entry.category || "steel", source_standard_id: entry.source_standard_id || "", notes: entry.notes || "" },
 });
 
+/* Searchable dropdown with a scrollable list (used for the material and standard libraries). */
+function SearchSelect({ value, options, placeholder = "Select", onChange }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const boxRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  const current = options.find((o) => String(o.value) === String(value ?? ""));
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? options.filter((o) => o.label.toLowerCase().includes(needle)) : options;
+  const pick = (v) => { onChange(v); setOpen(false); setQ(""); };
+  return (
+    <div ref={boxRef} className="relative">
+      <button type="button" className={`${INPUT} flex w-full items-center justify-between gap-2 text-left`} onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open}>
+        <span className={`truncate ${current ? "" : "text-[#8fa9b5]"}`}>{current ? current.label : placeholder}</span>
+        <span aria-hidden="true" className="text-xs">▾</span>
+      </button>
+      {open && (
+        <div className="absolute z-50 mt-1 w-full min-w-[220px] rounded-lg border border-[#2f5b75] bg-[#0e3250] shadow-xl">
+          <div className="p-2">
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className={`${INPUT} w-full`}
+              onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); if (e.key === "Enter") { e.preventDefault(); if (shown[0]) pick(String(shown[0].value)); } }} />
+          </div>
+          <ul role="listbox" className="max-h-64 overflow-y-auto overscroll-contain pb-1">
+            <li><button type="button" className="w-full px-3 py-1.5 text-left text-sm text-[#8fa9b5] hover:bg-[#16415f]" onClick={() => pick("")}>{placeholder}</button></li>
+            {shown.map((o) => (
+              <li key={o.value}>
+                <button type="button" role="option" aria-selected={String(o.value) === String(value ?? "")}
+                  className={`w-full px-3 py-1.5 text-left text-sm text-[#e8f2f2] hover:bg-[#16415f] ${String(o.value) === String(value ?? "") ? "bg-[#16415f]" : ""}`} onClick={() => pick(String(o.value))}>{o.label}</button>
+              </li>
+            ))}
+            {!shown.length && <li className="px-3 py-2 text-sm text-[#8fa9b5]">No matches</li>}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MaterialEditor({ catalog = [], data, setData, status }) {
   const fields = [
     { id: "material", label: "Material", type: "text" },
@@ -816,20 +859,12 @@ function MaterialEditor({ catalog = [], data, setData, status }) {
 
                   {!isManual && (
                     <Labeled label="Select material grade">
-                      <select
-                        className={INPUT}
+                      <SearchSelect
                         value={item.selectedId ?? ""}
-                        onChange={(event) =>
-                          applyLibraryMaterial(item.id, event.target.value)
-                        }
-                      >
-                        <option value="">Select a material</option>
-                        {catalog.map((entry) => (
-                          <option key={entry.id} value={entry.id}>
-                            {entry.grade} — {entry.material_type}
-                          </option>
-                        ))}
-                      </select>
+                        placeholder="Select a material"
+                        options={catalog.map((entry) => ({ value: String(entry.id), label: `${entry.grade} — ${entry.material_type}` }))}
+                        onChange={(v) => applyLibraryMaterial(item.id, v)}
+                      />
                     </Labeled>
                   )}
                 </div>
@@ -1334,14 +1369,12 @@ function ComplianceEditor({ rows, setRows, catalog, request }) {
               {row.source === "library" ? (
                 <>
                   <Labeled label="Standard">
-                    <select className={INPUT} value={row.standardId} onChange={(e) => selectStandard(row, e.target.value)}>
-                      <option value="">Select a standard</option>
-                      {catalog.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.code}{item.edition_year ? ` (${item.edition_year})` : ""} — {item.title}
-                        </option>
-                      ))}
-                    </select>
+                    <SearchSelect
+                      value={row.standardId}
+                      placeholder="Select a standard"
+                      options={catalog.map((item) => ({ value: String(item.id), label: `${item.code}${item.edition_year ? ` (${item.edition_year})` : ""} — ${item.title}` }))}
+                      onChange={(v) => selectStandard(row, v)}
+                    />
                   </Labeled>
                   <div className="block">
                     <span className={LABEL}>Clauses</span>
@@ -2607,6 +2640,25 @@ export default function ReportGenix() {
     }
   }, [user, csrf, loadStudio]);
 
+  // Progressive fields panel: the rest of the form opens once the RAE lookup has answered (or the id isn't numeric).
+  const [fieldsGate, setFieldsGate] = useState(false);
+  // Step-by-step fields: only for a report being created. Kept in sessionStorage so it survives page navigation (not in the report data).
+  const [flow, setFlowState] = useState(() => {
+    try { const o = JSON.parse(window.sessionStorage.getItem("rg-fields-flow") || "null"); return o && Array.isArray(o.done) ? o : null; } catch { return null; }
+  });
+  const flowRef = useRef(flow);
+  const setFlow = useCallback((next) => {
+    const v = typeof next === "function" ? next(flowRef.current) : next;
+    flowRef.current = v;
+    try { if (v) window.sessionStorage.setItem("rg-fields-flow", JSON.stringify(v)); else window.sessionStorage.removeItem("rg-fields-flow"); } catch { /* ignore */ }
+    setFlowState(v);
+  }, []);
+  useEffect(() => {
+    const rae = String(data.rae_no ?? "").trim();
+    if (!rae) { setFieldsGate(false); return; }
+    if (raeLookup.status === "ok" || raeLookup.status === "error" || !/^\d+$/.test(rae)) setFieldsGate(true);
+  }, [data.rae_no, raeLookup.status]);
+
   useEffect(() => {
     if (raeTimer.current) window.clearTimeout(raeTimer.current);
     raeTimer.current = window.setTimeout(() => {
@@ -3560,6 +3612,9 @@ export default function ReportGenix() {
     blank.date = localDateISO();
     blank[revisionKeyOf(schema)] = localDateISO();
     if (user?.initials) blank.prepared_by = user.initials;
+    // Step-by-step fields apply only while this report is being created. Fields that already hold a default are shown straight away.
+    setFlow({ done: [], fixed: schema.general.filter((f) => !["rae_no", "prepared_by", "project_name", "applicant", "applicant_address"].includes(f.id) && String(blank[f.id] ?? "").trim()).map((f) => f.id) });
+    setData(blank);   // applied now (not only via the saved draft) so the step-by-step flag is live immediately
     writeDraft({
       data: blank, standards: initialStandards, selected: schema.sections.map((s) => s.id), layout,
       materialMode: "library", selectedMaterialId: "", materialMeta: { material_type: "", category: "steel", source_standard_id: "", notes: "" },
@@ -3570,6 +3625,7 @@ export default function ReportGenix() {
 
   const openReport = async (id) => {
     if (!reports.find((r) => r.id === id)) return;
+    setFlow(null);
     try {
       if (id === activeReportId && hydratedRef.current === id && restoreState.id !== id && ["loading", "error"].includes(restoreState.status)) {
         restoreRef.current.controller?.abort(); restoreRef.current.sequence += 1; restoreRef.current.pending = null;
@@ -3583,6 +3639,7 @@ export default function ReportGenix() {
           const mat = { material_type: "", category: "steel", source_standard_id: "", notes: "" };
           pendingId.current = "";
           const restoredData = { ...(s.data || {}) };
+          setFlow(null);   // an existing report never uses the step-by-step fields
             const revKey = revisionKeyOf(schema);
             if (!restoredData[revKey]) restoredData[revKey] = localDateISO();
             setData(restoredData);
@@ -3907,7 +3964,7 @@ export default function ReportGenix() {
   });
 
   // Right-click > Compliance: set conformity / remove report rows, tick library clauses, or add a new standard.
-  const complianceMenu = () => {
+  const complianceMenu = (picker = false) => {   // picker: the + list shows only the library; the per-row status menu still reads "In this report"
     const conformities = ["Full Compliant", "Partial Compliant", "Client Scope"];
     const short = (text) => String(text || "").split("\n")[0].slice(0, 52) || "Untitled standard";
     const items = [];
@@ -3932,7 +3989,7 @@ export default function ReportGenix() {
     }
     items.push({ divider: true });
     const inReport = standards.filter((row) => row.standard || row.requirement || row.picked?.length);
-    if (inReport.length) {
+    if (inReport.length && !picker) {
       items.push({ label: "In this report", disabled: true });
       inReport.forEach((row) => items.push({
         key: `row-${row.id}`,
@@ -4025,8 +4082,8 @@ export default function ReportGenix() {
       : [{ label: "This section has no image slots", disabled: true }];
   };
 
-  const templateMenu = ({ field, image, section, only, manualPage }) => {
-    if (only === "compliance") return complianceMenu();
+  const templateMenu = ({ field, image, section, only, manualPage, picker }) => {
+    if (only === "compliance") return complianceMenu(picker);
     if (only === "materials") return materialsMenu();
     if (only === "images") return imageAddItems(section, manualPage);
     const sec = reportSections.find((item) => item.id === section);
@@ -4057,6 +4114,23 @@ export default function ReportGenix() {
   const isFrontPage = !activeSection?.dynamicAnalysis && (activeId === "cert" || /certificate/i.test(activeTitle));
   const isCompliancePage = !activeSection?.dynamicAnalysis && !isFrontPage && (/compliance/i.test(activeTitle) || /compliance|summary/i.test(activeId));
 
+  const FETCHED_IDS = ["project_name", "applicant", "applicant_address"];
+  const hasOwnTrailer = !schema.general.some((f) => f?.id === "trailer_name") && !schema.sections?.some((s) => (s?.fields || []).some((f) => f?.id === "trailer_name"));
+  const flowOn = Boolean(flow);
+  const flowDoneIds = flow?.done || [];
+  // RAE-driven fields first, then the ones the engineer fills in, one after another.
+  // The looked-up project details and the Report date appear as soon as the RAE lookup answers; the rest is asked one by one.
+  const flowFixed = generalFields.filter((f) => FETCHED_IDS.includes(f.id) || f.id === "date");
+  const flowSteps = [
+    ...flowFixed.map((field) => ({ id: field.id, field, fixed: true })),
+    ...generalFields.filter((f) => !flowFixed.includes(f)).map((field) => ({ id: field.id, field })),
+    ...(hasOwnTrailer ? [{ id: "trailer_name", kind: "trailer" }] : []),
+  ];
+  const fetchedCount = flowFixed.length;
+  let flowVisible = fetchedCount - 1;
+  for (let n = fetchedCount; n < flowSteps.length; n++) { flowVisible = n; if (!flowDoneIds.includes(flowSteps[n].id)) break; }
+  const confirmFlowStep = (id) => setFlow((cur) => (cur && !cur.done.includes(id) ? { ...cur, done: [...cur.done, id] } : cur));
+
   const projectFieldsBlock = (
     <details open className="rounded-xl border border-[#2a5068] bg-[#0a2744]/60">
       <summary className="cursor-pointer select-none px-3 py-2.5 text-[11px] font-bold uppercase tracking-wide text-[#c8dfe1]">Project</summary>
@@ -4071,15 +4145,34 @@ export default function ReportGenix() {
             </div>
           </Labeled>
         )}
-        {preparedByField && (
-          <Labeled label={preparedByField.label + (preparedByField.unit ? " (" + preparedByField.unit + ")" : "")}>
-            <input className="w-full cursor-not-allowed rounded border border-[#2f5b75] bg-[#0a2744]/50 px-3 py-2 text-sm text-[#c8dfe1] focus:outline-none" type="text" value={data.prepared_by ?? user.initials ?? ""} readOnly />
-            <span className="text-xs text-[#6b7c86]">Auto-filled from your profile initials</span>
-          </Labeled>
-        )}
-        {generalFields.map((field) => (
+        {flowOn ? (fieldsGate ? flowSteps.map((step, n) => {
+          const manual = !step.fetched && !step.fixed, mi = manual ? flowSteps.indexOf(step) : -1;
+          if (manual && mi > flowVisible) return null;
+          const wide = step.kind === "trailer" || step.field?.type === "textarea";
+          const value = step.kind === "trailer" ? data.trailer_name : data[step.field.id];
+          const isLast = manual && mi === flowVisible && !flowDoneIds.includes(step.id);
+          return (
+            <div key={step.id} className={`rg-step-in min-w-0 space-y-2 ${wide ? "col-span-full" : ""}`}
+              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && String(value ?? "").trim()) confirmFlowStep(step.id); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && e.target.tagName !== "TEXTAREA" && String(value ?? "").trim()) { e.preventDefault(); confirmFlowStep(step.id); } }}>
+              {step.kind === "trailer" ? (
+                <Labeled label="Trailer name">
+                  <textarea className={`${INPUT} min-h-[88px] resize-y`} rows={3} value={data.trailer_name ?? ""} placeholder="Enter the trailer name"
+                    onChange={(e) => updateGeneralField("trailer_name", e.target.value)} />
+                </Labeled>
+              ) : (
+                <Field field={step.field} value={data[step.field.id]} onChange={(v) => updateGeneralField(step.field.id, v)} />
+              )}
+              {isLast && String(value ?? "").trim() ? (
+                <button type="button" onClick={() => confirmFlowStep(step.id)} className="rounded-lg border border-[#2d5871] bg-[#103a55] px-3 py-1 text-xs font-semibold text-[#c8dfe1] hover:border-[#f84f63]">Next ›</button>
+              ) : null}
+            </div>
+          );
+        }) : <p className="col-span-full text-xs text-[#8faebb]">Enter the RAE No. to load the project details.</p>)
+        : generalFields.map((field) => (
           <Field key={field.id} field={field} value={data[field.id]} onChange={(value) => updateGeneralField(field.id, value)} />
         ))}
+        <style>{".rg-step-in{animation:rgStepIn .25s ease-out}@keyframes rgStepIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}"}</style>
       </div>
     </details>
   );
@@ -4288,6 +4381,7 @@ export default function ReportGenix() {
                   }}
                   onOpenSection={(id) => router.push(`/${encodeURIComponent(id)}`)}
                   fieldsPanel={sectionFieldsPanel}
+                  fieldsOwnTrailerName={isFrontPage && flowOn}
                   imageApi={{
                     add: (file) => {
                       const id = `extra_${activeSection.id}_${Date.now()}`;

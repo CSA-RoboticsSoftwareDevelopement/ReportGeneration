@@ -738,7 +738,8 @@ def sec_index(c):
     index_celb = ParagraphStyle("index_celb", parent=s["celb"], fontSize=8.5, leading=10)
     index_head_section = ParagraphStyle("index_head_section", parent=index_celb, alignment=TA_LEFT)
     rows = [[Paragraph("Sr. No.", index_celb), Paragraph("Section", index_head_section), Paragraph("Page No.", index_celb)]]
-    def add(no, title, key):
+    row_after, row_key = [None], [None]
+    def add(no, title, key, after=None):
         title = re.sub(r"\s+For trailers\b.*$", "", title, flags=re.I)
         title = re.sub(r"\s+Points\s+Longitudinal tension\b.*$", "", title, flags=re.I)
         title = re.sub(r"\s*[-–—]\s*Coupling plate\b.*$", "", title, flags=re.I)
@@ -749,7 +750,14 @@ def sec_index(c):
         title = re.sub(r"\s+", " ", title).strip(" -–—")
         if len(title) > 72:
             title = title[:69].rsplit(" ", 1)[0].rstrip(" -–—") + "…"
-        rows.append([Paragraph(no, index_cellc), Paragraph(escape(title), index_cell), Paragraph(str(t.get(key, "")), index_cellc)])
+        row = [Paragraph(no, index_cellc), Paragraph(escape(title), index_cell), Paragraph(str(t.get(key, "")), index_cellc)]
+        if after is None:
+            rows.append(row); row_after.append(None); row_key.append(key); return
+        # a page added in the editor: listed right after the entry it follows (and after other pages added there before it)
+        pos = next((i for i in range(len(rows) - 1, 0, -1) if row_key[i] == after), None)
+        pos = len(rows) if pos is None else pos + 1
+        while pos < len(rows) and row_after[pos] == after: pos += 1
+        rows.insert(pos, row); row_after.insert(pos, after); row_key.insert(pos, key)
     add("1.", "Background & Scope of Work", "bg"); add("2.", "Summary of Compliance", "summary"); add("3.", "Requirements", "req")
     add("4.", "Analysis pre-processing", "pre"); add("4.1", "Geometry", "geo"); add("4.2", "Methodology", "meth")
     add("4.3", "Material", "mat"); add("4.4", "Meshing", "mesh"); add("5.", "Analysis & Results", "ana")
@@ -758,6 +766,16 @@ def sec_index(c):
         for j, sub in enumerate(_subsections(c, a["id"]), 1):
             add(f"5.{i}.{j}", sub["title"], f"sub{i}.{j}")
     add("6.", "Conclusion", "concl"); add("7.", "References", "ref")
+    try:
+        _o = json.loads(c.d.get("pgops")) if isinstance(c.d.get("pgops"), str) else (c.d.get("pgops") or {})
+    except (TypeError, ValueError):
+        _o = {}
+    for op in (_o.get("blank") if isinstance(_o, dict) and isinstance(_o.get("blank"), list) else []):
+        if not (isinstance(op, dict) and op.get("id") and op.get("after")): continue
+        edited = c.d.get(f"para__{op.get('sec')}__blank_{op['id']}")
+        title = edited if isinstance(edited, str) else str(op.get("title") or "")
+        if not title.strip(): continue
+        add("", re.sub(r"\s+", " ", title), f"blank:{op['id']}", after=str(op["after"]))
     # The controlled template has a deliberately compact Index table.  Keep
     # the page references dynamic, while fixing its geometry to the approved
     # CSA layout rather than letting ReportLab infer row heights from content.
@@ -1470,12 +1488,19 @@ def _blank_page(c, sid, op):
     p.rg_main = True; p.rg_sec = str(sid)
     p.rg_imgs = any(x["id"] == sid and x["images"] for x in SECTIONS) or bool(re.fullmatch(r"(?:a|analysis-)\d+", str(sid), re.I))
     p.rg_fixed_pid = f"{sid}__blank_{op['id']}"
-    return [PageBreak(), p, PageBreak()]
+    return [PageBreak(), PageMarker(f"blank:{op['id']}", toc=True), p, PageBreak()]
 
 def _slot_ids(f):
     if isinstance(f, Slot): return [f.sid] if f.sid else []
     if isinstance(f, KeepTogether): return [i for x in f._content for i in _slot_ids(x)]
     return []
+
+def _take_toc(out):
+    """Index markers that sit right before a paragraph belong to that paragraph's page, not to a blank page inserted ahead of it."""
+    moved = []
+    while out and isinstance(out[-1], PageMarker) and out[-1].toc and not str(out[-1].key).startswith("blank:"):
+        moved.insert(0, out.pop())
+    return moved
 
 def _para_overrides(c, sid, flowables):
     """Give a section's top-level paragraphs stable ids; data["para__<id>"] replaces that paragraph's text,
@@ -1502,7 +1527,7 @@ def _para_overrides(c, sid, flowables):
         if pend and not getattr(f, "_rg_blank_done", False) and not hasattr(f, "rg_fixed_pid"):
             pre = [x for i in _slot_ids(f) for x in blanks("before", "i", i)]
             if pre:
-                f._rg_blank_done = True; queue.extendleft(reversed(pre + [f])); continue
+                f._rg_blank_done = True; queue.extendleft(reversed(pre + _take_toc(out) + [f])); continue
         if isinstance(f, Paragraph):
             # id from the default wording with values reduced to {field}/{#}: stays with its paragraph when
             # others are added/removed (e.g. compliance rows) or when values change
@@ -1514,7 +1539,7 @@ def _para_overrides(c, sid, flowables):
             if pend and not getattr(f, "_rg_blank_done", False):   # also applies to another blank page's heading (page added next to it)
                 pre = blanks("before", "p", pid)
                 if pre:
-                    f._rg_blank_done = True; queue.extendleft(reversed(pre + [f]))
+                    f._rg_blank_done = True; queue.extendleft(reversed(pre + _take_toc(out) + [f]))
                     if not fixed: seen[h] -= 1
                     continue
             if c.d.get("para_hidden__" + pid):
