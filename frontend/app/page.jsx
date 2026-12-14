@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import ImageEditor from "./ImageEditor";
-import PdfEditor from "./PdfEditor";
 import TourGuide from "./TourGuide";
-import SectionPdfEditor from "./SectionPdfEditor";
-import LiveReportPreview from "./LiveReportPreview";
+import { localDateISO, formatReportDate, revisionKeyOf, stripStaleBodies, buildNarrativeContext } from "../features/reports/utils/reportFormatting.mjs";
+const ImageEditor = dynamic(() => import("./ImageEditor"), { ssr: false });
+const SectionPdfEditor = dynamic(() => import("./SectionPdfEditor"), { ssr: false, loading: () => <div>Loading editor…</div> });
+const LiveReportPreview = dynamic(() => import("./LiveReportPreview"), { ssr: false, loading: () => <div>Loading preview…</div> });
 import { mergeRestoredMedia, restoreReportMedia, retryRequest } from "./reportMediaRestore.mjs";
 import {   useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
@@ -21,25 +22,6 @@ import { createPortal } from "react-dom";
 
 const MATERIAL_IDS = new Set(["material", "fu", "fy", "young", "nu", "rho"]);
 const DRAFT_KEY = "reportgenix-draft-v2";
-const localDateISO = (date = new Date()) => {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-};
-const formatReportDate = (value, fallback = "—") => {
-  if (!value) return fallback;
-  const match = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);
-  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
-  const dmy = String(value).trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/); // typed day-month-year
-  if (dmy) return `${dmy[1].padStart(2, "0")}/${dmy[2].padStart(2, "0")}/${dmy[3]}`;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? fallback : parsed.toLocaleDateString("en-GB");
-};
-
-// The id of the "Revision date" field in the schema (falls back to rev_date).
-const revisionKeyOf = (schema) =>
-  schema?.general?.find((f) => /rev(ision)?[\s_-]*date/i.test(`${f.id} ${f.label || ""}`))?.id || "rev_date";
 const MEDIA = { files: {}, originals: {}, editorStates: {} };
 const WORK = { data: null };
 const LEGACY_MEDIA_DB_NAME = "reportgenix-media-v1";
@@ -57,59 +39,6 @@ const removeLegacyMediaDatabase = () => {
     // Browser storage can be unavailable in private or restricted contexts.
   }
 };
-
-const stripStaleBodies = (data) =>
-  Object.fromEntries(
-    Object.entries(data || {}).filter(([key, value]) => !(key.startsWith("body__") && /\[\s[^\]]+\s\]/.test(String(value))))
-  );
-
-const joinList = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
-
-// "AS4100-1998" / "AS 4100" + edition 1998  ->  "AS 4100:1998"; other codes (e.g. "ADR 62/02") are kept as they are.
-const shortStandardName = ({ code, year }) => {
-  const m = code.match(/^AS\s*(\d{3,4})(?:\s*[-:.]\s*(\d{4}))?$/i);
-  if (!m) return code;
-  const yr = m[2] || year;
-  return `AS ${m[1]}${yr ? `:${yr}` : ""}`;
-};
-
-// "1) **ADR 62/02 –** Australian Design Rules 62/02 – Mechanical Connections Between Vehicles – 2007."
-const standardListLine = (item, index) => {
-  const title = item.title.replace(/[.\s]+$/, "");
-  if (!title) return `${index + 1}) **${item.code}**`;
-  const showYear = item.year && !item.code.includes(item.year) && !title.includes(item.year);
-  return `${index + 1}) **${item.code} –** ${title}${showYear ? ` – ${item.year}` : ""}.`;
-};
-
-// Everything the Background / Conclusion wording needs from the Summary of Compliance and the project fields.
-function buildNarrativeContext({ rows = [], catalog = [], reportRows = [], general = [] }) {
-  const list = [];
-  const seen = new Set();
-  const add = (item) => {
-    const code = String(item?.code || "").trim();
-    if (!code || seen.has(code.toLowerCase())) return;
-    seen.add(code.toLowerCase());
-    list.push({ code, year: String(item.edition_year || "").trim(), title: String(item.title || "").trim() });
-  };
-  rows.forEach((row) => {
-    if (!(row.picked?.length || row.standard || row.requirement)) return;
-    const entry = catalog.find((item) => String(item.id) === String(row.standardId));
-    if (entry) add(entry);
-    else if (row.manual?.code) add({ code: row.manual.code, edition_year: row.manual.edition_year, title: row.manual.standard_title });
-  });
-  if (!list.length) {
-    // Catalog not loaded yet: fall back to the label shown in the Summary of Compliance.
-    reportRows.forEach((row) => add({ code: String(row?.standard || "").replace(/^standard\s*:\s*/i, "").replace(/\s*[-–—]\s*\d+(?:\.\d+)+.*$/, "") }));
-  }
-  const adr = list.filter((item) => /^ADR/i.test(item.code));
-  const clientField = general.find((field) => /client|customer|company/i.test(`${field.id} ${field.label || ""}`));
-  return {
-    standardsText: joinList(list.map(shortStandardName)),
-    adrText: joinList((adr.length ? adr : list).map(shortStandardName)),
-    standardsList: list.map(standardListLine).join("\n"),
-    clientKey: clientField?.id || "",
-  };
-}
 
 const STANDARD_SECTION_NARRATIVES = [
   {
@@ -2545,11 +2474,12 @@ export default function ReportGenix() {
   );
 
   const loadStudio = useCallback(async () => {
-    const [schemaResponse, standardsResponse, materialsResponse] = await Promise.all([request("/api/schema"), request("/api/standards"), request("/api/materials")]);
-    const [nextSchema, nextStandards, nextMaterials] = await Promise.all([schemaResponse.json(), standardsResponse.json(), materialsResponse.json()]);
+    // Catalogs can arrive independently; neither should block the report form.
+    request("/api/standards").then((response) => response.json()).then((catalog) => setStandardsCatalog(catalog.standards || [])).catch((error) => setAuthStatus(error.message));
+    request("/api/materials").then((response) => response.json()).then((catalog) => setMaterialsCatalog(catalog.materials || [])).catch((error) => setAuthStatus(error.message));
+    const schemaResponse = await request("/api/schema");
+    const nextSchema = await schemaResponse.json();
     setSchema(nextSchema);
-    setStandardsCatalog(nextStandards.standards || []);
-    setMaterialsCatalog(nextMaterials.materials || []);
     let saved = {};
     try {
       saved = JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) || "{}") || {};
@@ -2590,18 +2520,22 @@ export default function ReportGenix() {
     let active = true;
     (async () => {
       try {
-        const csrfResponse = await fetch("/api/auth/csrf", { cache: "no-store", credentials: "include" });
-        const csrfPayload = await csrfResponse.json();
-        if (!active) return;
-        setCsrf(csrfPayload.csrf_token || "");
         const meResponse = await fetch("/api/auth/me", { cache: "no-store", credentials: "include" });
         if (meResponse.ok) {
           const mePayload = await meResponse.json();
+          if (!active) return;
           setUser(mePayload.user);
           if (mePayload.user.initials) {
             setData((current) => ({ ...current, prepared_by: mePayload.user.initials }));
           }
-          setCsrf(mePayload.csrf_token || csrfPayload.csrf_token || "");
+          setCsrf(mePayload.csrf_token || "");
+        } else if (meResponse.status === 401) {
+          const csrfResponse = await fetch("/api/auth/csrf", { cache: "no-store", credentials: "include" });
+          if (!csrfResponse.ok) throw new Error("Could not initialize sign in.");
+          const csrfPayload = await csrfResponse.json();
+          if (active) setCsrf(csrfPayload.csrf_token || "");
+        } else {
+          throw new Error("Could not check the session.");
         }
       } catch (error) {
         if (active) setAuthStatus("Could not connect to the report service.");
