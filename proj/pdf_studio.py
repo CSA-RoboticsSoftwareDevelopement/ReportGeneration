@@ -59,7 +59,7 @@ except Exception:  # pragma: no cover
     Inches = None
 
 
-ROOT = Path(__file__).with_name("uploads") / "pdf-studio"
+ROOT = Path(os.environ.get("PDF_STUDIO_ROOT") or Path(__file__).with_name("uploads") / "pdf-studio").expanduser().resolve()
 ROOT.mkdir(parents=True, exist_ok=True)
 QUARANTINE_ROOT = ROOT.parent / "pdf-studio-quarantine"
 SESSION_TTL = 10 * 24 * 60 * 60

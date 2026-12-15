@@ -549,6 +549,9 @@ _FONT_FILES = {
 
 
 def _find_report_font(filename):
+    if engine.REPORT_FONT_PATHS:
+        names = ("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf")
+        return engine.REPORT_FONT_PATHS[names.index(filename)]
     for candidate in _FONT_FILES[filename]:
         for directory in _FONT_DIRS:
             path = os.path.join(directory, candidate)
