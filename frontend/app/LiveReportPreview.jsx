@@ -1769,7 +1769,7 @@ const stylePara = (patch) => {
     }
     if (ctx.options) return ctx.options.map((o) => ({ label: `  ${o}`, selected: String(data[ctx.key] ?? "") === o, onClick: () => onFieldChange(ctx.key, o) }));
     if (ctx.only) {
-      const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section, manualPage: ctx.manualPage, picker: true }) || []);
+      const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section, manualPage: ctx.manualPage, picker: true, insertAfter: ctx.insertAfter }) || []);
       if (!ctx.subSec || !onAddSubsection) return list; // a + icon opens just its picker
       const an = /^(?:a|analysis-)(\d+)$/i.exec(ctx.subSec)?.[1] || "";
       let count = 0;

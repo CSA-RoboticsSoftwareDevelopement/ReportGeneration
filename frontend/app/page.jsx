@@ -4018,7 +4018,7 @@ export default function ReportGenix() {
   });
 
   // Right-click > Compliance: set conformity / remove report rows, tick library clauses, or add a new standard.
-  const complianceMenu = (picker = false) => {   // picker: the + list shows only the library; the per-row status menu still reads "In this report"
+  const complianceMenu = (picker = false, insertAfter = null) => {   // picker: the + list shows only the library; the per-row status menu still reads "In this report"
     const conformities = ["Full Compliant", "Partial Compliant", "Client Scope"];
     const short = (text) => String(text || "").split("\n")[0].slice(0, 52) || "Untitled standard";
     const items = [];
@@ -4037,7 +4037,14 @@ export default function ReportGenix() {
             : clauses.length ? clauses.map((clause) => {
               const on = ids.has(String(clause.id));
               return { key: `cl-${clause.id}`, label: `${clause.clause_no}${clause.title ? ` ${clause.title}` : ""}`, selected: on, keepOpen: true,
-                onClick: () => toggleClause(std, clauses, clause, on) };
+                onClick: () => {
+                  if (Number.isInteger(insertAfter) && insertAfter >= 0 && !on) {
+                    const picked = { id: clause.id, standard: clause.summary_standard || `${std.code} - ${clause.clause_no}`,
+                      requirement: clause.summary_requirement || [clause.title, clause.requirement_text].filter(Boolean).join("\n") };
+                    const entry = { ...newComplianceRow(), standardId: std.id, clauseId: clause.id, clauses, clauseIds: [clause.id], picked: [picked] };
+                    setStandards((current) => insertComplianceRowAfter(current, entry, insertAfter));
+                  } else toggleClause(std, clauses, clause, on);
+                } };
             }) : [{ label: "No clauses", disabled: true }],
         });
       });
@@ -4059,7 +4066,7 @@ export default function ReportGenix() {
         ],
       }));
     }
-    items.push({ divider: true }, { label: "New standard...", onClick: () => setNewStandard({ code: "", edition_year: "", standard_title: "", clause_no: "", clause_title: "", requirement_text: "", conformity: "Full Compliant" }) });
+    items.push({ divider: true }, { label: "New standard...", onClick: () => setNewStandard({ code: "", edition_year: "", standard_title: "", clause_no: "", clause_title: "", requirement_text: "", conformity: "Full Compliant", _insertAfter: insertAfter }) });
     return items;
   };
 
@@ -4140,8 +4147,8 @@ export default function ReportGenix() {
       : [{ label: "This section has no image slots", disabled: true }];
   };
 
-  const templateMenu = ({ field, image, section, only, manualPage, picker }) => {
-    if (only === "compliance") return complianceMenu(picker);
+  const templateMenu = ({ field, image, section, only, manualPage, picker, insertAfter }) => {
+    if (only === "compliance") return complianceMenu(picker, insertAfter);
     if (only === "materials") return materialsMenu();
     if (only === "images") return imageAddItems(section, manualPage);
     const sec = reportSections.find((item) => item.id === section);
