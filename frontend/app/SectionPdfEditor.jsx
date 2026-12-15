@@ -529,11 +529,12 @@ export default function SectionPdfEditor({
     const r = await fetch(`/api/pdf/${id}/file?t=${Date.now()}`, { credentials: "include", cache: "no-store" });
     if (!r.ok) throw new Error("The PDF could not be loaded.");
     const buf = await r.arrayBuffer();
+    const blob = new Blob([buf], { type: "application/pdf" });
     const pdfjs = await import("pdfjs-dist");
     pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
     const task = pdfjs.getDocument({ data: new Uint8Array(buf), cMapUrl: "/cmaps/", cMapPacked: true, standardFontDataUrl: "/standard_fonts/" });
     const proxy = await task.promise;
-    return { task, proxy };
+    return { task, proxy, blob };
   }, []);
   const showPdf = useCallback(({ task, proxy }) => {
     const prev = taskRef.current;
@@ -552,21 +553,15 @@ export default function SectionPdfEditor({
     buildAbortRef.current = controller;
     setBusy("Applying changes…");
     try {
-      const res = await fetch("/api/generate", { method: "POST", headers: { "X-CSRF-Token": csrfRef.current }, body: buildForm(), credentials: "include", cache: "no-store", signal: controller.signal });
+      const res = await fetch("/api/generate/preview", { method: "POST", headers: { "X-CSRF-Token": csrfRef.current }, body: buildForm(), credentials: "include", cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error("The report could not be built.");
-      let sp = {};
-      try { sp = JSON.parse(decodeURIComponent(res.headers.get("X-Section-Pages") || "{}")); } catch { /* none */ }
-      const blob = await res.blob();
-      if (seq !== seqRef.current) return;
-      const previewForm = (id = "") => {
-        const form = new FormData();
-        form.append("file", new File([blob], "Report.pdf", { type: "application/pdf" }));
-        form.append("revision", String(seq));
-        if (id) form.append("doc_id", id);
-        return form;
-      };
+      const d = await res.json();
+      const sp = d.section_pages || {};
+      if (seq !== seqRef.current) {
+        fetch(`/api/pdf/preview/${d.info.doc_id}`, { method: "DELETE", headers: { "X-CSRF-Token": csrfRef.current }, credentials: "include", keepalive: true }).catch(() => {});
+        return;
+      }
       const oldDocId = docRef.current;
-      const d = await api("/api/pdf/preview", { csrf: csrfRef.current, method: "POST", form: previewForm() });
       docRef.current = d.info.doc_id;
       if (oldDocId && oldDocId !== d.info.doc_id) {
         fetch(`/api/pdf/preview/${oldDocId}`, {
@@ -594,7 +589,7 @@ export default function SectionPdfEditor({
         return;
       }
       showPdf(loaded);
-      blobRef.current = blob;
+      blobRef.current = loaded.blob;
       setSectionPages(sp);
       setVersion((v) => v + 1);
       setTimeout(() => setPending((p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v.n > upto))), 350);

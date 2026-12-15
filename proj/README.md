@@ -1,5 +1,33 @@
 # Trailer Certification Report Generator
 
+## Feedback notifications
+
+Apply `migrations/002_feedback.sql` and then `migrations/003_feedback_context.sql` once to the internal report database selected
+by `DB_*` (which falls back to `AUTH_DB_*`). Do not apply it to the RAE database.
+The database user needs access to the three feedback tables and the MySQL
+`max_allowed_packet` must accommodate a 2 MB screenshot. Include these tables
+in the existing database backups.
+Configure the reverse proxy to limit `/api/feedback` request bodies to 11 MB,
+including chunked requests, before they reach the multipart parser.
+
+Configure `FEEDBACK_EMAIL_TO` (comma-separated addresses), `FEEDBACK_SMTP_FROM`,
+`FEEDBACK_SMTP_HOST`, `FEEDBACK_SMTP_PORT`, `FEEDBACK_SMTP_TLS` (`starttls` or
+`ssl`), `FEEDBACK_SMTP_USER` and `FEEDBACK_SMTP_PASSWORD` in the backend
+environment. Provision an SMTP relay that accepts messages of at least 15 MB.
+Run `python feedback_worker.py` as a separately supervised, continuously running
+service with the same database and SMTP configuration as the API. Submissions
+are saved even when the worker or SMTP relay is unavailable. The worker retries
+with backoff and logs failures without logging feedback content or credentials.
+
+Operators can inspect `feedback_notifications` for unsent records, attempt
+counts and failure types; join `feedback_submissions` by `feedback_id` to view
+the associated submission. After correcting a delivery configuration, set
+`next_attempt_at=UTC_TIMESTAMP(6)` for an unsent job to retry it immediately;
+leave active leases alone. Screenshots are stored in `feedback_attachments` and
+sent only to the configured mailbox, so restrict database and mailbox access.
+SMTP is at-least-once: an ambiguous connection failure after relay acceptance
+can result in a duplicate email with the same reference ID.
+
 The app now has a Next.js + Tailwind frontend in `../frontend` and a FastAPI
 backend in this folder. Run both services during development:
 

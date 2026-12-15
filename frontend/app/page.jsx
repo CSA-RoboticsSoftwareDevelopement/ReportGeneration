@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import TourGuide from "./TourGuide";
+import FeedbackDialog from "./FeedbackDialog";
 import { localDateISO, formatReportDate, revisionKeyOf, stripStaleBodies, buildNarrativeContext } from "../features/reports/utils/reportFormatting.mjs";
 const ImageEditor = dynamic(() => import("./ImageEditor"), { ssr: false });
 const SectionPdfEditor = dynamic(() => import("./SectionPdfEditor"), { ssr: false, loading: () => <div>Loading editor…</div> });
@@ -2409,7 +2410,6 @@ export default function ReportGenix() {
   const [profileBusy, setProfileBusy] = useState("");
   const [resetMode, setResetMode] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [avatarPreview, setAvatarPreview] = useState(null);
   /* Dashboard */
   const [reports, setReports] = useState([]);
   const [folders, setFolders] = useState([]);
@@ -2525,6 +2525,7 @@ export default function ReportGenix() {
     setVisited((v) => (v.includes(pathname) ? v : [...v, pathname]));
   }, [pathname]);
   const [tourOpen, setTourOpen] = useState(false);
+  const [feedbackContext, setFeedbackContext] = useState(null);
   /* Image editor + section preview state */
   const [editingImage, setEditingImage] = useState(null); /* { id, label, url, originalFile } */
   const [originals, setOriginals] = useState(() => navigationMedia.originals); /* { [imageId]: untouched original File } */
@@ -2885,7 +2886,6 @@ export default function ReportGenix() {
   const openProfile = () => {
     setProfileForm({ full_name: user.full_name || "", email: user.email || "", current_password: "", initials: user.initials || "" });
     setResetForm({ current_password: "", new_password: "" });
-    setAvatarPreview(user.avatar_url || null);
     setProfileStatus("");
     setResetMode(false);
     setPasswordVisible(false);
@@ -2897,7 +2897,6 @@ export default function ReportGenix() {
     setProfileStatus("");
     setProfileForm({ full_name: "", email: "", current_password: "", initials: "" });
     setResetForm({ current_password: "", new_password: "" });
-    setAvatarPreview(null);
     setResetMode(false);
     setPasswordVisible(false);
   };
@@ -2952,34 +2951,6 @@ export default function ReportGenix() {
       setProfileStatus("Profile saved.");
     } catch (error) {
       setProfileStatus(error.message || "Profile update failed.");
-    } finally {
-      setProfileBusy("");
-    }
-  };
-
-  const uploadAvatar = async (file) => {
-    setProfileBusy("save");
-    setProfileStatus("");
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      const response = await fetch("/api/auth/avatar", {
-        method: "POST",
-        headers: { "X-CSRF-Token": csrf },
-        body: form,
-        credentials: "include",
-      });
-      if (!response.ok) throw new Error(await response.text());
-      const result = await response.json();
-      setUser(result.user);
-      if (result.user.initials) {
-        setData((current) => ({ ...current, prepared_by: result.user.initials }));
-      }
-      setCsrf(result.csrf_token || csrf);
-      setAvatarPreview(result.user.avatar_url || null);
-      setProfileStatus("Avatar uploaded.");
-    } catch (error) {
-      setProfileStatus(error.message || "Avatar upload failed.");
     } finally {
       setProfileBusy("");
     }
@@ -4336,6 +4307,13 @@ export default function ReportGenix() {
         Blank PDF
       </button>
 
+      <button type="button" onClick={() => setFeedbackContext(["section", "issue", "layout", "home", "projects"].includes(route) ? {
+        reportId: String(activeReportId || ""), raeId: String(data.rae_no || ""),
+        projectName: String(data.project_name || ""), pageNumber: route === "section" && livePageCount > 0 ? livePage : null,
+      } : {})} className="rounded-md px-3.5 py-2 text-sm font-medium text-[#c8dfe1] transition hover:text-white">
+        Feedback
+      </button>
+
       <button
         data-tour="profile"
         onClick={openProfile}
@@ -4343,13 +4321,9 @@ export default function ReportGenix() {
         aria-label="Profile"
       >
         <span className="hidden max-w-[160px] truncate sm:inline">{user.full_name || user.email}</span>
-        {user.avatar_url ? (
-          <img src={user.avatar_url} alt="" className="h-7 w-7 rounded-full object-cover" />
-        ) : (
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#f84f63] text-[11px] font-bold text-white">
-            {user.initials || initials(user.full_name || user.email)}
-          </span>
-        )}
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#f84f63] text-[11px] font-bold text-white">
+          {user.initials || initials(user.full_name || user.email)}
+        </span>
       </button>
     </div>
   </div>
@@ -4798,6 +4772,7 @@ export default function ReportGenix() {
         </div>
       </div>
 
+      {feedbackContext !== null && <FeedbackDialog request={request} context={feedbackContext} onClose={() => setFeedbackContext(null)} />}
       <TourGuide open={tourOpen} onClose={() => setTourOpen(false)} />
 
       <AnimatePresence>
@@ -4928,31 +4903,6 @@ export default function ReportGenix() {
                       onChange={(e) => setProfileForm((current) => ({ ...current, initials: e.target.value.toUpperCase() }))}
                       placeholder="JD"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-[#8fbcc0] mb-1">Profile picture (upload)</label>
-                    <div className="relative group">
-                      <input
-                       type="file"
-                        accept="image/png,image/jpeg,image/jpg,image/gif,image/webp"
-                        className="w-full rounded border border-[#2f5b75] bg-[#0a2744] px-3 py-2 text-[13px] text-white focus:outline-none focus:border-[#f84f63]"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          setProfileForm((current) => ({ ...current, avatar_file: file }));
-                          const url = URL.createObjectURL(file);
-                          setAvatarPreview(url);
-                          uploadAvatar(file);
-                        }}
-                      />
-                      {avatarPreview && (
-                        <div className="absolute right-2 top-2 flex items-center gap-2">
-                          <img src={avatarPreview} alt="Preview" className="w-8 h-8 rounded-full border border-[#2f5b75] object-cover" />
-                          <span className="text-[10px] text-[#6fd08a] font-medium">Preview</span>
-                        </div>
-                      )}
-                    </div>
-                    <p className="mt-1 text-xs text-[#6b7c86]">Upload a PNG, JPG, GIF, or WEBP image (max 2 MB). Saved to your profile.</p>
                   </div>
                   <div className="grid gap-3">
                     <div>
