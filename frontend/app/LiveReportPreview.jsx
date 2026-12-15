@@ -42,15 +42,15 @@ const FONT_CSS =
   ".rg-edit [data-f]:focus{background:#fff8c5;box-shadow:none;outline:1.5px solid #4F81BD}" +
   // Empty hints are generated content, so focusing them never selects the pink-highlighted hint text.
   ".rg-edit [data-f][data-empty='1']:empty::before{content:'[ ' attr(data-l) ' ]';color:#9A9A9A;font-style:italic;font-weight:400}" +
-  ".rg-edit [data-pid]:hover{outline:1px dashed #b8c4d4;outline-offset:2px}" +
   ".rg-para-move{opacity:0;transition:opacity .15s}.rg-edit .rg-parawrap:hover .rg-para-move,.rg-para-move:focus-visible{opacity:1}" +
+  ".rg-edit [data-pid]:hover{outline:1px dashed #b8c4d4;outline-offset:2px}" +
   ".rg-para-del{position:absolute;right:0;top:-20pt;z-index:30;display:grid;place-items:center;width:17pt;height:17pt;border:1px solid #ff9cab;border-radius:50%;background:#fff;color:#d51e3c;box-shadow:0 1pt 4pt rgba(0,0,0,.22);cursor:pointer;opacity:0;transition:opacity .25s cubic-bezier(.32,.72,0,1),transform .3s cubic-bezier(.32,.72,0,1),background .2s cubic-bezier(.32,.72,0,1)}" +
   ".rg-text-del{top:0;height:min(17pt,100%)}.rg-text-del svg{max-width:80%;max-height:80%}" +
   ".rg-edit [data-pid]:hover .rg-para-del,.rg-edit [data-pid]:focus-within .rg-text-del,.rg-edit [data-table-overlay]:hover .rg-para-del,.rg-para-del:focus-visible{opacity:1}" +
   ".rg-para-del:hover{background:#fff0f2;transform:scale(1.08)}.rg-para-del:focus-visible{outline:2px solid #4F81BD;outline-offset:2px}" +
   ".rg-text-del:hover{transform:none}" +
   // table row remove (on hover) and add icons for the compliance / materials tables
-  ".rg-row-x{position:absolute;top:2pt;right:2pt;width:13pt;height:13pt;border-radius:50%;border:0;background:#B00020;color:#fff;font:700 7.5pt/13pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:0;transition:opacity .25s cubic-bezier(.32,.72,0,1);box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
+  ".rg-row-x{position:absolute;top:2pt;right:2pt;width:13pt;height:13pt;border-radius:50%;border:0;background:#B00020;color:#fff;display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity .25s cubic-bezier(.32,.72,0,1);box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-row:hover .rg-row-x,.rg-row-x:focus-visible{opacity:1}" +
   ".rg-tbl-add{position:absolute;left:-7pt;bottom:-7pt;width:15pt;height:15pt;border-radius:50%;border:0;background:#4F81BD;color:#fff;font:700 11pt/15pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:.45;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-tbl:hover .rg-tbl-add,.rg-tbl-add:focus-visible{opacity:1}" +
@@ -179,18 +179,16 @@ const tblSizes = (v) => {
 function HeadTools({ b }) {
   const ctx = useContext(ImgCtx);
   const m = /^(?:a|analysis-)(\d+)$/i.exec(b.sec || "");
-  if (!ctx?.editable || (!m && !b.imgs)) return null;
+  if (!ctx?.editable || !m) return null;
   const at = (e) => [e.clientX, e.clientY];
   return (
     <span className="rg-tools" style={{ right: 0, top: 0 }} onMouseDown={(e) => e.stopPropagation()}>
-      {b.imgs && <button type="button" className="rg-ico rg-ico-add" title="Add an image to this section" aria-label="Add image to this section"
-        onClick={(e) => ctx.table("add", "images", -1, ...at(e), b.sec)}>ðŸ–¼</button>}
       {m && <button type="button" className="rg-ico rg-ico-add" title="Add an analysis or subsection" aria-label="Add analysis or subsection"
         onClick={(e) => ctx.subMenu(...at(e), b.sec)}>+</button>}
       {m && ctx.addSub && <button type="button" className="rg-ico rg-ico-add" title="Add a subsection (e.g. 5.1.1) to this analysis" aria-label="Add subsection"
         onClick={() => ctx.addSub(b.sec)}>Â§</button>}
       {m && <button type="button" className="rg-ico rg-ico-del" title="Remove this analysis (and its compliance row)" aria-label={`Remove analysis ${m[1]}`}
-        onClick={() => ctx.table("remove", "compliance", Number(m[1]) - 1)}>âœ•</button>}
+        onClick={() => ctx.table("remove", "compliance", Number(m[1]) - 1)}><svg viewBox="0 0 24 24" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg></button>}
     </span>
   );
 }
@@ -211,6 +209,7 @@ function Para({ b }) {
     style={{ position: "absolute", left: "-7pt", top: 0, zIndex: 30, width: "16pt", height: "16pt", padding: 0, display: "grid", placeItems: "center", border: "1px solid #2f80ff", borderRadius: "3pt", background: "#fff", color: "#2f80ff", cursor: "move", touchAction: "none", opacity: move.active ? 1 : undefined }}>
     <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 1v14M1 8h14M5 4 8 1l3 3M5 12l3 3 3-3M4 5 1 8l3 3m8-6 3 3-3 3" /></svg>
   </button> : null;
+
   // React 19 diffs dangerouslySetInnerHTML by object identity: reuse one object per block so a
   // re-render doesn't rewrite every paragraph (and wipe the value being typed).
   const bulletGap = b.bullet && s ? Math.max(0, Number(s.li || 0) - Number(b.bi || 0)) : 0;
@@ -231,7 +230,7 @@ function Para({ b }) {
   return (
     <div key={rev} className={`rg-parawrap${b.main ? " rg-head" : ""}`} style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}`, ...moveStyle }}>
       {dragHandle}
-      {b.main && <HeadTools b={b} />}
+        {b.main && <HeadTools b={b} />}
       {b.bullet && (
         <span style={{ ...font, position: "absolute", top: pt(s.sb), left: pt(b.bi), fontFamily: b.bmono ? "Courier, monospace" : font.fontFamily }}>{b.bullet}</span>
       )}
@@ -319,7 +318,7 @@ function Tbl({ b }) {
                   {live && b.removable && (b.flowRow || r > 0) && last && (
                     <button type="button" className="rg-row-x" title={`Remove this ${noun}`} aria-label={`Remove ${noun} in row ${(b.rowOffset || r)}`}
                       style={b.kind === "compliance" ? { right: "auto", left: "-15pt" } : undefined}
-                      onClick={() => ctx.table("remove", b.kind, (b.rowOffset || r) - 1)}>âœ•</button>
+                      onClick={() => ctx.table("remove", b.kind, (b.rowOffset || r) - 1)}><svg viewBox="0 0 24 24" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg></button>
                   )}
                   {live && b.kind === "compliance" && last && (b.flowRow || r > 0) && (
                     <button type="button" title="Change conformity" aria-label={`Change conformity in row ${(b.rowOffset || r)}`} onMouseDown={(e) => e.stopPropagation()}
@@ -412,7 +411,7 @@ function ImgBlock({ b, src, onImg }) {
     <div className={interactive ? "rg-imgwrap" : undefined} style={{ position: "relative", top: pt(dy), height: pt(dh), zIndex: selected ? 3 : undefined }}>
       {interactive && (
         <span className="rg-tools" style={{ left: pt(left + dw - 18), top: "-6pt" }} onMouseDown={(e) => e.stopPropagation()}>
-          <button type="button" className="rg-ico rg-ico-del" title="Remove image" aria-label="Remove image" onClick={() => ctx.action("remove", b.id)}>âœ•</button>
+          <button type="button" className="rg-ico rg-ico-del" title="Remove image" aria-label="Remove image" onClick={() => ctx.action("remove", b.id)}><svg viewBox="0 0 24 24" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg></button>
         </span>
       )}
       {interactive && (
