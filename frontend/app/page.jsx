@@ -2880,7 +2880,10 @@ export default function ReportGenix() {
       setUser(payload.user);
       setCsrf(payload.csrf_token || fresh);
       setAuthForm((form) => ({ ...form, password: "" }));
-      router.replace("/dashboard");
+      // Login can complete while the startup route effect is still handling
+      // the URL the user opened. Use a document navigation here so that effect
+      // cannot race the successful-login redirect.
+      window.location.replace("/dashboard");
     } catch (error) {
       setAuthStatus(error.message);
     } finally {
