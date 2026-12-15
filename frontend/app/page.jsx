@@ -4031,18 +4031,13 @@ export default function ReportGenix() {
         const ids = new Set(matchingRows.flatMap((item) => item.clauseIds || []).map(String));
         items.push({
           key: `std-${std.id}`,
-          label: `${row ? "✓ " : ""}${std.code}${std.edition_year ? ` (${std.edition_year})` : ""} — ${std.title}`,
+          label: `${std.code}${std.edition_year ? ` (${std.edition_year})` : ""} \u2014 ${std.title}`,
+          selected: Boolean(row),
           children: !clauses ? [{ label: "Loading clauses…", disabled: true }]
             : clauses.length ? clauses.map((clause) => {
               const on = ids.has(String(clause.id));
-              return { key: `cl-${clause.id}`, label: `${on ? "✓" : "  "}  ${clause.clause_no}${clause.title ? ` ${clause.title}` : ""}`, keepOpen: true, onClick: () => {
-                if (Number.isInteger(insertAfter) && insertAfter >= 0 && !on) {
-                  const picked = { id: clause.id, standard: clause.summary_standard || `${std.code} - ${clause.clause_no}`,
-                    requirement: clause.summary_requirement || [clause.title, clause.requirement_text].filter(Boolean).join("\n") };
-                  const entry = { ...newComplianceRow(), standardId: std.id, clauseId: clause.id, clauses, clauseIds: [clause.id], picked: [picked] };
-                  setStandards((current) => insertComplianceRowAfter(current, entry, insertAfter));
-                } else toggleClause(std, clauses, clause, on);
-              } };
+              return { key: `cl-${clause.id}`, label: `${clause.clause_no}${clause.title ? ` ${clause.title}` : ""}`, selected: on, keepOpen: true,
+                onClick: () => toggleClause(std, clauses, clause, on) };
             }) : [{ label: "No clauses", disabled: true }],
         });
       });
@@ -4064,7 +4059,7 @@ export default function ReportGenix() {
         ],
       }));
     }
-    items.push({ divider: true }, { label: "New standard…", onClick: () => setNewStandard({ code: "", edition_year: "", standard_title: "", clause_no: "", clause_title: "", requirement_text: "", conformity: "Full Compliant", _insertAfter: insertAfter }) });
+    items.push({ divider: true }, { label: "New standard...", onClick: () => setNewStandard({ code: "", edition_year: "", standard_title: "", clause_no: "", clause_title: "", requirement_text: "", conformity: "Full Compliant" }) });
     return items;
   };
 

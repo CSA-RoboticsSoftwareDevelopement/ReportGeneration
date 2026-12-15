@@ -572,7 +572,11 @@ function MenuList({ items, close, flip, depth = 0 }) {
       <button type="button" role="menuitem" disabled={it.disabled}
         onClick={() => { if (it.children) return; if (!it.keepOpen) close(); it.onClick?.(); }}
         className="flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-[#16415f] focus:bg-[#16415f] focus:outline-none disabled:opacity-40">
-        <span>{it.label}</span>{it.children && <span aria-hidden="true">â€º</span>}
+        <span>{it.label}</span>
+        <span className="flex shrink-0 items-center gap-2" aria-hidden="true">
+          {it.selected && <svg viewBox="0 0 16 16" className="h-4 w-4 text-[#8ed0c9]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8 3.2 3.2L13 4.5" /></svg>}
+          {it.children && <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m6 3 5 5-5 5" /></svg>}
+        </span>
       </button>
       {it.children && (long ? (sub && sub.key === (it.key ?? i) ? (
         <div style={{ position: "fixed", top: sub.top, ...(flip ? { right: sub.edge } : { left: sub.edge }), zIndex: 110 }}>
@@ -589,7 +593,7 @@ function MenuList({ items, close, flip, depth = 0 }) {
     <div role="menu" className="min-w-[220px] rounded-lg border border-[#2f5b75] bg-[#0b2b47] py-1 text-sm text-[#d8e8ea] shadow-2xl">
       {long && (
         <div className="px-2 pb-1 pt-1">
-          <input autoFocus={depth === 0} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Searchâ€¦" aria-label="Search list"
+          <input autoFocus={depth === 0} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search..." aria-label="Search list"
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") close(); }}
             className="h-8 w-full rounded-md border border-[#2d5871] bg-[#103a55] px-2 text-xs text-white outline-none focus:border-[#f84f63]" />
         </div>
@@ -1763,7 +1767,7 @@ const stylePara = (patch) => {
       const opts = rows[ctx.compl]?.children;
       if (opts?.length) return opts;
     }
-    if (ctx.options) return ctx.options.map((o) => ({ label: `${String(data[ctx.key] ?? "") === o ? "âœ“" : "  "}  ${o}`, onClick: () => onFieldChange(ctx.key, o) }));
+    if (ctx.options) return ctx.options.map((o) => ({ label: `  ${o}`, selected: String(data[ctx.key] ?? "") === o, onClick: () => onFieldChange(ctx.key, o) }));
     if (ctx.only) {
       const list = tidyMenu(contextMenu?.({ only: ctx.only, section: ctx.section, manualPage: ctx.manualPage, picker: true }) || []);
       if (!ctx.subSec || !onAddSubsection) return list; // a + icon opens just its picker
@@ -1790,7 +1794,7 @@ const stylePara = (patch) => {
     }
     items.push(...tidy);
     if (items.length) items.push({ divider: true });
-    items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: `${view === key ? "âœ“ " : ""}${v.label}`, onClick: () => { noteScroll(); setView(key); } })) });
+    items.push({ label: "View", children: Object.entries(VIEWS).map(([key, v]) => ({ label: v.label, selected: view === key, onClick: () => { noteScroll(); setView(key); } })) });
     return items;
   };
   const onContextMenu = (e) => {
