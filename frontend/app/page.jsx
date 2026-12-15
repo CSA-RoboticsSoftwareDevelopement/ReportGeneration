@@ -4195,7 +4195,7 @@ export default function ReportGenix() {
           <Labeled label={raeField.label + (raeField.unit ? " (" + raeField.unit + ")" : "") + " Lookup"}>
             <div className="min-w-0 space-y-1">
               <input className={`${INPUT} block w-full min-w-0`} type="text" value={data.rae_no ?? ""} onChange={(e) => updateRaeNo(e.target.value)} />
-              {raeLookup.status === "loading" && <span className="block text-xs text-[#c8dfe1]">searching…</span>}
+              {raeLookup.status === "loading" && <span className="block text-xs text-[#c8dfe1]">Searching...</span>}
               {raeLookup.status === "ok" && <span className="block break-words text-xs leading-4 text-[#6fd08a]">{raeLookup.message}</span>}
               {raeLookup.status === "error" && <span className="block break-words text-xs leading-4 text-[#ff8e9c]">{raeLookup.message}</span>}
             </div>
@@ -4369,7 +4369,7 @@ export default function ReportGenix() {
                           onChange={(e) => updateRaeNo(e.target.value)}
                         />
                         {raeLookup.status === "loading" && (
-                          <span className="text-xs text-[#b9d2d3]">searchingâ€¦</span>
+                          <span className="text-xs text-[#b9d2d3]">Searching...</span>
                         )}
                         {raeLookup.status === "ok" && (
                           <span className="text-xs text-[#6fd08a]">{raeLookup.message}</span>
