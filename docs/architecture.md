@@ -64,7 +64,7 @@ flowchart LR
     H --> L
 ```
 
-Next rewrites `/api/:path*` and `/avatars/:path*` to `BACKEND_ORIGIN`, defaulting to `http://127.0.0.1:8000`. The browser generally speaks to its own Next origin and sends cookies. FastAPI `/` redirects to `FRONTEND_ORIGIN`, default `http://127.0.0.1:3000`. No Next API route handlers implement business logic. Backend branding assets are whitelisted routes; avatars are a public static mount.
+Next rewrites `/api/:path*` to `BACKEND_ORIGIN`, defaulting to `http://127.0.0.1:8031`. The browser generally speaks to its own Next origin and sends cookies. FastAPI `/` redirects to `FRONTEND_ORIGIN`, default `http://127.0.0.1:3031`. No Next API route handlers implement business logic. Backend branding assets are whitelisted routes; avatars are a public static mount.
 
 ### Frontend component boundaries
 

@@ -302,9 +302,15 @@ def create_router(require_user, require_csrf) -> APIRouter:
                                 "row_version=row_version+1 WHERE rae_id=%s", vals + (rid,))
                     version = existing["row_version"] + 1
                 else:
+                    folder = str(p.get("folder") or "")
+                    if folder:
+                        cur.execute("SELECT name FROM report_folders WHERE owner_id=%s AND name=%s FOR UPDATE", (uid, folder))
+                        folder_row = cur.fetchone()
+                        if not folder_row or folder_row["name"] != folder:
+                            raise HTTPException(status_code=400, detail="Folder not found.")
                     cur.execute("INSERT INTO reports(title,project,rev,axle,editor_name,sections_count,figures_count,"
-                                "thumb,sig,dates_json,updated_at,rae_id,owner_id,created_at,viewed_at) "
-                                "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", vals + (rid, uid, now, now))
+                                "thumb,sig,dates_json,updated_at,rae_id,owner_id,created_at,viewed_at,folder) "
+                                "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", vals + (rid, uid, now, now, folder))
                     version = 1
                     _audit(cur, uid, "report.create", rid, {"title": s("title", 255)}, request)
                 cur.execute("INSERT INTO report_documents(rae_id,snapshot,editor_states) VALUES(%s,%s,%s) "
@@ -345,7 +351,13 @@ def create_router(require_user, require_csrf) -> APIRouter:
                 if key in p:
                     sets.append(f"{key}=%s"); vals.append(1 if p[key] else 0)
             if "folder" in p:
-                sets.append("folder=%s"); vals.append(str(p["folder"] or "")[:60])
+                folder = str(p["folder"] or "")
+                if folder:
+                    cur.execute("SELECT name FROM report_folders WHERE owner_id=%s AND name=%s FOR UPDATE", (uid, folder))
+                    folder_row = cur.fetchone()
+                    if not folder_row or folder_row["name"] != folder:
+                        raise HTTPException(status_code=400, detail="Folder not found.")
+                sets.append("folder=%s"); vals.append(folder)
             if sets:
                 cur.execute(f"UPDATE reports SET {','.join(sets)} WHERE rae_id=%s", tuple(vals) + (rid,))
         return JSONResponse({"ok": True})

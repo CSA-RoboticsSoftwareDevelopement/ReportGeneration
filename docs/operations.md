@@ -7,7 +7,7 @@ The actual application entry points are `uvicorn main:app` in proj and Next's sc
 ```powershell
 # Backend terminal, from ReportGeneration/proj
 pip install -r requirements.txt
-uvicorn main:app --reload
+uvicorn main:app --host 127.0.0.1 --port 8031 --reload
 ```
 
 ```powershell
@@ -20,8 +20,8 @@ These are documented commands, not commands executed for this review. Next produ
 
 | Configuration | Current implementation |
 | --- | --- |
-| `BACKEND_ORIGIN` | Next rewrite target; default http://127.0.0.1:8000 |
-| `FRONTEND_ORIGIN` | Backend root redirect; default http://127.0.0.1:3000 |
+| `BACKEND_ORIGIN` | Next rewrite target; default http://127.0.0.1:8031 |
+| `FRONTEND_ORIGIN` | Backend root redirect; default http://127.0.0.1:3031; set the public HTTPS origin in production |
 | `APP_ENV` | production/prod enforces secure session configuration; default development |
 | `AUTH_SESSION_SECRET` | Stable secret, at least 32 chars; required in production |
 | `AUTH_COOKIE_SECURE` | Defaults enabled in production; production refuses disabled |
