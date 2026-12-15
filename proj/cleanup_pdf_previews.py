@@ -11,8 +11,9 @@ import os
 import shutil
 from pathlib import Path
 
+import config  # Load the same environment file as the API process.
 
-ROOT = Path(__file__).with_name("uploads") / "pdf-studio"
+ROOT = Path(os.environ.get("PDF_STUDIO_ROOT") or Path(__file__).with_name("uploads") / "pdf-studio").expanduser().resolve()
 QUARANTINE_ROOT = ROOT.parent / "pdf-studio-quarantine"
 
 
