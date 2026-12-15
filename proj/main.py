@@ -464,7 +464,7 @@ async def generate(request: Request):
     for k, v in form.items():
         if k.startswith("img__") and hasattr(v, "read"):
             b = await v.read()
-            if b: images[k[5:]] = b
+            if b: images[k[5:]] = reports_store.compress_image(b)[0]
     output = p.get("output", "pdf")
     data = _normalise_report_data(p)
     selected, layout = p.get("selected"), p.get("layout", {})
@@ -503,7 +503,7 @@ async def generate_preview(request: Request):
         if key.startswith("img__") and hasattr(value, "read"):
             content = await value.read()
             if content:
-                images[key[5:]] = content
+                images[key[5:]] = reports_store.compress_image(content)[0]
     data = _normalise_report_data(payload)
     selected, layout = payload.get("selected"), payload.get("layout", {})
     content, warnings, section_pages = _build_pdf_cached(
@@ -586,7 +586,7 @@ async def preview_pages(request: Request, png: int = 1):
     for k, v in form.items():
         if k.startswith("img__") and hasattr(v, "read"):
             b = await v.read()
-            if b: images[k[5:]] = b
+            if b: images[k[5:]] = reports_store.compress_image(b)[0]
     data = _normalise_report_data(p)
     selected, layout = p.get("selected"), p.get("layout", {})
     extras, removed = p.get("extra_images", {}), p.get("removed_images", [])

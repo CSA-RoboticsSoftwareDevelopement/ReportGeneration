@@ -5,7 +5,7 @@ of every child table.  Tables (see migration 001): reports, report_documents, re
 report_folders, report_issues, audit_log.  Run the migration BEFORE starting this version - the app
 no longer creates tables itself.
 """
-import calendar, hashlib, json, os, re, shutil
+import calendar, collections, hashlib, io, json, os, re, shutil
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,6 +24,56 @@ CERTIFY_ROLES = {"certifier", "admin"}
 MAX_IMG = 25 * 1024 * 1024
 MAX_JSON = 20 * 1024 * 1024
 MAX_PDF = 60 * 1024 * 1024
+IMG_COMPRESS = os.getenv("IMAGE_COMPRESS", "1").strip().lower() in ("1", "true", "yes", "on")
+IMG_MAX_PX = int(os.getenv("IMAGE_MAX_PX", "2000"))          # longest side, in pixels (about 290 dpi on an A4 page width)
+IMG_JPEG_QUALITY = int(os.getenv("IMAGE_JPEG_QUALITY", "82"))
+_IMG_CACHE = collections.OrderedDict()                        # sha1 of the original -> (bytes, mime); keeps repeated PDF builds cheap
+
+
+def _compress_uncached(data):
+    from PIL import Image, ImageOps
+    src = Image.open(io.BytesIO(data))
+    fmt = (src.format or "").upper()
+    if fmt not in ("JPEG", "PNG", "WEBP", "BMP", "TIFF") or getattr(src, "is_animated", False):
+        return data, None
+    img = ImageOps.exif_transpose(src)                         # bake in the phone's rotation; EXIF/GPS is dropped
+    if max(img.size) > IMG_MAX_PX:
+        img.thumbnail((IMG_MAX_PX, IMG_MAX_PX), Image.LANCZOS)
+    has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
+    if has_alpha:
+        out = io.BytesIO(); img.convert("RGBA").save(out, "PNG", optimize=True)
+        best, mime = out.getvalue(), "image/png"
+    else:
+        rgb = img.convert("RGB")
+        jpg = io.BytesIO(); rgb.save(jpg, "JPEG", quality=IMG_JPEG_QUALITY, optimize=True)
+        best, mime = jpg.getvalue(), "image/jpeg"
+        if fmt in ("PNG", "BMP", "TIFF"):                      # screenshots / drawings stay lossless unless JPEG is much smaller
+            png = io.BytesIO(); rgb.save(png, "PNG", optimize=True)
+            if len(png.getvalue()) <= len(best) / 0.6:
+                best, mime = png.getvalue(), "image/png"
+    if len(best) >= len(data) and max(src.size) <= IMG_MAX_PX:
+        return data, None                                      # already small: keep the original bytes
+    return best, mime
+
+
+def compress_image(data, mime=""):
+    """Return (bytes, mime) for the image shrunk to IMG_MAX_PX and re-encoded; any failure returns the original unchanged."""
+    if not IMG_COMPRESS or not data:
+        return data, mime
+    key = hashlib.sha1(data).hexdigest()
+    hit = _IMG_CACHE.get(key)
+    if hit is None:
+        try:
+            out, new_mime = _compress_uncached(data)
+            hit = (out, new_mime or mime)
+        except Exception:
+            hit = (data, mime)
+        _IMG_CACHE[key] = hit
+        while len(_IMG_CACHE) > 64:
+            _IMG_CACHE.popitem(last=False)
+    else:
+        _IMG_CACHE.move_to_end(key)
+    return hit
 
 
 # ---------------------------------------------------------------- database
@@ -487,6 +537,7 @@ def create_router(require_user, require_csrf) -> APIRouter:
         mime = file.content_type or ""
         if not mime.startswith("image/"):
             raise HTTPException(status_code=400, detail="Only image files can be stored.")
+        data, mime = compress_image(data, mime)    # store the compressed picture as the blob
         _run("REPLACE INTO report_images(rae_id,image_id,kind,filename,mime,byte_size,sha256,data) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)",
              (rid, iid, kind, (file.filename or iid)[:120], mime[:100], len(data), hashlib.sha256(data).hexdigest(), data))
         return JSONResponse({"ok": True})
