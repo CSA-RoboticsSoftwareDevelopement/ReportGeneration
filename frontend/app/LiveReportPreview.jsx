@@ -246,7 +246,14 @@ function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSele
     onAutoFocus?.(ref.current);
   }, [autoFocus]);
   return <div data-tool-overlay="text" data-text-overlay={id} onFocus={onSelect}
-    style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), minHeight: pt(18), zIndex: 5, pointerEvents: "auto" }}>
+    style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), minHeight: pt(18), zIndex: selected ? 8 : 5, pointerEvents: "auto" }}>
+
+    {editable && (selected || editing) && <button type="button" data-tool-overlay title="Delete text area" aria-label="Delete text area"
+      onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
+      onClick={(event) => { event.stopPropagation(); onDelete?.(); }}
+      className="absolute -right-2 -top-2 z-30 grid h-5 w-5 place-items-center rounded-full border border-[#ff9cab] bg-white text-[#d51e3c] shadow hover:bg-[#fff0f2]">
+      <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
+    </button>}
 
     <div ref={ref} data-added-text={id} data-pid={`added-${id}`} contentEditable={Boolean(editing)} suppressContentEditableWarning spellCheck={false}
       onFocus={onSelect}
