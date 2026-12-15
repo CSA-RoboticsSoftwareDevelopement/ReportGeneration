@@ -176,23 +176,6 @@ const tblSizes = (v) => {
   return { rows, cols, w, h, colW, rowH };
 };
 
-function HeadTools({ b }) {
-  const ctx = useContext(ImgCtx);
-  const m = /^(?:a|analysis-)(\d+)$/i.exec(b.sec || "");
-  if (!ctx?.editable || !m) return null;
-  const at = (e) => [e.clientX, e.clientY];
-  return (
-    <span className="rg-tools" style={{ right: 0, top: 0 }} onMouseDown={(e) => e.stopPropagation()}>
-      {m && <button type="button" className="rg-ico rg-ico-add" title="Add an analysis or subsection" aria-label="Add analysis or subsection"
-        onClick={(e) => ctx.subMenu(...at(e), b.sec)}>+</button>}
-      {m && ctx.addSub && <button type="button" className="rg-ico rg-ico-add" title="Add a subsection (e.g. 5.1.1) to this analysis" aria-label="Add subsection"
-        onClick={() => ctx.addSub(b.sec)}>Â§</button>}
-      {m && <button type="button" className="rg-ico rg-ico-del" title="Remove this analysis (and its compliance row)" aria-label={`Remove analysis ${m[1]}`}
-        onClick={() => ctx.table("remove", "compliance", Number(m[1]) - 1)}><svg viewBox="0 0 24 24" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg></button>}
-    </span>
-  );
-}
-
 /* Highlight the colour words in the compliance legend: (Green) (Yellow) (Blue). */
 const LEGEND_FILL = { Green: "#33cc33", Yellow: "#ffeb3b", Blue: "#6fa8dc" };
 const highlightLegend = (html) => String(html).replace(/\((Green|Yellow|Blue)\)/g,
@@ -230,7 +213,6 @@ function Para({ b }) {
   return (
     <div key={rev} className={`rg-parawrap${b.main ? " rg-head" : ""}`} style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}`, ...moveStyle }}>
       {dragHandle}
-        {b.main && <HeadTools b={b} />}
       {b.bullet && (
         <span style={{ ...font, position: "absolute", top: pt(s.sb), left: pt(b.bi), fontFamily: b.bmono ? "Courier, monospace" : font.fontFamily }}>{b.bullet}</span>
       )}
