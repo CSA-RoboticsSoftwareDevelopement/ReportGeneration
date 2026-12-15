@@ -252,6 +252,7 @@ function Para({ b }) {
 
 function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSelect, onAutoFocus, onMoveStart, onDelete, renderHtml }) {
   const ref = useRef(null);
+  const empty = !String(value.text || "").trim();
   const runsKey = JSON.stringify(value.runs || []);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -267,8 +268,11 @@ function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSele
 
     <div ref={ref} data-added-text={id} data-pid={`added-${id}`} contentEditable={Boolean(editing)} suppressContentEditableWarning spellCheck={false}
       onFocus={onSelect}
-      onKeyDown={(e) => { if (e.key === "Escape" || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) { e.preventDefault(); e.currentTarget.blur(); } }}
-      className={editable ? "min-h-[18px] outline-none focus:outline focus:outline-1 focus:outline-[#4F81BD]" : undefined}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.currentTarget.innerText.trim()) { e.preventDefault(); e.stopPropagation(); return; }
+        if (e.key === "Escape" || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) { e.preventDefault(); e.currentTarget.blur(); }
+      }}
+      className={editable ? `min-h-[18px] outline-none ${empty ? "border border-dashed border-[#4F81BD] bg-[#fff8c5]" : "focus:outline focus:outline-1 focus:outline-[#4F81BD]"}` : undefined}
       style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: FAMILY[{ he: "h", ti: "t", co: "m" }[value.family] || value.family] || FAMILY.c, fontSize: pt(Number(value.size) || 10), lineHeight: pt(Number(value.lead) || 13), fontWeight: value.bold ? 700 : 400, fontStyle: value.italic ? "italic" : "normal", textDecoration: value.underline ? "underline" : "none", color: value.color || "#000", background: value.bg || undefined, textAlign: value.align || "left" }}>
     
     </div>
@@ -2064,7 +2068,8 @@ const stylePara = (patch) => {
       }
     },
     onInput: (e) => {
-      if (e.target.closest?.("[data-pid][contenteditable]")) {
+      const editedParagraph = e.target.closest?.("[data-pid][contenteditable]");
+      if (editedParagraph && !editedParagraph.hasAttribute("data-added-text")) {
         toolbarInteractionRef.current = false;
         setShowFormatToolbar(false);
         textSelectionRef.current = null;
