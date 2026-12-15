@@ -32,8 +32,10 @@ CALC = {"a1", "a2", "a3", "a4", "a5", "a6", "a7"}
 def _register_fonts():
     dirs = [os.path.join(HERE, "assets", "fonts"), r"C:\Windows\Fonts", "/usr/share/fonts/truetype/crosextra",
             "/usr/share/fonts/truetype/carlito", "/Library/Fonts", "/System/Library/Fonts/Supplemental"]
-    sets = [("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf"),
-            ("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf")]
+    # Prefer Calibri when it is already installed on the host. Keep Carlito
+    # bundled as the redistributable, metric-compatible fallback.
+    sets = [("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"),
+            ("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf")]
     for files in sets:
         paths = [next((os.path.join(d, f) for d in dirs if os.path.isfile(os.path.join(d, f))), None) for f in files]
         if all(paths):
