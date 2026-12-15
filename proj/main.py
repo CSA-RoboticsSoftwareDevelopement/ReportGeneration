@@ -533,8 +533,32 @@ async def preview_html(request: Request):
 
 
 _FONTS_DIR = os.path.join(engine.HERE, "assets", "fonts")
+_FONT_DIRS = (
+    _FONTS_DIR,
+    os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
+    "/usr/share/fonts/truetype/crosextra",
+    "/usr/share/fonts/truetype/carlito",
+    os.path.abspath(os.path.join(engine.HERE, "..", "frontend", "public", "standard_fonts")),
+)
+_FONT_FILES = {
+    "Carlito-Regular.ttf": ("Carlito-Regular.ttf", "calibri.ttf", "LiberationSans-Regular.ttf"),
+    "Carlito-Bold.ttf": ("Carlito-Bold.ttf", "calibrib.ttf", "LiberationSans-Bold.ttf"),
+    "Carlito-Italic.ttf": ("Carlito-Italic.ttf", "calibrii.ttf", "LiberationSans-Italic.ttf"),
+    "Carlito-BoldItalic.ttf": ("Carlito-BoldItalic.ttf", "calibriz.ttf", "LiberationSans-BoldItalic.ttf"),
+}
+
+
+def _find_report_font(filename):
+    for candidate in _FONT_FILES[filename]:
+        for directory in _FONT_DIRS:
+            path = os.path.join(directory, candidate)
+            if os.path.isfile(path):
+                return path
+    return os.path.join(_FONTS_DIR, filename)
+
+
 _REPORT_ASSETS = {"logo.png": engine.LOGO, "watermark.png": engine.AUSTRALIA_WATERMARK, "fatigue.png": engine.FATIGUE,
-                  **{f: os.path.join(_FONTS_DIR, f) for f in ("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf")}}
+                  **{f: _find_report_font(f) for f in _FONT_FILES}}
 
 
 @app.get("/api/report-assets/{name}")
