@@ -1245,10 +1245,10 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     return { x, y };
   };
   const beginPlacement = (event) => {
-    if (!toolMode && embedded && editable && event.button === 0 && !event.target.closest?.("[data-tool-overlay], [contenteditable], [data-pid], button, img")) {
+    if (!toolMode && embedded && editable && event.button === 0 && !event.target.closest?.("[data-tool-overlay], [contenteditable], [data-pid], [data-f], [data-img], [data-table-overlay], table, button, input, textarea, select, img, a")) {
       const pageEl = event.target.closest?.("[data-page]");
       const index = Number(pageEl?.dataset.page);
-      if (pageEl && (blankIdOf(index) || pageMeta[index]?.blank)) {
+      if (pageEl && viewRef.current?.contains(pageEl)) {
         const { x, y } = placementPoint(event, pageEl);
         if (x >= FX && x <= FX + FW && y >= FRAME_TOP && y <= FRAME_TOP + FRAME_H) {
           const sec = pageSection[index] || "", first = pageSection.indexOf(sec);
