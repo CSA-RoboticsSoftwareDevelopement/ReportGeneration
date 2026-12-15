@@ -4299,14 +4299,6 @@ export default function ReportGenix() {
         </button>
       </div>
 
-      <button
-        type="button"
-        onClick={() => downloadTemplate("pdf")}
-        className="hidden rounded-md px-3.5 py-2 text-sm font-medium text-[#c8dfe1] transition hover:text-white sm:inline-flex"
-      >
-        Blank PDF
-      </button>
-
       <button type="button" onClick={() => setFeedbackContext(["section", "issue", "layout", "home", "projects"].includes(route) ? {
         reportId: String(activeReportId || ""), raeId: String(data.rae_no || ""),
         projectName: String(data.project_name || ""), pageNumber: route === "section" && livePageCount > 0 ? livePage : null,
@@ -4430,6 +4422,7 @@ export default function ReportGenix() {
                   canRedoChange={changeRedo.length > 0}
                   onPreview={() => router.push("/issue")}
                   onDownload={() => generate("pdf")}
+                  onDownloadWord={() => generate("word")}
                   onBack={() => {
                     const i = reportSections.findIndex((item) => item.id === activeSection.id);
                     router.push(i > 0 ? `/${encodeURIComponent(reportSections[i - 1].id)}` : "/dashboard");

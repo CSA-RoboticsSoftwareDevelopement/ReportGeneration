@@ -2570,12 +2570,18 @@ const stylePara = (patch) => {
       </div>
       {paraTool && showFormatToolbar && (
         <div ref={toolbarRef} role="toolbar" aria-label="Format selected text" onBlur={leaveToolbar}
-style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.left, zIndex: 20, visibility: textDrag ? "hidden" : undefined }}          className="flex items-center gap-1 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-xs text-[#c8dfe1] shadow-lg"
+style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.left, zIndex: 20, visibility: textDrag ? "hidden" : undefined }}          className="flex max-w-[calc(100vw-16px)] items-center gap-1 overflow-x-auto rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-xs text-[#c8dfe1] shadow-lg"
           onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}>
-          {[["left", "â¯‡â‰¡", "Align left"], ["center", "â‰¡", "Align center"], ["right", "â‰¡â¯ˆ", "Align right"], ["justify", "â˜°", "Justify"]].map(([a, label, title]) => (
-            <button key={a} type="button" onClick={() => alignPara(a)} aria-pressed={paraTool.align === a} title={title} aria-label={title}
-              className={`rounded px-2 py-1 ${paraTool.align === a ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>{label}</button>
-          ))}
+          {["left", "center", "right", "justify"].map((a) => {
+            const title = `Align ${a}`;
+            const ys = [3, 6, 9, 12];
+            return <button key={a} type="button" onClick={() => alignPara(a)} aria-pressed={paraTool.align === a} title={title} aria-label={title}
+              className={`grid h-7 w-8 place-items-center rounded ${paraTool.align === a ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>
+              <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                {ys.map((y, i) => { const widths = [12, 9, 12, 6]; const w = a === "justify" ? 12 : widths[i]; const x = a === "right" ? 14 - w : a === "center" ? 8 - w / 2 : 2; return <path key={y} d={`M${x} ${y}h${w}`} />; })}
+              </svg>
+            </button>;
+          })}
           <span className="mx-1 h-5 w-px bg-[#2f5b75]" aria-hidden="true" />
           <select aria-label="Font" value={paraTool.st.font} onChange={(e) => { stylePara({ font: e.target.value }); paraTool.el.focus(); }}
             className="rounded border border-[#2f5b75] bg-[#16415f] px-1 py-1 text-xs text-white">
@@ -2601,7 +2607,9 @@ style={{ position: "absolute", top: Math.max(4, paraTool.top), left: paraTool.le
             <input type="color" aria-label="Background colour" value={paraTool.st.bg || "#ffffff"} onChange={(e) => stylePara({ bg: e.target.value })} className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" />
           </label>
           {paraTool.kind !== "overlay" && <button type="button" onClick={toggleParaBullet} aria-pressed={paraTool.bullet} title="Toggle bullet" aria-label="Toggle bullet"
-            className={`w-7 rounded py-1 text-base leading-5 ${paraTool.bullet ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>â€¢</button>}
+            className={`grid h-7 w-7 shrink-0 place-items-center rounded ${paraTool.bullet ? "bg-[#4F81BD] text-white" : "hover:bg-[#16415f]"}`}>
+            <svg viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="1.2"/><circle cx="3" cy="8" r="1.2"/><circle cx="3" cy="12" r="1.2"/><path d="M6 3.4h8v1.2H6zm0 4h8v1.2H6zm0 4h8v1.2H6z"/></svg>
+          </button>}
           <button type="button" onClick={resetParaStyle} title="Clear formatting" aria-label="Clear formatting" className="rounded px-2 py-1 hover:bg-[#16415f]">Clear</button>
           {paraTool.kind === "overlay" && (
   <>

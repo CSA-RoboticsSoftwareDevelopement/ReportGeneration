@@ -3,7 +3,6 @@ from fastapi import FastAPI, Request, UploadFile, File, Form
 from fastapi.responses import RedirectResponse, Response, JSONResponse
 from fastapi import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
-from starlette.concurrency import run_in_threadpool
 import config  # Loads local .env values before database modules are imported.
 import engine
 import project_lookup
@@ -194,7 +193,7 @@ app.include_router(create_ai_router(require_user, require_csrf))
 @app.get("/", include_in_schema=False)
 def index():
     """Open the Next.js application; FastAPI remains the secured API service."""
-    return RedirectResponse(os.getenv("FRONTEND_ORIGIN", "http://127.0.0.1:3000"))
+    return RedirectResponse(os.getenv("FRONTEND_ORIGIN", "http://127.0.0.1:3031"))
 
 @app.get("/api/schema")
 def schema(request: Request):
@@ -528,9 +527,8 @@ async def preview_html(request: Request):
     if not isinstance(p, dict):
         raise HTTPException(status_code=400, detail="Invalid report payload.")
     image_ids = [x for x in p.get("images") or [] if isinstance(x, str)]
-    data = _normalise_report_data(p)
-    blocks = await run_in_threadpool(engine.build_html, data, p.get("selected"), p.get("layout") or {},
-                                     p.get("extra_images") or {}, p.get("removed_images") or [], image_ids)
+    blocks = engine.build_html(_normalise_report_data(p), p.get("selected"), p.get("layout") or {},
+                               p.get("extra_images") or {}, p.get("removed_images") or [], image_ids)
     return {"blocks": blocks}
 
 

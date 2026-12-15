@@ -376,7 +376,7 @@ function mapEdit(oldT, newT, secId, schema, data) {
 export default function SectionPdfEditor({
   section, sections, schema, data, setData, csrf, buildForm, reportSig,
   onBack, onNext, onOpenSection, onPreview, imagesPanel, imageApi, onUndoChange, onRedoChange, canUndoChange, canRedoChange,
-  fieldsPanel, fieldsOwnTrailerName = false, reportId, livePreview = null, livePageCount = 0, livePage = 1, onLivePageSelect = null, onLivePageCount = null, onLiveActivePage = null, onLiveRegisterApi = null, onLiveFit = null, renderLiveThumbnail = null, onDownload = null,
+  fieldsPanel, fieldsOwnTrailerName = false, reportId, livePreview = null, livePageCount = 0, livePage = 1, onLivePageSelect = null, onLivePageCount = null, onLiveActivePage = null, onLiveRegisterApi = null, onLiveFit = null, renderLiveThumbnail = null, onDownload = null, onDownloadWord = null,
 }) {
   const isLivePreview = Boolean(livePreview);
   const [liveSectionId, setLiveSectionId] = useState(section?.id || "");
@@ -1761,12 +1761,8 @@ export default function SectionPdfEditor({
     <div ref={rootRef} className={`studio-root relative flex h-full min-h-0 flex-col overflow-hidden bg-[#071526] ${focusMode ? "fixed inset-0 z-[300] rounded-none border-0" : "rounded-2xl border border-[#12304a]"}`}>
       {/* focus mode: next page, bottom right */}
       {focusMode ? (
-        <div className="pointer-events-none absolute bottom-6 right-6 z-[90] flex items-center gap-3">
+        <div className="pointer-events-none absolute bottom-6 left-6 z-[90] flex items-center gap-3">
           <span className="rounded-full border border-[#16324c] bg-[#0b2038]/90 px-3 py-1.5 text-xs font-semibold tabular-nums text-[#c8dfe1]">{focusPage} / {Math.max(pageCount, 1)}</span>
-          <button type="button" onClick={nextFocusPage} disabled={focusPage >= pageCount} aria-label="Next page" title="Next page"
-            className="pointer-events-auto grid h-14 w-14 place-items-center rounded-full border border-[#0b2a41] bg-[#16415f] text-[#bccbd9] shadow-lg shadow-black/40 transition hover:bg-[#1c4f72] hover:text-white disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f84f63]">
-            <FocusNextIcon className="h-8 w-8" />
-          </button>
         </div>
       ) : null}
       <div className="flex min-h-0 flex-1 gap-4 p-4">
@@ -2412,6 +2408,10 @@ export default function SectionPdfEditor({
                   </div>
                 ) : null}
                 {downloadControl}
+                {onDownloadWord ? <button type="button" onClick={onDownloadWord} disabled={previewBusy}
+                  className="flex h-11 items-center gap-2 rounded-xl border border-[#2f5b75] bg-[#16324c] px-4 text-sm font-bold text-[#c8dfe1] transition hover:bg-[#1c4f72] disabled:opacity-50">
+                  Download Word <DownloadIcon className="h-5 w-5" />
+                </button> : null}
                 <button type="button" onClick={() => setPreviewOpen(false)} aria-label="Close preview" title="Close"
                   className="grid h-9 w-9 place-items-center rounded-full bg-[#16324c] text-[#c8dfe1] hover:bg-[#f84f63] hover:text-[#081f35]"><CloseIcon className="h-4 w-4" /></button>
               </div>
