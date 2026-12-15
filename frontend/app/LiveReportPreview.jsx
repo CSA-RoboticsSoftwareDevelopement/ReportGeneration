@@ -675,6 +675,8 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const [fontsReady, setFontsReady] = useState(false);
   const [imgTick, setImgTick] = useState(0);
   const [box, setBox] = useState({ w: 800, h: 600 });
+  const [measured, setMeasured] = useState(false);
+  const [lockedFit, setLockedFit] = useState(null);
   const lastActivePageReported = useRef(null);
   const lastActiveSectionReported = useRef(null);
   const onActivePageRef = useRef(onActivePage); onActivePageRef.current = onActivePage;
@@ -687,25 +689,32 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     localStorage.setItem("rg-view", "page");
     localStorage.removeItem("rg-zoom");
   }, []);
-  const setView = (v) => { setViewState(v); setCustom(embedded && v === "page" ? 0.75 : null); onZoomChange?.(null); localStorage.setItem("rg-view", v); localStorage.removeItem("rg-zoom"); };
+  const setView = (v) => { setViewState(v); setLockedFit(null); setCustom(embedded && v === "page" ? 0.75 : null); onZoomChange?.(null); localStorage.setItem("rg-view", v); localStorage.removeItem("rg-zoom"); };
   // The embedded editor can report a tall content box when its parent hasn't
   // constrained height yet. Fit page against the actual viewport as well so
   // the initial page can't accidentally grow to fit width (or beyond).
   const pageFitHeight = typeof window === "undefined"
     ? box.h - 24
     : Math.min(box.h - 24, Math.max(200, window.innerHeight - 180));
-  const fitZoom = VIEWS[view].zoom(box.w - 24, view === "page" ? pageFitHeight : box.h - 24);
-  const zoom = externalZoom ?? custom ?? Math.round(fitZoom * 100) / 100;
+  const liveFit = Math.round(VIEWS[view].zoom(box.w - 24, view === "page" ? pageFitHeight : box.h - 24) * 100) / 100;
+  useEffect(() => { if (measured && lockedFit == null) setLockedFit(liveFit); }, [measured, lockedFit, liveFit]);
+  const fitZoom = lockedFit ?? liveFit;
+  const [gestureZoom, setGestureZoom] = useState(null);
+  const gestureRef = useRef(null), gestureTimer = useRef(0);
+  const onZoomChangeRef = useRef(onZoomChange); onZoomChangeRef.current = onZoomChange;
+  useEffect(() => () => clearTimeout(gestureTimer.current), []);
+  const zoom = gestureZoom ?? externalZoom ?? custom ?? fitZoom;
   const zoomRef = useRef(zoom); zoomRef.current = zoom;
+  const displayedZoomRef = useRef(zoom); displayedZoomRef.current = zoom;
   const onZoomValueRef = useRef(onZoomValue); onZoomValueRef.current = onZoomValue;
   const reportedZoomRef = useRef(null);
   useEffect(() => {
-    if (!Number.isFinite(zoom)) return;
+    if (!Number.isFinite(zoom) || gestureZoom != null) return;
     if (reportedZoomRef.current != null && Math.abs(reportedZoomRef.current - zoom) < 0.005) return;
     reportedZoomRef.current = zoom;
     const t = setTimeout(() => onZoomValueRef.current?.(zoom), 0);
     return () => clearTimeout(t);
-  }, [zoom]);
+  }, [zoom, gestureZoom]);
   const [selImg, setSelImg] = useState(null);
   const [gridOn, setGridOn] = useState(false); // light alignment grid, shown while an image is moved / resized
   const [drag, setDrag] = useState(null); // live move/resize until the refreshed story arrives
@@ -783,12 +792,22 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   };
 
   const zoomBy = (factor) => {
-    const z = Math.min(4, Math.max(0.25, Math.round(zoomRef.current * factor * 20) / 20));
-    if (onZoomChange) onZoomChange(z);
-    else setCustom(z);
-    localStorage.setItem("rg-zoom", String(z));
+    const base = gestureRef.current ?? zoomRef.current;
+    const z = Math.min(4, Math.max(0.25, Math.round(base * factor * 1000) / 1000));
+    if (z === base) return;
+    gestureRef.current = z; zoomRef.current = z;
+    setGestureZoom(z);
+    clearTimeout(gestureTimer.current);
+    gestureTimer.current = setTimeout(() => {
+      const final = Math.round(z * 100) / 100;
+      if (onZoomChangeRef.current) onZoomChangeRef.current(final); else setCustom(final);
+      localStorage.setItem("rg-zoom", String(final));
+      gestureTimer.current = setTimeout(() => { gestureRef.current = null; setGestureZoom(null); }, 150);
+    }, 120);
   };
   const zoomByRef = useRef(zoomBy); zoomByRef.current = zoomBy;
+  const wheelZoomDeltaRef = useRef(0);
+  const wheelZoomFrameRef = useRef(0);
   // Keep the same spot of the report in view when the zoom changes.
    // Keep the point at the centre of the viewport fixed when the zoom changes, whoever changed it
   // (toolbar buttons via externalZoom, Ctrl+wheel, view menu, fit on resize).
@@ -797,7 +816,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   const viewAnchor = useRef({ top: 0, left: 0, zoom });
   const noteScroll = () => {
     const el = boxRef.current;
-    if (el) viewAnchor.current = { top: el.scrollTop, left: el.scrollLeft, zoom: zoomRef.current };
+    if (el) viewAnchor.current = { top: el.scrollTop, left: el.scrollLeft, zoom: displayedZoomRef.current };
   };
   useLayoutEffect(() => {
     const el = boxRef.current, a = viewAnchor.current;
@@ -817,10 +836,22 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
       noteScroll();
-      zoomByRef.current(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+      wheelZoomDeltaRef.current += e.deltaY;
+      if (wheelZoomFrameRef.current) return;
+      wheelZoomFrameRef.current = requestAnimationFrame(() => {
+        const delta = wheelZoomDeltaRef.current;
+        wheelZoomDeltaRef.current = 0;
+        wheelZoomFrameRef.current = 0;
+        if (delta) zoomByRef.current(Math.exp(-delta / 600));
+      });
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      if (wheelZoomFrameRef.current) cancelAnimationFrame(wheelZoomFrameRef.current);
+      wheelZoomFrameRef.current = 0;
+      wheelZoomDeltaRef.current = 0;
+    };
   }, []);
   const measureRef = useRef(null), viewRef = useRef(null), boxRef = useRef(null), first = useRef(true), thumbnailRenderRef = useRef(null), activePageRef = useRef(1);
   const pageSectionRef = useRef([]);
@@ -1031,6 +1062,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
         const w = Math.round(entry.target.clientWidth / 4) * 4;
         const h = Math.round(entry.target.clientHeight / 4) * 4;
         setBox((current) => Math.abs(current.w - w) < 4 && Math.abs(current.h - h) < 4 ? current : { w, h });
+        setMeasured(true);
       });
     });
     ro.observe(measureEl);
@@ -2468,7 +2500,7 @@ const stylePara = (patch) => {
   };
 
   return (
-    <div ref={boxRef} style={{ scrollbarGutter: "stable" }} onScroll={noteScroll}
+    <div ref={boxRef} style={{ scrollbarGutter: "stable", overflowAnchor: "none" }} onScroll={noteScroll}
       onPointerDownCapture={(event) => {
         if (!editable || event.target.closest?.("[data-table-overlay],.rg-pgtools,.rg-page-insert")) return;
         const pageEl = event.target.closest?.("[data-page]");
