@@ -35,7 +35,7 @@ backend in this folder. Run both services during development:
 # Terminal 1 — API, database access, and document generation
 cd proj
 pip install -r requirements.txt
-uvicorn main:app --reload
+uvicorn main:app --host 127.0.0.1 --port 8031 --reload
 
 # Terminal 2 — Next.js ReportGenix UI
 cd frontend
@@ -43,10 +43,16 @@ npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:3000`. Next proxies `/api/*` to FastAPI at
-`http://127.0.0.1:8000`; configure `BACKEND_ORIGIN` in `frontend/.env.local`
+Open `http://127.0.0.1:3031`. Next proxies `/api/*` to FastAPI at
+`http://127.0.0.1:8031`; configure `BACKEND_ORIGIN` in `frontend/.env.local`
 when the API is elsewhere. The backend root URL redirects to the frontend; set
 `FRONTEND_ORIGIN` in its environment when deploying.
+
+For production, use `npm run build` followed by `npm run start` in `frontend`,
+and `uvicorn main:app --host 127.0.0.1 --port 8031` in `proj` when starting
+the backend directly. Keep production environment values separate from local
+development, and set `FRONTEND_ORIGIN` to the public HTTPS origin. Existing
+production process managers and reverse proxies can retain their current setup.
 
 Frontend routes:
 

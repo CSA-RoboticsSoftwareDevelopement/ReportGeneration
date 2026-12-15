@@ -2095,7 +2095,7 @@ function ReportRow({ r, isActive, menuOpen, setMenuId, folders, actions }) {
 
 const DASH_SELECT = "rounded-md border border-[#2f5b75] bg-[#16415f] px-3 py-2 text-sm text-white outline-none focus:border-[#f84f63]";
 
-function Dashboard({ reports, folders, activeId, revKey, liveData, onOpen, onCreate, onDuplicate, onDelete, onUpdate, onAddFolder, onRenameFolder, onDeleteFolder }) {  // Revision date is a live calendar date, not a saved/frozen snapshot value.
+function Dashboard({ reports, folders, scope, setScope, activeId, revKey, liveData, onOpen, onCreate, onDuplicate, onDelete, onUpdate, onAddFolder, onRenameFolder, onDeleteFolder }) {  // Revision date is a live calendar date, not a saved/frozen snapshot value.
   const [todayRevisionDate, setTodayRevisionDate] = useState(() => localDateISO());
   useEffect(() => {
     const refreshToday = () => setTodayRevisionDate(localDateISO());
@@ -2103,7 +2103,6 @@ function Dashboard({ reports, folders, activeId, revKey, liveData, onOpen, onCre
     const timer = window.setInterval(refreshToday, 60 * 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const [scope, setScope] = useState("recents");
   const [tab, setTab] = useState("viewed");
   const [status, setStatus] = useState("all");
   const [sort, setSort] = useState("modified");
@@ -2154,6 +2153,7 @@ function Dashboard({ reports, folders, activeId, revKey, liveData, onOpen, onCre
     return scope === "recents" ? list.slice(0, 12) : list;
   }, [reports, scope, tab, status, sort, query]);
 
+  const openFolder = (name) => { setScope(`folder:${name}`); setTab("viewed"); setStatus("all"); setQuery(""); };
   const openFolderModal = () => { setEditingFolder(null); setFolderName(""); setFolderError(""); setFolderModal(true); };
   const submitFolder = async (e) => {
     e.preventDefault();
@@ -2206,7 +2206,7 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
             {folders.map((f) => (
               <div key={f} className="relative" data-menu>
                 <div className={navBtn(scope === `folder:${f}`)}>
-                  <button onClick={() => setScope(`folder:${f}`)} className="flex min-w-0 flex-1 items-center gap-3">
+                  <button onClick={() => openFolder(f)} className="flex min-w-0 flex-1 items-center gap-3">
                     <Icon name="folder" className="h-[18px] w-[18px] shrink-0" />
                     <span className="flex-1 truncate text-left">{f}</span>
                     <span className="text-xs text-[#7f9fae]">{reports.filter((r) => r.folder === f).length}</span>
@@ -2215,7 +2215,8 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
                     <Icon name="dots" sw={3} />
                   </button>
                 </div>
-                {folderMenu === f && <div role="menu" onKeyDown={(e) => e.key === "Escape" && setFolderMenu(null)} className="absolute right-0 top-full z-30 w-36 rounded-lg border border-[#2f5b75] bg-[#0b2b47] p-1 shadow-xl">
+                {folderMenu === f && <div role="menu" onKeyDown={(e) => e.key === "Escape" && setFolderMenu(null)} className="absolute right-0 top-full z-30 w-44 rounded-lg border border-[#2f5b75] bg-[#0b2b47] p-1 shadow-xl">
+                  <button role="menuitem" className="w-full rounded px-3 py-2 text-left text-sm text-[#c8dfe1] hover:bg-white/10" onClick={() => { setFolderMenu(null); openFolder(f); onCreate(f); }}>Create New Report</button>
                   <button role="menuitem" className="w-full rounded px-3 py-2 text-left text-sm text-[#c8dfe1] hover:bg-white/10" onClick={() => { setFolderMenu(null); setEditingFolder(f); setFolderName(f); setFolderError(""); setFolderModal(true); }}>Edit</button>
                   <button role="menuitem" className="w-full rounded px-3 py-2 text-left text-sm text-[#ff8e9c] hover:bg-white/10" onClick={() => { setFolderMenu(null); setFolderError(""); setDeletingFolder(f); }}>Delete</button>
                 </div>}
@@ -2249,14 +2250,14 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
             />
             <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded bg-[#16415f] px-2 py-0.5 text-[10px] text-[#9bbcc0] sm:block">Ctrl K</kbd>
           </div>
-          <button type="button" onClick={onCreate} className="inline-flex items-center gap-2 rounded-md bg-[#f84f63] px-5 py-3 text-sm font-semibold text-[#0a1f36] transition hover:bg-[#ff667a]">
-            <Icon name="plus" sw={2.4} /> New Report
+          <button type="button" onClick={() => onCreate(scope.startsWith("folder:") ? scope.slice(7) : "")} className="inline-flex items-center gap-2 rounded-md bg-[#f84f63] px-5 py-3 text-sm font-semibold text-[#0a1f36] transition hover:bg-[#ff667a]">
+            <Icon name="plus" sw={2.4} /> {scope.startsWith("folder:") ? "Create Report" : "New Report"}
           </button>
         </div>
 
         <div data-tour="dashboard-filters" className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="flex flex-wrap items-center gap-1">
-            <select value={scope} onChange={(e) => setScope(e.target.value)} className={`${DASH_SELECT} md:hidden`} aria-label="Section">
+            <select value={scope} onChange={(e) => e.target.value.startsWith("folder:") ? openFolder(e.target.value.slice(7)) : setScope(e.target.value)} className={`${DASH_SELECT} md:hidden`} aria-label="Section">
               {NAV.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
               {folders.map((f) => <option key={f} value={`folder:${f}`}>{f}</option>)}
             </select>
@@ -2291,6 +2292,7 @@ const actions = { open: onOpen, duplicate: onDuplicate, remove: onDelete, update
         </div>
 
         <div data-tour="saved-reports" className="flex-1 overflow-y-auto px-5 pb-8 pt-3">
+          {scope.startsWith("folder:") && <h2 className="mb-4 text-lg font-semibold text-white">{scope.slice(7)}</h2>}
           {visible.length === 0 ? (
             <div className="mt-6 rounded-xl border border-dashed border-[#2f5b75] p-10 text-center text-sm text-[#a9c1ca]">
               {tab === "shared"
@@ -2413,6 +2415,8 @@ export default function ReportGenix() {
   /* Dashboard */
   const [reports, setReports] = useState([]);
   const [folders, setFolders] = useState([]);
+  const [dashboardScope, setDashboardScope] = useState("recents");
+  const [pendingFolder, setPendingFolder] = useState("");
   const [reportsLoaded, setReportsLoaded] = useState(false);
   const [activeReportId, setActiveReportId] = useState("");
   const pendingId = useRef("");
@@ -2611,6 +2615,7 @@ export default function ReportGenix() {
     setSelectedMaterialId(saved.selectedMaterialId || "");
     setMaterialMeta((current) => ({ ...current, ...(saved.materialMeta || {}) }));
     setActiveReportId(saved.activeReportId || "");
+    setPendingFolder(saved.pendingFolder || "");
     setExtraImages(saved.extraImages || {});
     setRemovedSchemaImages(saved.removedSchemaImages || {});
   }, [request]);
@@ -2751,8 +2756,8 @@ export default function ReportGenix() {
 
   useEffect(() => {
     if (!schema) return;
-    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, activeReportId, extraImages, removedSchemaImages }));
-  }, [schema, data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, activeReportId, extraImages, removedSchemaImages]);
+    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, activeReportId, pendingFolder, extraImages, removedSchemaImages }));
+  }, [schema, data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, activeReportId, pendingFolder, extraImages, removedSchemaImages]);
 
   // Keep a compact report-level history. Files themselves stay in IndexedDB;
   // their captions, placement, section data and visibility are all restored.
@@ -3476,9 +3481,9 @@ export default function ReportGenix() {
         updatedAt: now,
       };
       if (prev) return cur.map((r) => (r.id === id ? { ...r, ...meta } : r));
-      return [{ id, status: "draft", starred: false, pinned: false, folder: "", thumb: "", createdAt: now, lastViewedAt: now, ...meta }, ...cur];
+      return [{ id, status: "draft", starred: false, pinned: false, folder: pendingFolder, thumb: "", createdAt: now, lastViewedAt: now, ...meta }, ...cur];
     });
-  }, [schema, reportsLoaded, user, data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages, files, activeReportId, restoreState, raeLookup.status, raeLookup.raeId, dupRaeId]);
+  }, [schema, reportsLoaded, user, data, standards, selected, layout, materialMode, selectedMaterialId, materialMeta, extraImages, removedSchemaImages, files, activeReportId, restoreState, raeLookup.status, raeLookup.raeId, dupRaeId, pendingFolder]);
 
   /* Card thumbnail = first attached figure */
   useEffect(() => {
@@ -3509,7 +3514,7 @@ export default function ReportGenix() {
             title: r.title, rae: r.rae, project: r.project, rev: r.rev, axle: r.axle, editor: r.editor,
             sections: r.sections, figures: r.figures, thumb: r.thumb || "", sig: r.sig,
             snapshot: r.snapshot, editor_states: editorStates,
-            create: !syncedReports.current.has(r.id),
+            create: !syncedReports.current.has(r.id), folder: r.folder || "",
           }),
         });
         if (!syncedReports.current.has(r.id)) hydratedRef.current = r.id;
@@ -3518,7 +3523,7 @@ export default function ReportGenix() {
         setSyncTick((n) => n + 1);
       } catch (e) {
         if (e.status !== 401) console.error("Report save failed", e);
-        if ([404, 409, 423, 503].includes(e.status) && saveAlertRef.current !== e.message) { saveAlertRef.current = e.message; window.alert(e.message); }
+        if ([400, 404, 409, 423, 503].includes(e.status) && saveAlertRef.current !== e.message) { saveAlertRef.current = e.message; window.alert(e.message); }
       }
     }, 1200);
     return () => window.clearTimeout(timer);
@@ -3619,6 +3624,7 @@ export default function ReportGenix() {
     if (user?.initials) blank.prepared_by = user.initials;
     pendingId.current = "";
     setActiveReportId("");
+    setPendingFolder("");
     setData(blank);
     setStandards([]);
     setSelected(schema.sections.map((s) => s.id));
@@ -3642,8 +3648,9 @@ export default function ReportGenix() {
   // Revision date is initialized to today's date on creation/open, but remains user-editable.
   // Do not run a periodic updater here: it would overwrite dates entered by the user.
 
-  const createReport = () => {
+  const createReport = (folder = "") => {
     resetWorkspace();
+    setPendingFolder(folder);
     const initialStandards = createDefaultComplianceRows();
     setStandards(initialStandards);
     const blank = Object.fromEntries(
@@ -3659,7 +3666,7 @@ export default function ReportGenix() {
     writeDraft({
       data: blank, standards: initialStandards, selected: schema.sections.map((s) => s.id), layout,
       materialMode: "library", selectedMaterialId: "", materialMeta: { material_type: "", category: "steel", source_standard_id: "", notes: "" },
-      activeReportId: "", extraImages: {}, removedSchemaImages: {},
+      activeReportId: "", pendingFolder: folder, extraImages: {}, removedSchemaImages: {},
     });
     router.push(`/${encodeURIComponent(reportSections[0]?.id || "cert")}`);
   };
@@ -3885,7 +3892,7 @@ export default function ReportGenix() {
           const existing = current.find((report) => report.id === id);
           return existing
             ? current.map((report) => report.id === id ? { ...report, ...meta, figures: figures || report.figures || 0 } : report)
-            : [{ id, status: "draft", starred: false, pinned: false, folder: "", thumb: "", createdAt: now, lastViewedAt: now, ...meta, figures }, ...current];
+            : [{ id, status: "draft", starred: false, pinned: false, folder: pendingFolder, thumb: "", createdAt: now, lastViewedAt: now, ...meta, figures }, ...current];
         });
         if (!activeReportId) setActiveReportId(id);
       }
@@ -4195,7 +4202,7 @@ export default function ReportGenix() {
           <Labeled label={raeField.label + (raeField.unit ? " (" + raeField.unit + ")" : "") + " Lookup"}>
             <div className="min-w-0 space-y-1">
               <input className={`${INPUT} block w-full min-w-0`} type="text" value={data.rae_no ?? ""} onChange={(e) => updateRaeNo(e.target.value)} />
-              {raeLookup.status === "loading" && <span className="block text-xs text-[#c8dfe1]">Searching...</span>}
+              {raeLookup.status === "loading" && <span className="block text-xs text-[#c8dfe1]">Fetching...</span>}
               {raeLookup.status === "ok" && <span className="block break-words text-xs leading-4 text-[#6fd08a]">{raeLookup.message}</span>}
               {raeLookup.status === "error" && <span className="block break-words text-xs leading-4 text-[#ff8e9c]">{raeLookup.message}</span>}
             </div>
@@ -4341,6 +4348,8 @@ export default function ReportGenix() {
               <Dashboard
                 reports={reports}
                 folders={folders}
+                scope={dashboardScope}
+                setScope={setDashboardScope}
                 activeId={activeReportId}
                 onOpen={openReport}
                 onCreate={createReport}
@@ -4369,7 +4378,7 @@ export default function ReportGenix() {
                           onChange={(e) => updateRaeNo(e.target.value)}
                         />
                         {raeLookup.status === "loading" && (
-                          <span className="text-xs text-[#b9d2d3]">Searching...</span>
+                          <span className="text-xs text-[#b9d2d3]">Fetching...</span>
                         )}
                         {raeLookup.status === "ok" && (
                           <span className="text-xs text-[#6fd08a]">{raeLookup.message}</span>
