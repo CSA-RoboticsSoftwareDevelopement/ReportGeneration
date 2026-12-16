@@ -7,6 +7,9 @@ import PageSurface from "./studio/PageSurface";
 import { api, downloadUrl } from "./studio/api";
 import { Btn, Icon, INPUT, LABEL } from "./studio/ui";
 
+// File name for saved/downloaded PDFs: {RAE ID}_Certification_Report.pdf
+const reportPdfName = (data) => `${String(data?.rae_no ?? "").trim().replace(/[^A-Za-z0-9_-]/g, "") || "Trailer"}_Certification_Report.pdf`;
+
 /* A4 in PDF points: the report engine always builds A4 pages, and it reports image positions in points. */
 const PAGE_W = 595.2756;
 const PAGE_H = 841.8898;
@@ -518,7 +521,7 @@ export default function SectionPdfEditor({
     } catch (e) {
       if (![404, 405, 410].includes(e?.status) || !blobRef.current) throw e;
       const f = new FormData();
-      f.append("file", new File([blobRef.current], "Report.pdf", { type: "application/pdf" }));
+      f.append("file", new File([blobRef.current], reportPdfName(data), { type: "application/pdf" }));
       const d = await api("/api/pdf/open", { csrf: csrfRef.current, method: "POST", form: f });
       docRef.current = d.info.doc_id;
       return post("/text/hit", payload);
@@ -1667,7 +1670,7 @@ export default function SectionPdfEditor({
     const url = URL.createObjectURL(blobRef.current);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "Report.pdf";
+    link.download = reportPdfName(data);
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
