@@ -250,6 +250,12 @@ function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSele
   return <div data-tool-overlay="text" data-text-overlay={id} onFocus={onSelect}
     style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), minHeight: pt(18), zIndex: selected ? 8 : 5, pointerEvents: "auto" }}>
 
+    {editable && (selected || editing) && <button type="button" data-tool-overlay title="Drag to move text area" aria-label="Drag to move text area"
+      onPointerDown={(event) => onMoveStart?.(event, value)}
+      className="absolute -left-6 top-0 z-30 grid h-5 w-5 cursor-move touch-none place-items-center rounded border border-[#2f80ff] bg-white text-[#2f80ff] shadow">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 1v14M1 8h14M5 4 8 1l3 3M5 12l3 3 3-3M4 5 1 8l3 3m8-6 3 3-3 3" /></svg>
+    </button>}
+
     {editable && (selected || editing) && <button type="button" data-tool-overlay title="Delete text area" aria-label="Delete text area"
       onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
       onClick={(event) => { event.stopPropagation(); onDelete?.(); }}
