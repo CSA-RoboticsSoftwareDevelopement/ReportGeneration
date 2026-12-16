@@ -15,7 +15,8 @@ const PAGE_W = 612, PAGE_H = 792, BAR = 54, FX = 90, FW = 468, FRAME_TOP = 138, 
 const TITLE_LEFT = 190, TITLE_RIGHT = 32; // space for the cover title: right of the logo, left of the page edge (same as the engine)
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const NAVY = "#00205B", BLUE = "#4F81BD", HEAD = "#95B3D7", GREY = "#9A9A9A";
-const FAMILY = { c: "Carlito, Calibri, sans-serif", h: "Helvetica, Arial, sans-serif", t: "'Times New Roman', Times, serif", m: "'Courier New', Courier, monospace" };
+// Calibri first: a computer that has it (every Windows PC with Office) shows real Calibri; others fall back to the bundled Carlito (same widths).
+const FAMILY = { c: "Calibri, Carlito, sans-serif", h: "Helvetica, Arial, sans-serif", t: "'Times New Roman', Times, serif", m: "'Courier New', Courier, monospace" };
 const FONT_CHOICES = [["carlito", "Calibri (Carlito)", "c"], ["helvetica", "Helvetica", "h"], ["times", "Times", "t"], ["courier", "Courier", "m"]];
 const FONT_CSS =
   [["Regular", 400, "normal"], ["Bold", 700, "normal"], ["Italic", 400, "italic"], ["BoldItalic", 700, "italic"]]
