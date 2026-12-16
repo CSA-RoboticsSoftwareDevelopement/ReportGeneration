@@ -5,6 +5,7 @@ import smtplib
 import ssl
 import time
 import uuid
+from datetime import timedelta, timezone
 from html import escape
 from email.message import EmailMessage
 from email.utils import getaddresses
@@ -50,21 +51,23 @@ def load_message(ref):
     message.set_content(f"Reference ID: {ref}\nUser: {submission['user_name']}\nEmail: {submission['user_email']}\nCategory: {submission['category']}\nSubject: {submission['subject']}\nSubmitted (UTC): {submission['created_at']}\n{context}\nDescription:\n{submission['description']}\n")
     def text(value):
         return escape(str(value or ""))
-    context_html = "".join(f'<p style="margin:0 0 12px"><strong>{text(label)}:</strong> {text(submission[key])}</p>' for label, key in context_fields if submission.get(key) is not None)
-    attachment_html = "".join(f'<p style="margin:0 0 8px">&#128206; {text(item["filename"])}</p>' for item in attachments)
-    attachments_section = f'<div style="border-top:1px solid #484848;padding-top:20px"><strong>Attachments</strong><div style="padding-top:12px">{attachment_html}</div></div>' if attachments else ""
-    submitted = submission["created_at"].strftime("%d %B %Y, %H:%M UTC")
+    context_html = "".join(f'<p style="margin:0 0 14px"><strong>{text(label.replace("name", "Name").replace("number", "Number"))}:</strong> {text(submission[key])}</p>' for label, key in context_fields if submission.get(key) is not None)
+    attachment_html = "".join(f'<div style="border:1px solid #404040;border-radius:8px;padding:10px 12px;margin-top:10px">&#128444;&nbsp;&nbsp; {text(item["filename"])}</div>' for item in attachments)
+    attachments_section = f'<div style="border-top:1px solid #404040;padding:20px 0"><strong>Attachments ({len(attachments)})</strong>{attachment_html}</div>' if attachments else ""
+    created_at = submission["created_at"]
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    submitted = created_at.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%d %B %Y, %I:%M %p IST").replace(", 0", ", ")
     html = f'''<!doctype html><html><body style="margin:0;padding:24px;background:#101010;font-family:Arial,sans-serif;color:#eeeeee">
 <div style="max-width:760px;margin:auto;padding:24px;border:1px solid #444;border-radius:18px;background:#191919;color:#eeeeee;font-size:15px;line-height:1.6">
-<div style="border-bottom:1px solid #484848;padding-bottom:18px;margin-bottom:24px"><strong style="font-size:20px">ReportGenix Feedback</strong><br><span style="color:#cccccc">To: {text(', '.join(recipients))}</span></div>
-<h2 style="font-size:18px;margin:0 0 18px">[{text(submission['category'])}] {text(submission['subject'])}</h2>
-<p style="margin:0 0 12px"><strong>Reference:</strong> {text(ref)}</p>
-<p style="margin:0 0 12px"><strong>Submitted by:</strong> {text(submission['user_name'])} ({text(submission['user_email'])})</p>
-<p style="margin:0 0 12px"><strong>Category:</strong> {text(submission['category'])}</p>
-<p style="margin:0 0 12px"><strong>Date:</strong> {text(submitted)}</p>{context_html}
-<h3 style="font-size:17px;margin:22px 0 10px">Description</h3>
-<p style="white-space:pre-wrap;margin:0 0 24px">{text(submission['description']).replace(chr(10), '<br>')}</p>
-{attachments_section}</div></body></html>'''
+<div style="border-bottom:1px solid #404040;padding-bottom:18px;margin-bottom:20px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#143b58;border-radius:50%;width:42px;height:42px;text-align:center;font-size:20px;color:#fff">&#9993;</td><td style="padding-left:10px;line-height:1.4"><strong style="font-size:16px">ReportGenix Feedback</strong><br><span style="color:#cccccc;font-size:14px">To: All configured team members</span></td></tr></table></div>
+<h2 style="background:#14364f;border-radius:8px;padding:12px;margin:0 0 14px;font-size:18px;color:#fff">{text(submission['category'])}</h2>
+<p style="margin:0 0 14px"><strong>Subject:</strong> {text(submission['subject'])}</p>
+<p style="margin:0 0 14px"><strong>Submitted by:</strong> {text(submission['user_name'])} ({text(submission['user_email'])})</p>
+<p style="margin:0 0 14px"><strong>Date:</strong> {text(submitted)}</p>{context_html}
+<div style="border-top:1px solid #404040;padding:20px 0"><strong>Description</strong>
+<p style="margin:14px 0 0;line-height:1.6">{text(submission['description']).replace(chr(10), '<br>')}</p></div>
+{attachments_section}<div style="border-top:1px solid #404040;padding-top:18px;text-align:center;color:#cccccc;font-size:14px">This is an automated notification from ReportGenix.</div></div></body></html>'''
     message.add_alternative(html, subtype="html")
     for attachment in attachments:
         main, sub = attachment["mime"].split("/", 1)
