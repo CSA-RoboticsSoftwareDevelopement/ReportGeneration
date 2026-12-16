@@ -32,20 +32,10 @@ CALC = {"a1", "a2", "a3", "a4", "a5", "a6", "a7"}
 def _register_fonts():
     dirs = [os.path.join(HERE, "assets", "fonts"), r"C:\Windows\Fonts", "/usr/share/fonts/truetype/crosextra",
             "/usr/share/fonts/truetype/carlito", "/Library/Fonts", "/System/Library/Fonts/Supplemental"]
-<<<<<<< Updated upstream
     # Prefer Calibri when it is already installed on the host. Keep Carlito
     # bundled as the redistributable, metric-compatible fallback.
     sets = [("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"),
             ("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf")]
-=======
-    sets = [("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf"),
-            ("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf")]
-    preference = os.getenv("REPORT_FONT_FAMILY", "auto").strip().lower()
-    if preference not in ("auto", "carlito", "calibri"):
-        raise RuntimeError("REPORT_FONT_FAMILY must be auto, carlito, or calibri")
-    if preference != "auto":
-        sets = [sets[0 if preference == "carlito" else 1]]
->>>>>>> Stashed changes
     for files in sets:
         paths = [next((os.path.join(d, f) for d in dirs if os.path.isfile(os.path.join(d, f))), None) for f in files]
         if all(paths):
