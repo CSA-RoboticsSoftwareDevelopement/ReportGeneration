@@ -55,7 +55,7 @@ const FONT_CSS =
   ".rg-row:hover .rg-row-x,.rg-row-x:focus-visible{opacity:1}" +
   ".rg-tbl-add{position:absolute;left:-7pt;bottom:-7pt;width:15pt;height:15pt;border-radius:50%;border:0;background:#4F81BD;color:#fff;font:700 11pt/15pt Helvetica,Arial,sans-serif;cursor:pointer;opacity:.45;box-shadow:0 1pt 3pt rgba(0,0,0,.3)}" +
   ".rg-tbl:hover .rg-tbl-add,.rg-tbl-add:focus-visible{opacity:1}" +
-  ".rg-ico{width:15pt;height:15pt;border-radius:50%;border:0;color:#fff;font:700 9pt/15pt Helvetica,Arial,sans-serif;cursor:pointer;box-shadow:0 1pt 3pt rgba(0,0,0,.3);padding:0}" +
+  ".rg-ico{display:grid;place-items:center;flex:none;width:15pt;height:15pt;border-radius:50%;border:0;color:#fff;font:700 9pt/15pt Helvetica,Arial,sans-serif;cursor:pointer;box-shadow:0 1pt 3pt rgba(0,0,0,.3);padding:0;line-height:1}" +
   ".rg-ico-add{background:#4F81BD}.rg-ico-del{background:#B00020;font-size:7.5pt}" +
   ".rg-tools{position:absolute;display:flex;gap:3pt;opacity:0;transition:opacity .25s cubic-bezier(.32,.72,0,1);z-index:4}" +
   ".rg-head:hover .rg-tools,.rg-imgwrap:hover .rg-tools,.rg-tools:focus-within{opacity:1}" +
@@ -185,12 +185,13 @@ const highlightLegend = (html) => String(html).replace(/\((Green|Yellow|Blue)\)/
 function Para({ b }) {
   const ctx = useContext(ImgCtx);
   const s = b.st;
-  const move = b.pid && ctx?.editable && !/^cap__/.test(b.pid) ? ctx.paraOffset?.(b.pid) : null;
+  const move = b.pid && ctx?.editable ? ctx.paraOffset?.(b.pid) : null;
   const moveStyle = move ? { transform: `translate(${pt(move.x || 0)}, ${pt(move.y || 0)})`, position: "relative", zIndex: move.active ? 8 : undefined,
     ...(move.active ? { opacity: 0.96, outline: "1px dashed #2f80ff", outlineOffset: "2pt", background: "rgba(232,240,250,.12)" } : null) } : null;
+  const caption = String(b.pid || "").startsWith("cap__");
   const dragHandle = move ? <button type="button" data-tool-overlay className="rg-para-move" title="Drag to move this text or heading" aria-label="Drag to move this text or heading"
     onPointerDown={(event) => ctx.startParaMove(event, b.pid)}
-    style={{ position: "absolute", left: "-7pt", top: 0, zIndex: 30, width: "16pt", height: "16pt", padding: 0, display: "grid", placeItems: "center", border: "1px solid #2f80ff", borderRadius: "3pt", background: "#fff", color: "#2f80ff", cursor: "move", touchAction: "none", opacity: move.active ? 1 : undefined }}>
+    style={{ position: "absolute", left: caption ? "auto" : "-7pt", right: caption ? "-20pt" : "auto", top: 0, zIndex: 30, width: "16pt", height: "16pt", padding: 0, display: "grid", placeItems: "center", border: "1px solid #2f80ff", borderRadius: "3pt", background: "#fff", color: "#2f80ff", cursor: "move", touchAction: "none", opacity: move.active ? 1 : undefined }}>
     <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 1v14M1 8h14M5 4 8 1l3 3M5 12l3 3 3-3M4 5 1 8l3 3m8-6 3 3-3 3" /></svg>
   </button> : null;
 
@@ -202,7 +203,7 @@ function Para({ b }) {
     : b.html;
   const html = b.__h || (b.__h = { __html: highlightLegend(bulletHtml) });
   const rev = useContext(ParaRevCtx)[b.pid] || 0;
-  if (!s) return <div key={rev} className="rg-parawrap" data-pid={b.pid || undefined} data-bullet={b.bullet ? "1" : undefined} style={{ position: "relative", ...moveStyle }}>
+  if (!s) return <div key={rev} className="rg-parawrap" data-pid={b.pid || undefined} data-bullet={b.bullet ? "1" : undefined} style={{ position: "relative", ...(String(b.pid || "").startsWith("cap__") ? { width: "fit-content", maxWidth: "100%", marginLeft: "auto", marginRight: "auto" } : {}), ...moveStyle }}>
     {dragHandle}
     {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
       onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); if (b.pid.includes("__blank_") && ctx.deleteBlankPage) ctx.deleteBlankPage(b.pid); else ctx.commit(`${b.pid.includes("__blank_") ? "para__" : "para_hidden__"}${b.pid}`, b.pid.includes("__blank_") ? "" : "1"); }}>
@@ -212,7 +213,7 @@ function Para({ b }) {
   </div>;
   const font = { fontFamily: FAMILY[s.fam], fontSize: pt(s.size), lineHeight: pt(s.lead) };
   return (
-    <div key={rev} className={`rg-parawrap${b.main ? " rg-head" : ""}`} style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}`, ...moveStyle }}>
+    <div key={rev} className={`rg-parawrap${b.main ? " rg-head" : ""}`} style={{ position: "relative", padding: `${pt(s.sb)} 0 ${pt(s.sa)}`, ...(caption ? { width: "fit-content", maxWidth: "100%", marginLeft: "auto", marginRight: "auto" } : {}), ...moveStyle }}>
       {dragHandle}
       {b.bullet && (
         <span style={{ ...font, position: "absolute", top: pt(s.sb), left: pt(b.bi), fontFamily: b.bmono ? "Courier, monospace" : font.fontFamily }}>{b.bullet}</span>
@@ -222,7 +223,7 @@ function Para({ b }) {
         data-bullet={b.bullet ? "1" : undefined}
         data-left-indent={s.li || 0}
         data-bullet-indent={b.bi || 0}
-        style={{ ...font, position: "relative", color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined }}>
+        style={{ ...font, position: "relative", color: s.color, textAlign: s.align, paddingLeft: pt(s.li), textIndent: pt(s.fi), fontWeight: s.b ? 700 : 400, fontStyle: s.i ? "italic" : "normal", background: s.bg || undefined, ...(String(b.pid || "").startsWith("cap__") ? { width: "fit-content", maxWidth: "100%", marginLeft: "auto", marginRight: "auto" } : {}) }}>
         {b.pid && !/^cap__/.test(b.pid) && ctx?.editable && <button type="button" data-tool-overlay className="rg-para-del rg-text-del" title="Delete this text" aria-label="Delete this text"
           onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); if (b.pid.includes("__blank_") && ctx.deleteBlankPage) ctx.deleteBlankPage(b.pid); else ctx.commit(`${b.pid.includes("__blank_") ? "para__" : "para_hidden__"}${b.pid}`, b.pid.includes("__blank_") ? "" : "1"); }}>
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
@@ -405,7 +406,7 @@ function ImgBlock({ b, src, onImg }) {
     <div className={interactive ? "rg-imgwrap" : undefined} style={{ position: "relative", top: pt(dy), height: pt(dh), zIndex: selected ? 3 : undefined }}>
       {interactive && (
         <span className="rg-tools" style={{ left: pt(left + dw - 18), top: "-6pt" }} onMouseDown={(e) => e.stopPropagation()}>
-          <button type="button" className="rg-ico rg-ico-del" title="Remove image" aria-label="Remove image" onClick={() => ctx.action("remove", b.id)}><svg viewBox="0 0 24 24" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg></button>
+          <button type="button" className="rg-ico rg-ico-del" title="Remove image" aria-label="Remove image" onClick={() => ctx.action("remove", b.id)}><svg viewBox="0 0 24 24" width="9" height="9" style={{ display: "block", flex: "none" }} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg></button>
         </span>
       )}
       {interactive && (
@@ -423,11 +424,11 @@ function ImgBlock({ b, src, onImg }) {
         <>
           <div title="Drag to resize" onMouseDown={(e) => startDrag(e, "resize")}
             style={{ position: "absolute", left: pt(left + dw - 4), top: pt(dh - 4), width: "8pt", height: "8pt", background: "#4F81BD", border: "1pt solid #fff", cursor: "nwse-resize" }} />
-          <div style={{ position: "absolute", left: pt(left + 3), top: "3pt", display: "flex", gap: "2pt", padding: "2pt", background: "rgba(255,255,255,.92)", borderRadius: "3pt", boxShadow: "0 1pt 4pt rgba(0,0,0,.25)" }}>
+          <div style={{ position: "absolute", left: pt(left + 3), top: "3pt", display: "flex", flexWrap: "nowrap", alignItems: "center", gap: "2pt", padding: "2pt", whiteSpace: "nowrap", background: "rgba(255,255,255,.96)", borderRadius: "3pt", boxShadow: "0 1pt 4pt rgba(0,0,0,.25)" }}>
             {tool("Edit", "Edit image (crop, rotate, annotate)", () => ctx.action("edit", b.id))}
-            {tool("â‡¤", "Align left", () => ctx.align(b.id, "left"), b.align === "left")}
-            {tool("â†”", "Align center", () => ctx.align(b.id, "center"), b.align !== "left" && b.align !== "right")}
-            {tool("â‡¥", "Align right", () => ctx.align(b.id, "right"), b.align === "right")}
+            {tool("Left", "Align left", () => ctx.align(b.id, "left"), b.align === "left")}
+            {tool("Center", "Align center", () => ctx.align(b.id, "center"), b.align !== "left" && b.align !== "right")}
+            {tool("Right", "Align right", () => ctx.align(b.id, "right"), b.align === "right")}
             {tool("Replace", "Replace image", () => ctx.action("replace", b.id))}
             {tool("AI", "AI image suggestions", () => ctx.action("ai", b.id))}
             {tool("Remove", "Remove image", () => ctx.action("remove", b.id))}
@@ -717,6 +718,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     return () => clearTimeout(t);
   }, [zoom, gestureZoom]);
   const [selImg, setSelImg] = useState(null);
+  const imageClipboardRef = useRef(null);
   const [gridOn, setGridOn] = useState(false); // light alignment grid, shown while an image is moved / resized
   const [drag, setDrag] = useState(null); // live move/resize until the refreshed story arrives
   useEffect(() => setDrag(null), [serverBlocks]);
@@ -779,11 +781,11 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       window.removeEventListener("pointercancel", up);
       setTableDrag(null);
       if (mode === "move" && last !== value && value.after !== undefined) {
-        // dropped somewhere else: re-anchor to the paragraph above the new position
+        // Keep dragged tables positioned overlays. Re-anchoring them to story
+        // paragraphs makes layout flow pull them back toward the page top.
         const pageIdx = Number(pageEl.dataset.page);
-        const after = anchorKeyFor(pageIdx, last.top, id);
         const firstOfSec = pageSection.indexOf(pageSection[pageIdx]);
-        last = { ...last, after, flow: Boolean(after), page: pageIdx + 1, sec: pageSection[pageIdx] || last.sec, rel: firstOfSec < 0 ? last.rel : pageIdx - firstOfSec };
+        last = { ...last, after: null, flow: false, page: pageIdx + 1, sec: pageSection[pageIdx] || last.sec, rel: firstOfSec < 0 ? last.rel : pageIdx - firstOfSec };
       }
       if (last !== value) onFieldChange?.(`tbl__${id}`, JSON.stringify(last));
     };
@@ -1360,12 +1362,29 @@ export default function LiveReportPreview({ payload, files, request, actions = n
       : value));
     const target = anchor?.pageEl?.isConnected ? anchor : null;
     const page = target ? Number(target.pageEl.dataset.page) : null;
+    const copyW = Number(tableClipboard.w || 160), copyH = Number(tableClipboard.h || 80);
+    let pasteX = clamp(target ? target.x : x + 18, 0, PAGE_W - copyW);
+    let pasteTop = clamp(target ? target.y : top + 18, 0, PAGE_H - copyH);
+    if (target) {
+      const occupied = Object.entries(data).flatMap(([key, raw]) => {
+        if (!key.startsWith("tbl__")) return [];
+        try {
+          const existing = typeof raw === "string" ? JSON.parse(raw) : raw;
+          if (key === `tbl__${selectedTableId}` || (existing.page != null && Number(existing.page) !== page + 1)) return [];
+          return [{ x: Number(existing.x ?? FX), top: Number(existing.top ?? 160), w: Number(existing.w || 160), h: Number(existing.h || 80) }];
+        } catch { return []; }
+      });
+      const overlaps = (px, py, item) => px < item.x + item.w && px + copyW > item.x && py < item.top + item.h && py + copyH > item.top;
+      if (occupied.some((item) => overlaps(pasteX, pasteTop, item))) {
+        pasteTop = Math.min(PAGE_H - copyH, Math.max(pasteTop, ...occupied.filter((item) => overlaps(pasteX, pasteTop, item)).map((item) => item.top + item.h + 8)));
+      }
+    }
     // Copies are positioned overlays. Clear the source table's flow anchor so
     // the duplicate stays on the page and at the point where it was pasted.
     const common = page == null ? {} : { page: page + 1, sec: "", rel: null };
     const copy = withFormulaValues({ ...tableClipboard, ...common,
-      x: clamp(target ? target.x : x + 18, 0, PAGE_W - Number(tableClipboard.w || 160)),
-      top: clamp(target ? target.y : top + 18, 0, PAGE_H - Number(tableClipboard.h || 80)),
+      x: pasteX,
+      top: pasteTop,
       flow: false, after: null,
       title: tableClipboard.title ? `${tableClipboard.title} copy` : "", name });
     onFieldChange?.(`tbl__${id}`, JSON.stringify(copy));
@@ -1376,7 +1395,21 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     if (!editable) return undefined;
     const onShortcut = (event) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      // Let native clipboard shortcuts reach table cells and other text editors.
+      // The table-level shortcut is only for duplicating the selected table when
+      // focus is on the canvas, not while the user is pasting cell values.
+      const target = event.target;
+      if (target instanceof Element && (target.closest("[contenteditable='true']:not([data-table-cell]), input, textarea, select") || (target.isContentEditable && !target.closest("[data-table-cell]")))) return;
       const key = event.key.toLowerCase();
+      if (key === "c" && selImg) {
+        imageClipboardRef.current = selImg;
+        return;
+      }
+      if (key === "v" && imageClipboardRef.current) {
+        event.preventDefault();
+        onImageAction?.("duplicate", imageClipboardRef.current, "");
+        return;
+      }
       if (key === "c" && selectedTableId) {
         const raw = data[`tbl__${selectedTableId}`];
         if (!raw) return;
@@ -1391,7 +1424,7 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     };
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
-  }, [editable, selectedTableId, data, tableClipboard, pageSection]);
+  }, [editable, selectedTableId, data, tableClipboard, pageSection, selImg, onImageAction]);
   const startTextMove = (event, id, value, pageElArg) => {
   if (event.button !== 0) return;
   event.preventDefault(); event.stopPropagation();
@@ -2374,7 +2407,7 @@ const stylePara = (patch) => {
         {/* the table itself, with the blue outline and the move / resize handles */}
         <div style={{ position: "relative", outline: selected ? "1.5pt solid #2f80ff" : undefined }}>
           {selected && (
-            <div data-tool-overlay className="absolute -top-9 left-0 z-20 flex max-w-full flex-wrap items-center gap-1 rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-[9px] text-[#d7e9ec] shadow-lg" onMouseDown={(e) => e.stopPropagation()}>
+            <div data-tool-overlay className="absolute -top-16 left-0 z-20 flex w-max max-w-[min(96vw,720px)] flex-nowrap items-center gap-1 overflow-x-auto rounded-md border border-[#2f5b75] bg-[#0b2b47] p-1 text-[9px] text-[#d7e9ec] shadow-lg" onMouseDown={(e) => e.stopPropagation()}>
               <span title="Formulas supported: =A2*B2, =SUM(A2:A8), =SUM(tblName[Amount]), and =[@Qty]*[@Price]. Formulas in a column fill the calculated column." className="cursor-help rounded px-1.5 py-1 text-[#8ed0c9]">fx</span>
               <button type="button" title="Add row" disabled={s.rows >= 50} onClick={addRow} className="rounded px-1.5 py-1 hover:bg-[#16415f] disabled:opacity-40">Row +</button>
               <button type="button" title="Add column" disabled={s.cols >= 20} onClick={addColumn} className="rounded px-1.5 py-1 hover:bg-[#16415f] disabled:opacity-40">Col +</button>
@@ -2478,10 +2511,11 @@ const stylePara = (patch) => {
         </div>
 
         {/* heading below the table: click to edit, drag the square to move */}
-        {v.title || selected ? (
+        {v.title || (editable && !thumbnail) ? (
           <div className="relative mt-1 flex items-center justify-center gap-1"
             style={{ transform: `translate(${pt(Number(v.titleDx) || 0)}, ${pt(Number(v.titleDy) || 0)})` }}>
             <div contentEditable={editable} suppressContentEditableWarning spellCheck={false} title="Click to edit the heading"
+              onFocus={() => setSelectedTableId(id)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
               onBlur={(e) => {
                 const t = (e.currentTarget.textContent || "").trim();
@@ -2489,10 +2523,18 @@ const stylePara = (patch) => {
               }}
               className="min-w-[60px] px-1 py-0.5 text-center text-xs font-semibold text-black outline-none focus:bg-[#fffbe0] empty:before:text-gray-400 empty:before:content-['Add_heading']">{v.title || ""}</div>
             {selected && editable ? (
+              <>
+              {!!v.title && <button type="button" title="Delete table heading" aria-label="Delete table heading"
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); onFieldChange?.(`tbl__${id}`, JSON.stringify({ ...value, title: "" })); }}
+                className="grid h-4 w-4 shrink-0 place-items-center rounded-full border border-[#ff9cab] bg-white text-[#d51e3c] shadow hover:bg-[#fff0f2]">
+                <svg viewBox="0 0 24 24" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>
+              </button>}
               <span title="Drag to move the heading" onPointerDown={(e) => startTableGesture(e, id, v, "title")}
                 className="grid h-4 w-4 shrink-0 cursor-move touch-none place-items-center rounded-[3px] border border-[#2f80ff] bg-white text-[#2f80ff]">
                 <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></svg>
               </span>
+              </>
             ) : null}
           </div>
         ) : null}
@@ -2503,7 +2545,7 @@ const stylePara = (patch) => {
   return (
     <div ref={boxRef} style={{ scrollbarGutter: "stable", overflowAnchor: "none" }} onScroll={noteScroll}
       onPointerDownCapture={(event) => {
-        if (!editable || event.target.closest?.("[data-table-overlay],.rg-pgtools,.rg-page-insert")) return;
+        if (!editable || event.target.closest?.("[data-tool-overlay],.rg-pgtools,.rg-page-insert")) return;
         const pageEl = event.target.closest?.("[data-page]");
         if (!pageEl || !viewRef.current?.contains(pageEl)) return;
         const rect = pageEl.getBoundingClientRect();

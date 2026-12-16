@@ -3957,6 +3957,18 @@ export default function ReportGenix() {
     input.click();
   };
   const templateImageAction = (action, image, section) => {
+    if (action === "duplicate") {
+      const sourceSection = section || reportSections.find((item) =>
+        (item.images || []).some((entry) => entry.id === image) || (extraImages[item.id] || []).some((entry) => entry.id === image)
+      )?.id;
+      if (!sourceSection || !files[image]) return;
+      const id = `extra_${sourceSection}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const sourceHeight = Number(data[`img_height__${image}`]) || 50;
+      setExtraImages((current) => ({ ...current, [sourceSection]: [...(current[sourceSection] || []), { id, label: "", h: sourceHeight }] }));
+      setFiles((current) => ({ ...current, [id]: current[image] }));
+      setData((current) => ({ ...current, [`cap__${id}`]: "", [`img_height__${id}`]: sourceHeight }));
+      return;
+    }
     if (action === "edit") return openImageEditor({ id: image, label: data[`cap__${image}`] || "Image" });
     if (action === "replace") return pickImageFile((file) => handleFileChange(image, file));
     if (action === "remove") {
@@ -4232,7 +4244,7 @@ export default function ReportGenix() {
                 <Field field={step.field} value={data[step.field.id]} onChange={(v) => updateGeneralField(step.field.id, v)} />
               )}
               {isLast && String(value ?? "").trim() ? (
-                <button type="button" onClick={() => confirmFlowStep(step.id)} className="rounded-lg border border-[#2d5871] bg-[#103a55] px-3 py-1 text-xs font-semibold text-[#c8dfe1] hover:border-[#f84f63]">Next ›</button>
+                <button type="button" onClick={() => confirmFlowStep(step.id)} className="ml-auto block rounded-lg border border-[#2d5871] bg-[#103a55] px-3 py-1 text-xs font-semibold text-[#c8dfe1] hover:border-[#f84f63]">Next ›</button>
               ) : null}
             </div>
           );
