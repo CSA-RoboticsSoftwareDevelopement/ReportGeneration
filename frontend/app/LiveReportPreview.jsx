@@ -234,7 +234,7 @@ function Para({ b }) {
   );
 }
 
-function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSelect, onAutoFocus, onMoveStart, onDelete, renderHtml }) {
+function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSelect, onAutoFocus, onMoveStart, onResizeStart, onDelete, renderHtml }) {
   const ref = useRef(null);
   const empty = !String(value.text || "").trim();
   const runsKey = JSON.stringify(value.runs || []);
@@ -248,7 +248,7 @@ function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSele
     onAutoFocus?.(ref.current);
   }, [autoFocus]);
   return <div data-tool-overlay="text" data-text-overlay={id} onFocus={onSelect}
-    style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), minHeight: pt(18), zIndex: selected ? 8 : 5, pointerEvents: "auto" }}>
+    style={{ position: "absolute", left: pt(value.x ?? FX), top: pt(value.top ?? 160), width: pt(value.w ?? FW), height: value.h ? pt(value.h) : undefined, minHeight: pt(18), zIndex: selected ? 8 : 5, pointerEvents: "auto" }}>
 
     {editable && (selected || editing) && <button type="button" data-tool-overlay title="Drag to move text area" aria-label="Drag to move text area"
       onPointerDown={(event) => onMoveStart?.(event, value)}
@@ -270,9 +270,12 @@ function TextOverlay({ id, value, editable, autoFocus, selected, editing, onSele
         if (e.key === "Escape" || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) { e.preventDefault(); e.currentTarget.blur(); }
       }}
       className={editable ? `min-h-[18px] outline-none ${empty ? "border border-dashed border-[#4F81BD] bg-[#fff8c5]" : "focus:outline focus:outline-1 focus:outline-[#4F81BD]"}` : undefined}
-      style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: FAMILY[{ he: "h", ti: "t", co: "m" }[value.family] || value.family] || FAMILY.c, fontSize: pt(Number(value.size) || 10), lineHeight: pt(Number(value.lead) || 13), fontWeight: value.bold ? 700 : 400, fontStyle: value.italic ? "italic" : "normal", textDecoration: value.underline ? "underline" : "none", color: value.color || "#000", background: value.bg || undefined, textAlign: value.align || "left" }}>
+      style={{ width: "100%", height: "100%", boxSizing: "border-box", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: FAMILY[{ he: "h", ti: "t", co: "m" }[value.family] || value.family] || FAMILY.c, fontSize: pt(Number(value.size) || 10), lineHeight: pt(Number(value.lead) || 13), fontWeight: value.bold ? 700 : 400, fontStyle: value.italic ? "italic" : "normal", textDecoration: value.underline ? "underline" : "none", color: value.color || "#000", background: value.bg || undefined, textAlign: value.align || "left" }}>
     
     </div>
+    {editable && (selected || editing) && <button type="button" data-tool-overlay title="Resize text area" aria-label="Resize text area"
+      onPointerDown={(event) => onResizeStart?.(event, value)}
+      className="absolute -bottom-1 -right-1 z-30 h-3 w-3 cursor-nwse-resize touch-none border border-white bg-[#2f80ff] shadow" />}
   </div>;
 }
 
@@ -1445,6 +1448,17 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   setSelectedTextId(id);
   setTextDrag(drag);
 };
+  const startTextResize = (event, id, value) => {
+    if (event.button !== 0) return;
+    event.preventDefault(); event.stopPropagation();
+    const pageEl = event.currentTarget.closest?.("[data-page]");
+    const scale = pageEl?.getBoundingClientRect().width / PAGE_W || zoomRef.current * PX;
+    const drag = { id, value, mode: "resize", startX: event.clientX, startY: event.clientY, scale,
+      startW: Number(value.w ?? FW), startH: Number(value.h ?? 18), w: Number(value.w ?? FW), h: Number(value.h ?? 18), x: Number(value.x ?? FX), top: Number(value.top ?? 160) };
+    textDragRef.current = drag;
+    setSelectedTextId(id);
+    setTextDrag(drag);
+  };
   const startParaMove = useCallback((event, pid) => {
     if (event.button !== 0) return;
     event.preventDefault(); event.stopPropagation();
@@ -1501,6 +1515,12 @@ export default function LiveReportPreview({ payload, files, request, actions = n
     const move = (event) => {
       const drag = textDragRef.current;
       if (!drag) return;
+      if (drag.mode === "resize") {
+        const next = { ...drag, w: clamp(drag.startW + (event.clientX - drag.startX) / drag.scale, 40, PAGE_W - drag.x), h: clamp(drag.startH + (event.clientY - drag.startY) / drag.scale, 18, PAGE_H - drag.top) };
+        textDragRef.current = next;
+        setTextDrag(next);
+        return;
+      }
       const width = Number(drag.value.w ?? FW);
       const next = { ...drag,
         x: clamp(Number(drag.value.x ?? FX) + (event.clientX - drag.startX) / drag.scale, FX, FX + FW - width),
@@ -1514,6 +1534,12 @@ export default function LiveReportPreview({ payload, files, request, actions = n
   if (!drag) return;
   textDragRef.current = null;
   setTextDrag(null);
+  if (drag.mode === "resize") {
+    if (drag.w === Number(drag.value.w ?? FW) && drag.h === Number(drag.value.h ?? 18)) return;
+    const next = { ...drag.value, w: Math.round(drag.w), h: Math.round(drag.h) };
+    onFieldChange?.(`txt__${drag.id}`, JSON.stringify(next));
+    return;
+  }
   if (drag.x === Number(drag.value.x ?? FX) && drag.top === Number(drag.value.top ?? 160)) return;
   const next = { ...drag.value, x: drag.x, top: drag.top };
   const t = paraToolRef.current;
@@ -2613,11 +2639,12 @@ const stylePara = (patch) => {
               backgroundImage: "linear-gradient(to right, rgba(47,128,255,.12) 0.45pt, transparent 0.45pt), linear-gradient(to bottom, rgba(47,128,255,.12) 0.45pt, transparent 0.45pt)",
               backgroundSize: `${FW / 12}pt ${FRAME_H / 15}pt`, borderRight: "0.45pt solid rgba(47,128,255,.12)", borderBottom: "0.45pt solid rgba(47,128,255,.12)" }} /> : null}
             {(editorOverlays[k] || []).map(({ id, kind, value }) => kind === "text" ? (
-             <TextOverlay key={`txt-${id}`} id={id} renderHtml={(t, r) => inlineHtml(t, r, true)} value={textDrag?.id === id ? { ...value, x: textDrag.x, top: textDrag.top } : value}
+             <TextOverlay key={`txt-${id}`} id={id} renderHtml={(t, r) => inlineHtml(t, r, true)} value={textDrag?.id === id ? { ...value, x: textDrag.x, top: textDrag.top, ...(textDrag.mode === "resize" ? { w: textDrag.w, h: textDrag.h } : {}) } : value}
                 editable={editable} editing={paraTool?.kind === "overlay" && paraTool.id === id} autoFocus={id === focusTextId} selected={selectedTextId === id}
                 onAutoFocus={(el) => startAddedTextEdit(el)}
                 onSelect={() => setSelectedTextId(id)}
                 onMoveStart={(event, original) => startTextMove(event, id, original)}
+                onResizeStart={(event, original) => startTextResize(event, id, original)}
                 onDelete={() => { onTextRemove?.(id); setSelectedTextId(""); }} />
             ) : renderAddedTable(id, value))}
             {paraMove?.pageIndex === k && paraMove.origin ? <div aria-hidden="true" data-tool-overlay style={{ position: "absolute", left: pt(paraMove.origin.x), top: pt(paraMove.origin.y), width: pt(paraMove.origin.w), minHeight: pt(paraMove.origin.h), overflow: "hidden", border: "1px dashed rgba(47,128,255,.24)", borderRadius: "2pt", background: "rgba(232,240,250,.08)", pointerEvents: "none", zIndex: 3 }} /> : null}
