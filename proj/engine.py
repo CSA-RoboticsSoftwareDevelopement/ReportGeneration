@@ -1,5 +1,5 @@
 """CSA trailer certification report engine - reproduces the v2 template layout (US Letter)."""
-import io, os, re, json, functools, hashlib, collections
+import io, os, re, json, functools, hashlib, collections, logging
 from xml.sax.saxutils import escape
 import qrcode
 from reportlab.lib.pagesizes import letter
@@ -29,6 +29,19 @@ CALC = {"a1", "a2", "a3", "a4", "a5", "a6", "a7"}
 
 
 # ----------------------------------------------------------------- fonts (template uses Carlito = Calibri metrics)
+def _find_font(dirs, filename):
+    """Find a font file by name, ignoring upper/lower case (Linux file names are case-sensitive: Calibri.ttf vs calibri.ttf)."""
+    want = filename.lower()
+    for d in dirs:
+        try:
+            for entry in os.listdir(d):
+                if entry.lower() == want and os.path.isfile(os.path.join(d, entry)):
+                    return os.path.join(d, entry)
+        except OSError:
+            continue
+    return None
+
+
 def _register_fonts():
     dirs = [os.path.join(HERE, "assets", "fonts"), r"C:\Windows\Fonts", "/usr/share/fonts/truetype/crosextra",
             "/usr/share/fonts/truetype/carlito", "/Library/Fonts", "/System/Library/Fonts/Supplemental"]
@@ -36,15 +49,21 @@ def _register_fonts():
     # bundled as the redistributable, metric-compatible fallback.
     sets = [("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"),
             ("Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf")]
+    # REPORT_FONT_FAMILY: "auto" (default: Calibri if installed, else Carlito), "calibri" or "carlito".
+    preference = os.getenv("REPORT_FONT_FAMILY", "auto").strip().lower() or "auto"
+    if preference == "calibri": sets = sets[:1]
+    elif preference == "carlito": sets = sets[1:]
     for files in sets:
-        paths = [next((os.path.join(d, f) for d in dirs if os.path.isfile(os.path.join(d, f))), None) for f in files]
+        paths = [_find_font(dirs, f) for f in files]
         if all(paths):
             for name, p in zip(("Body", "Body-Bold", "Body-Italic", "Body-BoldItalic"), paths):
                 pdfmetrics.registerFont(TTFont(name, p))
             pdfmetrics.registerFontFamily("Body", normal="Body", bold="Body-Bold", italic="Body-Italic", boldItalic="Body-BoldItalic")
+            logging.getLogger("uvicorn.error").info("Report body font files: %s", ", ".join(paths))
             return paths
     if preference != "auto":
         raise RuntimeError(f"REPORT_FONT_FAMILY={preference} requires all four font styles in assets/fonts or a system font directory")
+    logging.getLogger("uvicorn.error").warning("No Calibri/Carlito font files found (assets/fonts); the PDF falls back to Helvetica.")
     return None
 
 REPORT_FONT_PATHS = _register_fonts()
@@ -58,8 +77,7 @@ def _register_cover_title_font():
     dirs = [os.path.join(HERE, "assets", "fonts"), r"C:\Windows\Fonts",
             "/usr/share/fonts/truetype/msttcorefonts", "/Library/Fonts", "/System/Library/Fonts/Supplemental"]
     names = ("verdanab.ttf", "Verdana_Bold.ttf", "Verdana Bold.ttf")
-    path = next((os.path.join(directory, name) for directory in dirs for name in names
-                 if os.path.isfile(os.path.join(directory, name))), None)
+    path = next(filter(None, (_find_font(dirs, name) for name in names)), None)
     if not path:
         return FONT_B
     pdfmetrics.registerFont(TTFont("CoverTitle-Bold", path))
